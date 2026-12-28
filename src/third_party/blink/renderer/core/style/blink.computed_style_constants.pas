@@ -36,6 +36,12 @@ const
 type
   TPseudoIdFlags = set of kFirstPublicPseudoId..kLastTrackedPublicPseudoId;
 
+  { What an animation changes while the boxes stay as they are. The layout and the order of the layers must be as if the
+    element had such a property all the time, also while its value is none. }
+  TAnimatedKind = (kAnimatesOpacity, kAnimatesTransform, kAnimatesTranslate, kAnimatesRotate, kAnimatesScale,
+    kAnimatesFilter, kAnimatesBackdropFilter);
+  TAnimatedKinds = set of TAnimatedKind;
+
 implementation
 
 end.

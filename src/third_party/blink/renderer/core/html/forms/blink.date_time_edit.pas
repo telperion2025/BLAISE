@@ -202,7 +202,7 @@ function FieldsOfDate(Input: TElement; const Parts: TDateParts): TDateFields;
     if not ParseNumber(Text, Step) or (Step <= 0) or EqualIgnoringAsciiCase(Text, 'any') then Step := 60;
     { Seconds are shown only if somebody could need them: when the value has some, or the step is no whole number of
       minutes. The same goes for their thousandths. }
-    Step := Max(1, Floor(Step * 1000 + 0.5));
+    Step := Max(1.0, Floor(Step * 1000 + 0.5));
     HasMilliseconds := (Parts[TDateField.kMillisecond] > 0) or (Lowest[TDateField.kMillisecond] > 0) or
       (Frac(Step / 1000) <> 0);
     HasSeconds := HasMilliseconds or (Parts[TDateField.kSecond] > 0) or (Lowest[TDateField.kSecond] > 0) or

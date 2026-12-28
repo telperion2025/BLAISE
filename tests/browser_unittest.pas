@@ -851,6 +851,27 @@ begin
   Pixels := Default(TSkBitmap);
 end;
 
+{ What the browser asks for by itself is not to be saved as a file, whatever lay in the memory of the request before.
+  Pictures and scripts once ended up among the downloads because of that. }
+procedure OrdinaryRequests;
+var
+  Request: TFetchRequest;
+begin
+  { a request for a download, in the memory that the next one is written to }
+  Request := TFetchRequest.Get(TGURL.Create(SV(RawByteString('https://example.com/a.zip'))));
+  Request.IsForFile := True;
+  Request.FileName := 'a.zip';
+  Request.HasBody := True;
+  Request.Body := 'x';
+  Request := TFetchRequest.Get(TGURL.Create(SV(RawByteString('https://example.com/a.png'))));
+  EXPECT_FALSE(Request.IsForFile);
+  EXPECT_TRUE(Request.FileName = '');
+  EXPECT_FALSE(Request.HasBody);
+  EXPECT_TRUE(Request.Body = '');
+  EXPECT_TRUE(Request.Method = 'GET');
+  EXPECT_TRUE(Request.Url.Spec = 'https://example.com/a.png');
+end;
+
 procedure RegisterPageTests;
 begin
   TEST('Popup', 'ListWithKeys', ListWithKeys);
@@ -868,6 +889,7 @@ end;
 procedure RegisterTests;
 begin
   TEST('Downloads', 'FileNames', FileNames);
+  TEST('Downloads', 'OrdinaryRequests', OrdinaryRequests);
   TEST('AutocompleteInput', 'Addresses', Addresses);
   TEST('AutocompleteInput', 'Searches', Searches);
   TEST('KeycodeConverter', 'Places', PlacesOfKeys);

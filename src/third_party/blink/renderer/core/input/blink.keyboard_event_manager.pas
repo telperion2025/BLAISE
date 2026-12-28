@@ -786,21 +786,21 @@ begin
   Size := SizeOfWindow(Window).Height * 0.875;
   { A step by the arrows, nearly a whole window by the page keys, and all the way by Home and End. }
   if Input.Key = 'ArrowUp' then
-    ScrollFrom(Target, 0, -kScrollStep)
+    ScrollFrom(Target, 0, -kScrollStep, TPersonScrolls.kWithKeys)
   else if Input.Key = 'ArrowDown' then
-    ScrollFrom(Target, 0, kScrollStep)
+    ScrollFrom(Target, 0, kScrollStep, TPersonScrolls.kWithKeys)
   else if Input.Key = 'ArrowLeft' then
-    ScrollFrom(Target, -kScrollStep, 0)
+    ScrollFrom(Target, -kScrollStep, 0, TPersonScrolls.kWithKeys)
   else if Input.Key = 'ArrowRight' then
-    ScrollFrom(Target, kScrollStep, 0)
+    ScrollFrom(Target, kScrollStep, 0, TPersonScrolls.kWithKeys)
   else if Input.Key = 'PageUp' then
-    ScrollFrom(Target, 0, -Size)
+    ScrollFrom(Target, 0, -Size, TPersonScrolls.kWithKeys)
   else if Input.Key = 'PageDown' then
-    ScrollFrom(Target, 0, Size)
+    ScrollFrom(Target, 0, Size, TPersonScrolls.kWithKeys)
   else if Input.Key = 'Home' then
-    ScrollFrom(Target, 0, -1E6)
+    ScrollFrom(Target, 0, -1E6, TPersonScrolls.kWithKeys)
   else if Input.Key = 'End' then
-    ScrollFrom(Target, 0, 1E6);
+    ScrollFrom(Target, 0, 1E6, TPersonScrolls.kWithKeys);
 end;
 
 { What a key that writes something does if no script has cancelled keypress. }
@@ -858,7 +858,7 @@ begin
   Size := SizeOfWindow(WindowOf(Target)).Height * 0.875;
   if TModifier.kShift in Input.Modifiers then
     Size := -Size;
-  ScrollFrom(Target, 0, Size);
+  ScrollFrom(Target, 0, Size, TPersonScrolls.kWithKeys);
 end;
 
 { Does it write something? One character, also if that is two in UTF-16, and no letter with control or alt. }

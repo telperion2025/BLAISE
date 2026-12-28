@@ -22,6 +22,8 @@ type
   TPointerKind = (kMouse, kPen, kTouch);
   TModifier = (kShift, kControl, kAlt, kMeta);
   TModifiers = set of TModifier;
+  { How somebody scrolls. What a finger does is there at once, and the other two take a moment }
+  TPersonScrolls = (kAtOnce, kWithWheel, kWithKeys);
 
   { what somebody does with a mouse, a pen or a finger }
   TPointerInput = record
@@ -80,8 +82,9 @@ procedure PointerGoesDown(Page: TFrame; const Input: TPointerInput);
 procedure PointerGoesUp(Page: TFrame; const Input: TPointerInput);
 { the system wants that finger for something else }
 procedure PointerIsCanceled(Page: TFrame; const Input: TPointerInput);
-{ by so many pixels }
-procedure WheelTurns(Page: TFrame; X, Y, DeltaX, DeltaY: Double; Modifiers: TModifiers);
+{ By so many pixels. IsPrecise: a touch pad or a wheel that tells of small parts of a step, so what comes is smooth
+  already }
+procedure WheelTurns(Page: TFrame; X, Y, DeltaX, DeltaY: Double; Modifiers: TModifiers; IsPrecise: Boolean = False);
 { of a frame within others: where its corner is in the window of the browser }
 procedure ToPage(Window: TDOMWindow; var X, Y: Double);
 { the element, or that of a frame's page, at that point }
@@ -94,7 +97,7 @@ function CancelDrag(Page: TFrame): Boolean;
 { ctrlKey and the like }
 procedure PutModifiers(Event: TEvent; Modifiers: TModifiers);
 { scrolls the box around Node that still can. False if there is none }
-function ScrollFrom(Node: TNode; DeltaX, DeltaY: Double): Boolean;
+function ScrollFrom(Node: TNode; DeltaX, DeltaY: Double; Way: TPersonScrolls = TPersonScrolls.kAtOnce): Boolean;
 { from which place on the tabulator looks: that of the last click if nothing has the focus. Or nil }
 function StartOfTab(Document: TDocument): TNode;
 { Tells the units below this one how to ask it, and says what stands behind Touch, TouchList and the members of events
@@ -108,7 +111,8 @@ uses
   blink.css_value_keywords, blink.element_geometry, blink.event_loop, blink.focus_controller,
   blink.form_controls, blink.form_state, blink.html_dialogs, blink.html_elements, blink.idl, blink.layout_object,
     blink.layout_result,
-  blink.layout_style, blink.page_layout, blink.qualified_name, blink.v8_binding;
+  blink.layout_style, blink.page_layout, blink.scroll_animator, cc.scroll_offset_animation_curve,
+  blink.qualified_name, blink.v8_binding;
 
 const
   { of the first pen or finger. That of the mouse is 1 }
@@ -955,6 +959,7 @@ var
   Style: TComputedStyle;
   Least, Most, Now_: TPointF;
   Index: LongInt;
+  IsMoving: Boolean;
 
   function Allows(Overflow: TCSSValueID): Boolean;
   begin
@@ -990,7 +995,8 @@ begin
   if (Fragment = nil) or (Style = nil) then
     Exit;
   GetScrollRange(Fragment, Least, Most);
-  Now_ := ScrollPositionOf(Node);
+  { if it is moving already, what comes is added to where it is going }
+  Now_ := ScrollTargetOf(Node, IsMoving);
   X := Now_.X;
   Y := Now_.Y;
   if Allows(Style.OverflowX) then
@@ -1001,34 +1007,41 @@ begin
 end;
 
 { Scrolls the nearest box around a node that can still go that way; then the page, and then what is around its frame. }
-function ScrollFrom(Node: TNode; DeltaX, DeltaY: Double): Boolean;
+function ScrollFrom(Node: TNode; DeltaX, DeltaY: Double; Way: TPersonScrolls): Boolean;
+
+  { True if it is moving that way, or was already }
+  function Moves(Box: TNode): Boolean;
+  var
+    X, Y: Double;
+    Target: TPointF;
+    IsMoving: Boolean;
+  begin
+    if ScrollsBy(Box, DeltaX, DeltaY, X, Y) then
+    begin
+      if not PersonScrollsSmoothly or (Way = TPersonScrolls.kAtOnce) then ScrollNow(Box, X, Y)
+      else if Way = TPersonScrolls.kWithWheel then ScrollSmoothly(Box, X, Y, TScrollType.kMouseWheel)
+      else ScrollSmoothly(Box, X, Y, TScrollType.kKeyboard);
+      Exit(True);
+    end;
+    { It is on its way to its end already. What more is asked of it does not go to the box around it, or the whole page
+      would jump whenever a list in it comes to its end. }
+    Target := ScrollTargetOf(Box, IsMoving);
+    Result := IsMoving and (Target <> ScrollPositionOf(Box));
+  end;
+
 var
-  X, Y: Double;
   Window: TDOMWindow;
 begin
   Window := WindowOf(Node);
   while Node <> nil do
   begin
-    if (Node is TElement) and (Node <> Node.GetDocument.DocumentElement) and
-      ScrollsBy(Node, DeltaX, DeltaY, X, Y) then
-    begin
-      ScrollElementTo(TElement(Node), X, Y);
-      Exit(True);
-    end;
+    if (Node is TElement) and (Node <> Node.GetDocument.DocumentElement) and Moves(Node) then Exit(True);
     Node := FlatParent(Node);
   end;
-  while Window <> nil do
-  begin
-    if ScrollsBy(Window.Document, DeltaX, DeltaY, X, Y) then
-    begin
-      ScrollWindowTo(Window, X, Y);
-      Exit(True);
-    end;
-    if (Window.Frame = nil) or (Window.Frame.Owner = nil) then
-      Break;
-    Exit(ScrollFrom(Window.Frame.Owner, DeltaX, DeltaY));
-  end;
-  Result := False;
+  if Window = nil then Exit(False);
+  if Moves(Window.Document) then Exit(True);
+  Result := (Window.Frame <> nil) and (Window.Frame.Owner <> nil) and
+    ScrollFrom(Window.Frame.Owner, DeltaX, DeltaY, Way);
 end;
 
 { the one that all others are in }
@@ -1612,7 +1625,9 @@ end;
 
 { Fires the event wheel, and scrolls if no script has cancelled it. With Control held it would change the size of the
   page, which is not done here. }
-procedure WheelTurns(Page: TFrame; X, Y, DeltaX, DeltaY: Double; Modifiers: TModifiers);
+procedure WheelTurns(Page: TFrame; X, Y, DeltaX, DeltaY: Double; Modifiers: TModifiers; IsPrecise: Boolean);
+const
+  kWays: array[Boolean] of TPersonScrolls = (TPersonScrolls.kWithWheel, TPersonScrolls.kAtOnce);
 var
   Input: TPointerInput;
   Target: TElement;
@@ -1631,7 +1646,7 @@ begin
   E.Fields.PutNumber('wheelDeltaX', -DeltaX * 3);
   E.Fields.PutNumber('wheelDeltaY', -DeltaY * 3);
   if Target.DispatchEvent(E) and Target.IsConnected and not (TModifier.kControl in Modifiers) then
-    ScrollFrom(Target, DeltaX, DeltaY);
+    ScrollFrom(Target, DeltaX, DeltaY, kWays[IsPrecise]);
 end;
 
 { --- what scripts find in events --- }

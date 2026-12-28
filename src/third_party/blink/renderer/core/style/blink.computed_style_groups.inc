@@ -13,6 +13,7 @@ type
     StyleType: TPseudoId;
     EffectiveAppearance: TAppearance;
     BaselineEdge: TBaselineEdge;
+    AnimatedKinds: TAnimatedKinds;
     IsLink, IsInBlockifyingDisplay, IsInInlinifyingDisplay, IsFlexOrGridItem, IsEnsuredInDisplayNone,
     ForcesStackingContext, HasAuthorBackground, HasAuthorBorder, HasAuthorBorderRadius, AllowsZIndex,
     IgnoresOverflowForBaseline: Boolean;

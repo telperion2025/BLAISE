@@ -20,7 +20,8 @@ unit blink.style_resolver;
 interface
 
 uses
-  blink.vector, blink.computed_style_constants, blink.dom, blink.css_property_value_set, blink.selector_checker,
+  blink.vector, blink.computed_style_constants, blink.css_property_names, blink.dom, blink.css_property_value_set,
+  blink.selector_checker,
     blink.selector_filter,
   blink.cascade_layer, blink.rule_set, blink.element_rule_collector, blink.computed_style,
   blink.style_resolver_state, blink.style_cascade;
@@ -47,10 +48,16 @@ type
     FChecker: TSelectorChecker;
     FFilter: TSelectorFilter;
     FEvaluateContainerQuery: TEvaluateContainerQuery;
+    { for which FCascade has the declarations, and how many there are without those of animations }
+    FMatchedElement: TElement;
+    FMatchedPseudoId: TPseudoId;
+    FMatchedCount: SizeInt;
+    FAnimated, FTransitioned: TCSSPropertyValueSet;
     procedure MatchUARules(Element: TElement; PseudoId: TPseudoId; Collector: TElementRuleCollector);
     procedure MatchPresentationalHints(Element: TElement; Collector: TElementRuleCollector);
     procedure MatchAuthorRules(Element: TElement; Collector: TElementRuleCollector);
     procedure MatchAll(Element: TElement; PseudoId: TPseudoId);
+    procedure AddAnimated(Properties: TCSSPropertyValueSet; Origin: TCascadeOrigin);
   public
     { RuleSets and LayerMap are those of the page. LayerMap may be nil }
     constructor Create(Settings: PStyleSettings; const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap);
@@ -60,6 +67,12 @@ type
       it }
     function StyleForPseudoElement(Element: TElement; PseudoId: TPseudoId; const Surroundings: TStyleSurroundings):
       TComputedStyle;
+    { The same with what animations and transitions say, of which each may be nil. If the last style was of the same
+      element, its rules need not be found once more }
+    function StyleWithAnimations(Element: TElement; PseudoId: TPseudoId; const Surroundings: TStyleSurroundings;
+      Animated, Transitioned: TCSSPropertyValueSet): TComputedStyle;
+    { of the last style: did an animation or a transition decide about ID? }
+    function IsWonByAnimation(ID: TCSSPropertyID): Boolean;
     property EvaluateContainerQuery: TEvaluateContainerQuery read FEvaluateContainerQuery write
       FEvaluateContainerQuery;
   end;
@@ -67,7 +80,7 @@ type
 implementation
 
 uses
-  blink.text_direction, blink.css_value_keywords, blink.css_property_names, blink.css_value, blink.css_color_value,
+  blink.text_direction, blink.css_value_keywords, blink.css_value, blink.css_color_value,
   blink.css_property_value, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
   blink.css_default_style_sheets, blink.qualified_name, blink.element_language, blink.presentation_attributes,
   blink.style_adjuster, blink.shadow_part_styles, blink.html_srcset_parser, blink.embedded_content;
@@ -262,6 +275,35 @@ begin
 end;
 
 { For ::before and the like nil means that no rule is there for it, and then it does not exist. }
+procedure TStyleResolver.AddAnimated(Properties: TCSSPropertyValueSet; Origin: TCascadeOrigin);
+var
+  Matched: TMatchedProperties;
+begin
+  if Properties = nil then Exit;
+  Matched := Default(TMatchedProperties);
+  Matched.Properties := Properties;
+  Matched.Origin := Origin;
+  FCascade.MatchResult.MatchedProperties.PushBack(Matched);
+end;
+
+function TStyleResolver.StyleWithAnimations(Element: TElement; PseudoId: TPseudoId; const Surroundings:
+  TStyleSurroundings; Animated, Transitioned: TCSSPropertyValueSet): TComputedStyle;
+begin
+  FAnimated := Animated;
+  FTransitioned := Transitioned;
+  try
+    Result := StyleForPseudoElement(Element, PseudoId, Surroundings);
+  finally
+    FAnimated := nil;
+    FTransitioned := nil;
+  end;
+end;
+
+function TStyleResolver.IsWonByAnimation(ID: TCSSPropertyID): Boolean;
+begin
+  Result := FCascade.OriginOf(ID) in [TCascadeOrigin.kAnimation, TCascadeOrigin.kTransition];
+end;
+
 function TStyleResolver.StyleForPseudoElement(Element: TElement; PseudoId: TPseudoId; const Surroundings:
   TStyleSurroundings): TComputedStyle;
 var
@@ -273,8 +315,27 @@ begin
     Result := CustomStyleForPart(Element, FSettings.InitialStyle);
     if Result <> nil then Exit;
   end;
-  FCascade.Reset;
-  MatchAll(Element, PseudoId);
+  if (FAnimated <> nil) or (FTransitioned <> nil) then
+  begin
+    { the rules are those of the last time, and only what animations say is new }
+    if (FMatchedElement = Element) and (FMatchedPseudoId = PseudoId) then
+      FCascade.Rewind(FMatchedCount)
+    else
+    begin
+      FCascade.Reset;
+      MatchAll(Element, PseudoId);
+    end;
+  end
+  else
+  begin
+    FCascade.Reset;
+    MatchAll(Element, PseudoId);
+  end;
+  FMatchedElement := Element;
+  FMatchedPseudoId := PseudoId;
+  FMatchedCount := FCascade.MatchResult.MatchedProperties.Size;
+  AddAnimated(FAnimated, TCascadeOrigin.kAnimation);
+  AddAnimated(FTransitioned, TCascadeOrigin.kTransition);
   if (PseudoId <> kPseudoIdNone) and (FCascade.MatchResult.MatchedProperties.Size = 0) then Exit(nil);
   Parent := Surroundings.ParentStyle;
   if Parent = nil then Parent := FSettings.InitialStyle;

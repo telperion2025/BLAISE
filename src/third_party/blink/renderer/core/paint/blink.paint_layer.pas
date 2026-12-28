@@ -180,7 +180,7 @@ const
 var
   I: LongInt;
 begin
-  if (Style.WillChange = nil) or IsWordValue(Style.WillChange, Kw.kAuto) then
+  if (Style.AnimatedKinds = []) and ((Style.WillChange = nil) or IsWordValue(Style.WillChange, Kw.kAuto)) then
     Exit(False);
   for I := 0 to High(kNames) do
     if Style.HasWillChange(kNames[I]) then

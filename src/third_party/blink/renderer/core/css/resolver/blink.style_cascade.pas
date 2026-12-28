@@ -197,6 +197,10 @@ type
     destructor Destroy; override;
     { forgets all that was before }
     procedure Reset;
+    { forgets all declarations but the first Count of those that MatchResult has }
+    procedure Rewind(Count: SizeInt);
+    { of the declaration that has decided about ID. kNone if there was none }
+    function OriginOf(ID: TCSSPropertyID): TCascadeOrigin;
     { to be filled before Apply }
     function MatchResult: PMatchResult; inline;
     { sets State.Style }
@@ -488,6 +492,21 @@ destructor TStyleCascade.Destroy;
 begin
   FMap.Free;
   inherited Destroy;
+end;
+
+procedure TStyleCascade.Rewind(Count: SizeInt);
+begin
+  FMap.Reset;
+  FMatches.MatchedProperties.Shrink(Count);
+  FZoomChanged := False;
+end;
+
+function TStyleCascade.OriginOf(ID: TCSSPropertyID): TCascadeOrigin;
+var
+  Priority: PCascadePriority;
+begin
+  Priority := FMap.Find(ID);
+  if Priority = nil then Result := TCascadeOrigin.kNone else Result := Priority.Origin;
 end;
 
 procedure TStyleCascade.Reset;

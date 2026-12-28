@@ -81,6 +81,8 @@ type
     IsLoadDone: Boolean;
     { the event pagereveal has been }
     IsRevealed: Boolean;
+    { what the clock said when the last frame began. All that moves goes by this one }
+    FrameTime: Double;
     { nobody sees it, but it is kept for when somebody comes back: nothing runs in it. What was to run }
     IsKept: Boolean;
     Held: array of TTask;
@@ -225,6 +227,8 @@ type
     { of the topmost: how many pixels of the screen one of a style sheet has. More than 1 on screens with small pixels,
       and when somebody has made the page larger }
     PixelRatio: Double;
+    { of the topmost: nobody sees it now, as another tab is in front. SetHidden also tells the pages in it }
+    IsHidden: Boolean;
     { with nothing around the page }
     IsPopup: Boolean;
     { those with the same number can find each other. Of a page without a parent }
@@ -249,6 +253,7 @@ type
     { of srcdoc }
     procedure NavigateToText(const Text: UnicodeString; Source: TDOMWindow; Kind: TNavigationKind);
     procedure StopLoading;
+    procedure SetHidden(Value: Boolean);
     { back or forward }
     procedure Traverse(Delta: LongInt);
     procedure Reload;
@@ -1531,6 +1536,27 @@ begin
     Child.Window.Frame := nil;
   end;
   F.Children := nil;
+end;
+
+{ document.hidden, and the event visibilitychange. Pages stop films then, or save what was written. }
+procedure TFrame.SetHidden(Value: Boolean);
+
+  procedure Tell(Frame: TFrame);
+  var
+    Child: TFrame;
+    Children: array of TFrame;
+  begin
+    if Frame.Window.Document <> nil then Frame.Window.Document.Fire('visibilitychange', True);
+    Children := Copy(Frame.Children);
+    for Child in Children do Tell(Child);
+    { the functions of requestAnimationFrame have waited until somebody sees it }
+    if not Value and Frame.Window.IsShown and Assigned(WantsFrame) then WantsFrame(Frame.Window);
+  end;
+
+begin
+  if IsHidden = Value then Exit;
+  IsHidden := Value;
+  Tell(Self);
 end;
 
 { Done runs also here, so that the page around it does not wait for ever for something that was called off. }

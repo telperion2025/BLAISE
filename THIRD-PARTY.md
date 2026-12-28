@@ -30,6 +30,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/cc/paint/cc.paint_image.pas` | `cc/paint/draw_image.cc`, `paint_op.cc`, `paint_flags.cc`, `paint_shader.cc`, `cc/tiles/mipmap_util.cc`, `software_image_decode_cache.cc`, `software_image_decode_cache_utils.cc`, `cc/raster/task_graph_work_queue.cc` | BSD |
 | `src/cc/paint/cc.paint_op_buffer.pas` | `cc/paint/paint_op.cc`, `paint_op_buffer.cc`, `paint_op_buffer_iterator.cc`, `paint_flags.cc`, `paint_shader.cc`, `scoped_raster_flags.cc`, `draw_looper.cc`, `display_item_list.cc`; and Skia's `src/shaders/SkPictureShader.cpp`: `licences/skia.txt` | BSD |
 | `src/cc/paint/cc.paint_filter.pas` | `cc/paint/paint_filter.cc`; and Skia's `src/effects/imagefilters/SkPictureImageFilter.cpp`, `SkImageImageFilter.cpp`, `src/core/SkImageFilterTypes.cpp`: `licences/skia.txt` | BSD |
+| `src/cc/animation/cc.scroll_offset_animation_curve.pas` | `cc/animation/scroll_offset_animation_curve.*`, `scroll_offset_animation_curve_factory.cc`, some numbers of `cc/base/features.cc` | BSD |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
 | `src/third_party/zstd/zstd.decompress.pas` | `lib/decompress/zstd_decompress*.c`, `huf_decompress.c`, `lib/common/entropy_common.c`, `xxhash.h`, `doc/educational_decoder/zstd_decompress.c` of zstd | Meta's, BSD: `licences/zstd.txt` |
@@ -62,6 +63,8 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_canon_icu_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |
 | `src/ui/gfx/geometry/gfx.geometry.pas` | `ui/gfx/geometry/point*`, `vector2d*`, `size*`, `rect*`, `insets*`, `outsets*` | BSD |
 | `src/ui/gfx/geometry/gfx.transform.pas` | `ui/gfx/geometry/transform.*`, `matrix44.*`, `axis_transform2d.h`, `sin_cos_degrees.h`, `skia_conversions.cc` | BSD |
+| `src/ui/gfx/geometry/gfx.cubic_bezier.pas` | `ui/gfx/geometry/cubic_bezier.*` | BSD |
+| `src/ui/gfx/geometry/gfx.decomposed_transform.pas` | `ui/gfx/geometry/decomposed_transform.*`, `quaternion.*`, and parts of `matrix44.cc`, `transform.cc` and `transform_util.cc` | BSD |
 | `src/ui/gfx/gfx.color_conversions.pas` | `ui/gfx/color_conversions.*` | BSD |
 | `src/ui/gfx/gfx.color_utils.pas` | parts of `ui/gfx/color_utils.*` | BSD |
 | `src/ui/native_theme/ui.native_theme.pas` | `ui/native_theme/native_theme.cc`, `native_theme_base.*`, `native_theme_aura.*`, and the colours of `ui/color/` | BSD |
@@ -401,6 +404,8 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/paint_artifact_compositor_unittest.pas` | `platform/graphics/compositing/paint_artifact_compositor_test.cc`. BSD |
 | `tests/compositing_reason_finder_unittest.pas` | `paint/compositing/compositing_reason_finder_test.cc`. BSD |
 | `tests/rect_unittest.pas` | `ui/gfx/geometry/rect_unittest.cc`, `rect_f_unittest.cc`. BSD |
+| `tests/animation_unittest.pas` | `ui/gfx/geometry/cubic_bezier_unittest.cc`, `third_party/blink/renderer/platform/animation/timing_function_test.cc`. BSD |
+| `tests/scroll_animator_unittest.pas` | `cc/animation/scroll_offset_animation_curve_unittest.cc`. BSD |
 | `tests/filters_unittest.pas` | `cc/paint/filter_operations_unittest.cc`, `platform/graphics/filters/fe_composite_test.cc`. BSD |
 | `core/paint/blink.fragment_painter.pas` | `paint/box_fragment_painter.cc`, `inline_box_fragment_painter.cc`, `paint_layer_painter.cc`, `scoped_paint_state.cc`, `replaced_painter.cc`, `view_painter.cc`. BSD: `licences/blink-apple.txt` |
 | `core/paint/blink.nine_piece_image_grid.pas`, `blink.nine_piece_image_painter.pas` | `paint/nine_piece_image_grid.*`, `nine_piece_image_painter.cc`, `css/resolver/css_to_style_map.cc`, `style/nine_piece_image.*`. BSD, LGPL 2 |
@@ -588,6 +593,12 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/page/blink.drag_controller.pas` | core/page/: `drag_controller.*`, `drag_state.*`, and what core/input/ has for it in `event_handler.cc` and `mouse_event_manager.cc`. BSD, Apple |
 | `core/clipboard/blink.data_transfer.pas` | core/clipboard/: `data_transfer.*`, `data_transfer_item.*`, `data_transfer_item_list.*`, `data_object.*`, `data_object_item.*` and `clipboard_utilities.*`. BSD, Apple |
 | `core/clipboard/blink.clipboard_commands.pas` | core/editing/commands/ `clipboard_commands.*`, `editor_command.*` and modules/clipboard/ `clipboard.*`, `clipboard_promise.*`. LGPL and BSD |
+| `core/animation/blink.timing.pas` | core/animation/: `timing.*`, `timing_calculations.h`; platform/animation/: `timing_function.*`. BSD |
+| `core/animation/blink.interpolation.pas` | core/animation/: `*_interpolation_type.*`, `list_interpolation_functions.*`, `interpolation*.*`; platform/transforms/ `transform_operations.*`. BSD |
+| `core/animation/blink.animation.pas` | core/animation/: `animation.*`, `keyframe_effect.*`, `keyframe.*`, `effect_stack.*`, `document_animations.*`, `document_timeline.*`. BSD |
+| `core/animation/blink.css_animations.pas` | core/animation/css/: `css_animations.*`, `css_animation_data.*`, `css_transition_data.*`, `css_timing_data.*`. BSD |
+| `core/animation/blink.element_animation.pas` | core/animation/: `animatable.*`, `animation.*`, `animation_effect.*`, `keyframe_effect.*`, `effect_input.*`, `timing_input.*`, `css/css_animation.*`, `css/css_transition.*`. BSD |
+| `core/scroll/blink.scroll_animator.pas` | core/scroll/: `scroll_animator.*`, `scroll_animator_base.*`, `programmatic_scroll_animator.*`, `scroll_animator_compositor_coordinator.*`, parts of `scrollable_area.cc`. BSD |
 | `core/editing/blink.text_places.pas` | core/layout/inline/ `offset_mapping.*`, `inline_caret_position.*`, `fragment_item.*` and core/editing/ `local_caret_rect.*`, `visible_units.*`. LGPL and BSD |
 | `core/editing/blink.page_editing.pas` | core/editing/commands/: `typing_command.*`, `insert_text_command.*`, `insert_line_break_command.*`, `insert_paragraph_separator_command.*`, `delete_selection_command.*`, `replace_selection_command.*`, `composite_edit_command.*`, and `editing_utilities.*`. LGPL and BSD, Apple |
 | `core/editing/commands/blink.undo_stack.pas` | `core/editing/commands/undo_stack.*` and `undo_step.*`. BSD, Apple and Google |

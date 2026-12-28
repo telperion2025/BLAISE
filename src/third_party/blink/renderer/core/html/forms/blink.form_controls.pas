@@ -2070,7 +2070,7 @@ var
   Lowest, Highest: Double;
 begin
   Lowest := NumberAttr(E, kMinAttr, 0);
-  Highest := Max(NumberAttr(E, kMaxAttr, Max(1, Lowest)), Lowest);
+  Highest := Max(NumberAttr(E, kMaxAttr, Max(1.0, Lowest)), Lowest);
   case Name of
     kMinAttr: Result := Lowest;
     kMaxAttr: Result := Highest;
@@ -2118,7 +2118,7 @@ begin
   else if C.Member.Code = HTMLProgressElement_position then
     C.ReturnNumber(ProgressPosition(El(C)))
   else
-    C.ReturnNumber(Min(Max(0, NumberAttr(El(C), kValueAttr, 0)), Highest));
+    C.ReturnNumber(Min(Max(0.0, NumberAttr(El(C), kValueAttr, 0)), Highest));
 end;
 
 { --- autocomplete --- }

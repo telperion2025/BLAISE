@@ -20,6 +20,16 @@ type
   { kDepthThatDoesNothing: there is a function for it, like translateZ(0) }
   TTransformDepth = (kNoDepth, kDepthThatDoesNothing, kDepth);
 
+  { What an animation has between two lists of functions that do not go together. Both are worked out to a matrix, and
+    these are blended. That needs the size of the box, so it is only done here, where that is known. }
+  TCSSInterpolatedTransform = class(TCSSFunctionValue)
+  public
+    { InSpace: something in one of the lists leaves the plane. Each list may also be the word none }
+    constructor CreateBetween(From, Target: TCSSValue; Progress: Double; InSpace: Boolean);
+    { both together, as "animation-composition: accumulate" wants it }
+    constructor CreateSum(First, Second: TCSSValue; InSpace: Boolean);
+  end;
+
 procedure ApplyTranslate(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
 procedure ApplyRotate(Style: TComputedStyle; var M: TTransform);
 procedure ApplyScale(Style: TComputedStyle; var M: TTransform);
@@ -43,8 +53,8 @@ function UsedPerspective(Style: TComputedStyle): Single;
 implementation
 
 uses
-  Math, blink.css_value_keywords, blink.css_primitive_value, blink.css_length_resolver, blink.length,
-  blink.length_functions, blink.layout_style;
+  Math, blink.css_value_keywords, blink.css_unit_type, blink.css_primitive_value, blink.css_length_resolver,
+  blink.length, blink.length_functions, blink.layout_style, gfx.decomposed_transform;
 
 type
   Kw = TCSSValueID;
@@ -171,6 +181,47 @@ begin
   M.Scale3d(X, Y, Z);
 end;
 
+{ For all others it looks like the matrix that it is going to be. }
+constructor TCSSInterpolatedTransform.CreateBetween(From, Target: TCSSValue; Progress: Double; InSpace: Boolean);
+begin
+  if InSpace then
+    Create(Kw.kMatrix3d)
+  else
+    Create(Kw.kMatrix);
+  Append(From);
+  Append(Target);
+  Append(TCSSNumericLiteralValue.Create(Progress, TUnitType.kNumber));
+end;
+
+constructor TCSSInterpolatedTransform.CreateSum(First, Second: TCSSValue; InSpace: Boolean);
+begin
+  CreateBetween(First, Second, 0, InSpace);
+  { what a sum is known by }
+  Append(TCSSNumericLiteralValue.Create(1, TUnitType.kNumber));
+end;
+
+procedure ApplyInterpolated(F: TCSSInterpolatedTransform; Zoom: Single; const Size: TSizeF; var M: TTransform);
+var
+  From, Target, Blended: TTransform;
+  Progress: Double;
+begin
+  Progress := TCSSNumericLiteralValue(F[2]).DoubleValue;
+  ApplyTransformValue(F[0], Zoom, Size, From);
+  ApplyTransformValue(F[1], Zoom, Size, Target);
+  { one that makes all flat has no parts, so it changes over at half of the way }
+  if F.Count > 3 then
+  begin
+    if not AccumulateTransforms(From, Target, Blended) then
+      Blended := Target;
+  end
+  else if not BlendTransforms(From, Target, Progress, Blended) then
+    if Progress < 0.5 then
+      Blended := From
+    else
+      Blended := Target;
+  M.PreConcat(Blended);
+end;
+
 { One of the functions of the property transform. Each of them works within what those before it have done. }
 procedure ApplyFunction(F: TCSSFunctionValue; Zoom: Single; const Size: TSizeF; var M: TTransform);
 var
@@ -179,6 +230,11 @@ var
   Values: array[0..15] of Double;
   I: LongInt;
 begin
+  if F is TCSSInterpolatedTransform then
+  begin
+    ApplyInterpolated(TCSSInterpolatedTransform(F), Zoom, Size, M);
+    Exit;
+  end;
   A.Value := F;
   A.Resolver := PixelResolver(Zoom);
   case F.FunctionType of

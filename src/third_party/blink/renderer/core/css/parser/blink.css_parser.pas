@@ -17,7 +17,9 @@ unit blink.css_parser;
 
 interface
 
-uses blink.css_tokenizer, blink.css_parser_context, blink.css_property_value_set, blink.css_selector, blink.style_rule;
+uses
+  blink.css_tokenizer, blink.css_parser_context, blink.css_property_value_set, blink.css_selector, blink.css_value,
+  blink.style_rule;
 
 { puts the rules of Text into Sheet, which has the context }
 procedure ParseStyleSheet(const Text: UnicodeString; Sheet: TStyleSheetContents);
@@ -35,10 +37,13 @@ function ConsumeSupportsTest(var Stream: TCSSParserTokenStream; Context: TCSSPar
 { from, to and per cent, up to what is something else. nil if it is wrong }
 function ConsumeKeyframeKeyList(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TKeyframeOffsets;
 
+{ Is it the same for each element? 1em is not, as it depends on the font. }
+function IsComputationallyIndependent(Value: TCSSValue): Boolean;
+
 implementation
 
 uses blink.string_view, blink.atomic_string, blink.string_functions, blink.css_parser_mode, blink.css_value_keywords,
-  blink.css_property_names, blink.at_rule_descriptors, blink.css_value, blink.css_primitive_value,
+  blink.css_property_names, blink.at_rule_descriptors, blink.css_primitive_value,
   blink.css_image_values, blink.css_unparsed_values, blink.css_syntax_definition, blink.css_property_value,
   blink.container_query, blink.media_query, blink.css_parsing_utils, blink.css_parsing_utils_text,
   blink.css_property_parser, blink.css_variable_parser, blink.css_selector_parser, blink.at_rule_descriptor_parser,

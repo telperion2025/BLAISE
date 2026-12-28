@@ -737,7 +737,7 @@ begin
   if not Has(Element, kValueAttr) then Exit(-1);
   Highest := ParseHTMLFloatingPointNumber(Element.GetAttribute(TQualifiedName(kMaxAttr)), 1);
   if Highest <= 0 then Highest := 1;
-  Result := Min(Max(0, ParseHTMLFloatingPointNumber(Element.GetAttribute(TQualifiedName(kValueAttr)), 0)), Highest)
+  Result := Min(Max(0.0, ParseHTMLFloatingPointNumber(Element.GetAttribute(TQualifiedName(kValueAttr)), 0)), Highest)
     / Highest;
 end;
 

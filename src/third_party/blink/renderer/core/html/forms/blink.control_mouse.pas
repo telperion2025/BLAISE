@@ -169,7 +169,7 @@ begin
   if Room <= 0 then Exit;
   Range := StepRangeOf(Input);
   Text := TextOfNumber(Input.Kind, Range.Clamp(Range.Minimum +
-    Max(0, Min((Place - Held.Obj.Offset) / Room, 1)) * (Range.Maximum - Range.Minimum)));
+    Max(0.0, Min((Place - Held.Obj.Offset) / Room, 1.0)) * (Range.Maximum - Range.Minimum)));
   if Text = Input.Value then Exit;
   Input.SetValue(Text);
   { while it is pulled only "input" is sent, and "change" at the end }

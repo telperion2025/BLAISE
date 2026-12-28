@@ -147,7 +147,7 @@ begin
   if Node = nil then
     Exit;
   if Target = nil then
-    ScrollWindowTo(Window, 0, 0)
+    ScrollWindowTo(Window, 0, 0, Window.IsLoadDone)
   else
   begin
     if not IsAgain then
@@ -159,8 +159,12 @@ begin
       else
         SetFocusedElement(Document, nil);
     end;
+    { a page that is still being read is there at once }
     if Window.IsShown then
-      ScrollIntoView(Target, 'start', 'nearest');
+      if Window.IsLoadDone then
+        ScrollIntoView(Target, 'start', 'nearest', TScrollWay.kAsStyled)
+      else
+        ScrollIntoView(Target, 'start', 'nearest');
   end;
   { Once everything is loaded the place does not move any more, and nothing needs to be remembered. }
   if Window.IsLoadDone or not Window.IsShown then

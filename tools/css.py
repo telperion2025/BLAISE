@@ -354,6 +354,8 @@ EXTRA = [
     'ForcesStackingContext', 'Boolean'),
     ('Base', 'HasAuthorBackground', 'Boolean'), ('Base', 'HasAuthorBorder', 'Boolean'),
     ('Base', 'HasAuthorBorderRadius', 'Boolean'),
+    # what an animation changes from frame to frame, see blink.css_animations
+    ('Base', 'AnimatedKinds', 'TAnimatedKinds'),
     ('Base', 'AllowsZIndex', 'Boolean'), ('Box', 'HasAutoZIndex', 'Boolean'),
     ('Rare', 'OutlineStyleIsAuto', 'Boolean'), ('Base', 'EffectiveAppearance', 'TAppearance'),
     ('Base', 'IgnoresOverflowForBaseline', 'Boolean'),
@@ -430,7 +432,7 @@ for g, name, type_name in EXTRA:
 # the largest first, so that there are no holes
 SIZES = ['TLength', 'TCSSValue', 'TAppliedTextDecorations', 'TColor', 'TPseudoIdFlags', 'Single', 'LongInt', 'TCSSValueID',
          'TDisplay', 'TPseudoId', 'TAppearance', 'TBaselineEdge',
-         'Boolean']
+         'TAnimatedKinds', 'Boolean']
 out = HEAD % 'css_properties.json5'
 out += 'type\n  TStyleGroupID = (\n' + listing(['k' + g for g in GROUPS]) + ');\n'
 # a record for each group

@@ -5,7 +5,7 @@
   scroll/scroll_into_view_util.cc. Copyright 1999-2012 Lars Knoll, Antti Koivisto, Dirk Mueller, Apple Inc. and
   others; The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
   licences/lgpl-2.txt. What is different here:
-  - Scrolling is never smooth: it is at its end at once. }
+  - There is no window in the window that can be moved with two fingers. }
 unit blink.element_geometry;
 
 {$mode delphi}{$H+}{$implicitexceptions off}
@@ -25,8 +25,16 @@ function ElementFromPoint(Scope: TNode; X, Y: Double): TElement;
 function InnermostElementAt(Document: TDocument; X, Y: Double): TElement;
 { is it there to be seen, so that it may have the focus? }
 function IsFocusableByStyle(Element: TElement): Boolean;
-procedure ScrollIntoView(Element: TElement; const Block, InLine_: UnicodeString);
-procedure ScrollWindowTo(Window: TDOMWindow; X, Y: Double);
+{ Block, InLine_: start, center, end, nearest or if-needed }
+type
+  TScrollWay = (kAsStyled, kInstantly, kSmoothly);
+  { how far out: all pages around it, only those that its scripts may look into, or only the next box that can scroll }
+  TScrollReach = (kAll, kOwnOrigin, kNearestBox);
+procedure ScrollIntoView(Element: TElement; const Block, InLine_: UnicodeString; Way_: TScrollWay =
+  TScrollWay.kInstantly; Reach: TScrollReach =
+  TScrollReach.kAll);
+{ MayBeSmooth: in a moment if the style says so }
+procedure ScrollWindowTo(Window: TDOMWindow; X, Y: Double; MayBeSmooth: Boolean = False);
 procedure ScrollElementTo(Element: TElement; X, Y: Double);
 
 { Says what stands behind the members, and connects the checks before each frame. }
@@ -41,8 +49,12 @@ uses
   blink.css_parser, blink.css_parser_context, blink.css_parser_mode, blink.css_selector, blink.css_selector_parser,
   blink.css_property_value_set, blink.css_value_keywords, blink.focus_controller, blink.layout_geometry,
   blink.layout_result,
-  blink.layout_style, blink.layout_unit, blink.media_query, blink.media_query_evaluator, blink.media_query_parser,
-  blink.page_layout, blink.qualified_name, blink.scrollable_overflow, blink.style_engine;
+  blink.layout_style, blink.layout_unit, blink.length, blink.length_functions, blink.media_query,
+  blink.media_query_evaluator,
+  blink.media_query_parser,
+  blink.page_layout, blink.scroll_animator, cc.scroll_offset_animation_curve, blink.property_registration,
+  blink.css_syntax_definition, blink.css_variable_parser,
+  blink.css_value, blink.css_unparsed_values, blink.qualified_name, blink.scrollable_overflow, blink.style_engine;
 
 type
   Kw = TCSSValueID;
@@ -347,7 +359,7 @@ var
   Piece: TShownPiece;
   Fragment: TPhysicalBoxFragment;
   Whole: TPhysicalRect;
-  IsWidth: Boolean;
+  IsWidth, IsToTheLeft, IsUpwards: Boolean;
   Client, Value: TLayoutUnit;
 begin
   IsWidth := C.Member.Code = Element_scrollWidth;
@@ -372,47 +384,51 @@ begin
     Exit;
   end;
   Whole := ScrollableOverflowOf(Fragment);
+  { Of a box that does not scroll only the direction of the text counts, and never how high it begins. }
+  if (Fragment.LayoutObject is TLayoutBox) and TLayoutBox(Fragment.LayoutObject).IsScrollContainer then
+  begin
+    IsToTheLeft := HasLeftOverflow(Fragment);
+    IsUpwards := HasTopOverflow(Fragment);
+  end
+  else
+  begin
+    IsToTheLeft := Fragment.Style.GetWritingDirection.IsFlippedX;
+    IsUpwards := False;
+  end;
   if IsWidth then
   begin
     Client := Fragment.Size.Width - Fragment.Border.Left - Fragment.Border.Right;
     { Where lines go from right to left the content grows to the left. }
-    if HasLeftOverflow(Fragment) then Value := Fragment.Size.Width - Fragment.Border.Right - Whole.Left
+    if IsToTheLeft then Value := Fragment.Size.Width - Fragment.Border.Right - Whole.Left
     else Value := Whole.Right - Fragment.Border.Left;
   end
   else
   begin
     Client := Fragment.Size.Height - Fragment.Border.Top - Fragment.Border.Bottom;
-    if HasTopOverflow(Fragment) then Value := Fragment.Size.Height - Fragment.Border.Bottom - Whole.Top
+    if IsUpwards then Value := Fragment.Size.Height - Fragment.Border.Bottom - Whole.Top
     else Value := Whole.Bottom - Fragment.Border.Top;
   end;
   if Value < Client then Value := Client;
   C.ReturnInt(Rounded(Unzoomed(Value.ToFloat, Fragment.LayoutObject)));
 end;
 
-{ the events come with the next frame }
-procedure TellScrolled(Target: TNode);
-var
-  Window: TDOMWindow;
-  IsDocument: Boolean;
+{ IsSmooth: in a moment, and not at once }
+procedure ScrollTo(Node: TNode; X, Y: Double; IsSmooth: Boolean);
 begin
-  Window := WindowOf(Target);
-  if Window = nil then Exit;
-  IsDocument := Target is TDocument;
-  FireBeforeFrame(Window, Target, TEvent.Create('scroll', IsDocument));
-  FireBeforeFrame(Window, Target, TEvent.Create('scrollend', IsDocument));
+  if IsSmooth then ScrollSmoothly(Node, X, Y, TScrollType.kProgrammatic) else ScrollNow(Node, X, Y);
 end;
 
 { Events only come if it has really moved. }
-procedure ScrollWindowTo(Window: TDOMWindow; X, Y: Double);
+procedure ScrollWindowTo(Window: TDOMWindow; X, Y: Double; MayBeSmooth: Boolean);
 begin
-  if Window.Document = nil then Exit;
-  if ScrollNodeTo(Window.Document, X, Y) then TellScrolled(Window.Document);
+  if Window.Document <> nil then
+    ScrollTo(Window.Document, X, Y, MayBeSmooth and IsScrolledSmoothly(Window.Document));
 end;
 
 { The same for an element. }
 procedure ScrollElementTo(Element: TElement; X, Y: Double);
 begin
-  if ScrollNodeTo(Element, X, Y) then TellScrolled(Element);
+  ScrollNow(Element, X, Y);
 end;
 
 { NaN and infinity count as 0. }
@@ -450,7 +466,7 @@ begin
   if Node = nil then Exit;
   Now := ScrollPositionOf(Node);
   if C.Member.Code = Element_scrollTop then Now.Y := Finite(C.Number(0)) else Now.X := Finite(C.Number(0));
-  if ScrollNodeTo(Node, Now.X, Now.Y) then TellScrolled(Node);
+  ScrollTo(Node, Now.X, Now.Y, IsScrolledSmoothly(Node));
 end;
 
 { Two numbers, or an object with left and top. What is not said stays. }
@@ -476,16 +492,28 @@ begin
   end;
 end;
 
-{ Since not long ago all these methods give a promise for the end of the scrolling, and here that is at once. }
-procedure ReturnScrolled(C: TCall);
-var
-  Promise, Answer: TTagged;
+{ Since not long ago all these methods give a promise for the end of the scrolling. }
+procedure ReturnScrolled(C: TCall; Node: TNode);
 begin
-  Answer := NewObject;
-  SetField(Answer, 'interrupted', FalseValue);
-  Promise := NewPromise;
-  ResolvePromise(Promise, Answer);
-  C.ReturnValue(Promise);
+  C.ReturnValue(PromiseOfScroll(Node));
+end;
+
+{ of the options of a method: behavior. IsSmooth(Node) then says what follows from it }
+function WayOf(C: TCall): TScrollWay;
+var
+  Text: UnicodeString;
+begin
+  Result := TScrollWay.kAsStyled;
+  if (C.Count >= 2) or not C.Has(0) or (C.Args[0].Kind = TIdlKind.kBoolean) or (C.Args[0].Field('behavior') = nil) then
+    Exit;
+  Text := C.Args[0].FieldText('behavior');
+  if Text = 'smooth' then Result := TScrollWay.kSmoothly
+  else if Text = 'instant' then Result := TScrollWay.kInstantly;
+end;
+
+function IsSmooth(Node: TNode; Way: TScrollWay): Boolean;
+begin
+  Result := (Way = TScrollWay.kSmoothly) or (Way = TScrollWay.kAsStyled) and IsScrolledSmoothly(Node);
 end;
 
 { scroll, scrollTo and scrollBy of an element. }
@@ -498,9 +526,9 @@ begin
   if Node <> nil then
   begin
     Place := TargetOf(C, ScrollPositionOf(Node), C.Member.Code = Element_scrollBy);
-    if ScrollNodeTo(Node, Place.X, Place.Y) then TellScrolled(Node);
+    ScrollTo(Node, Place.X, Place.Y, IsSmooth(Node, WayOf(C)));
   end;
-  ReturnScrolled(C);
+  ReturnScrolled(C, Node);
 end;
 
 { And those of a window. }
@@ -513,86 +541,219 @@ begin
   if (Window.Document <> nil) and (LaidOut(Window.Document) <> nil) then
   begin
     Place := TargetOf(C, ScrollPositionOf(Window.Document), C.Member.Code = Window_scrollBy);
-    ScrollWindowTo(Window, Place.X, Place.Y);
+    ScrollTo(Window.Document, Place.X, Place.Y, IsSmooth(Window.Document, WayOf(C)));
   end;
-  ReturnScrolled(C);
+  ReturnScrolled(C, Window.Document);
 end;
 
-{ From the inside to the outside, every box around the element that can scroll does so. }
-procedure ScrollIntoView(Element: TElement; const Block, InLine_: UnicodeString);
+{ From the inside to the outside, every box around the element that can scroll does so, and then those in the page
+  around the frame. scroll-margin of the element widens what is to be seen, and scroll-padding of a box makes the
+  place smaller that counts as seen. }
+procedure ScrollIntoView(Element: TElement; const Block, InLine_: UnicodeString; Way_: TScrollWay;
+  Reach: TScrollReach);
 
   { how far something from First to Last must go to be from Low to High as Where says }
   { "nearest" moves as little as possible, and not at all if everything is to be seen, or if it is larger than the box
-    and fills it. }
-  function Way(const Where: UnicodeString; First, Last, Low_, High_: Double): Double;
+    and fills it. "if-needed" does so too, but what was not to be seen at all goes to the middle. }
+  function Way(const Where: UnicodeString; IsFlipped: Boolean; First, Last, Low_, High_: Double): Double;
   begin
-    if Where = 'start' then Result := First - Low_
-    else if Where = 'end' then Result := Last - High_
-    else if Where = 'center' then Result := (First + Last) / 2 - (Low_ + High_) / 2
-    else if (First >= Low_) and (Last <= High_) or (First < Low_) and (Last > High_) then Result := 0
-    else if (First < Low_) and (Last - First <= High_ - Low_) or (Last > High_) and (Last - First > High_ - Low_) then
+    if (Where = 'start') and not IsFlipped or (Where = 'end') and IsFlipped then Result := First - Low_
+    else if (Where = 'start') or (Where = 'end') then Result := Last - High_
+    else if (Where = 'center') or (Where = 'if-needed') and ((Last <= Low_) or (First >= High_)) then
+      Result := (First + Last) / 2 - (Low_ + High_) / 2
+    else if (First >= Low_) and (Last <= High_) or (First <= Low_) and (Last >= High_) then Result := 0
+    else if (First < Low_) and (Last - First <= High_ - Low_) or (Last > High_) and
+      (Last - First > High_ - Low_) then
       Result := First - Low_
     else Result := Last - High_;
   end;
 
+  { the part of a box in which something counts as seen }
+  function WithoutPadding(const Shown: TRectF; Style: TComputedStyle): TRectF;
+
+    { "auto" is nothing }
+    function Padding(const Value: TLength; Size: Double): Double;
+    begin
+      Result := MinimumValueForLength(Value, TLayoutUnit.FromDoubleRound(Size)).ToFloat;
+    end;
+
+  var
+    Left, Top: Double;
+  begin
+    if Style = nil then Exit(Shown);
+    Left := Padding(Style.ScrollPaddingLeft, Shown.Width);
+    Top := Padding(Style.ScrollPaddingTop, Shown.Height);
+    Result := TRectF.Create(Shown.X + Left, Shown.Y + Top,
+      Max(0.0, Shown.Width - Left - Padding(Style.ScrollPaddingRight, Shown.Width)),
+      Max(0.0, Shown.Height - Top - Padding(Style.ScrollPaddingBottom, Shown.Height)));
+  end;
+
+  { the inside of a border, and of the padding too if HasPadding, in the window }
+  function InsideOf(Page: TPageLayout; Index: LongInt; HasPadding: Boolean): TRectF;
+  var
+    Fragment: TPhysicalBoxFragment;
+    Left, Top, Right, Bottom: Single;
+  begin
+    Fragment := Page.Piece(Index).Fragment;
+    Left := Fragment.Border.Left.ToFloat;
+    Top := Fragment.Border.Top.ToFloat;
+    Right := Fragment.Border.Right.ToFloat;
+    Bottom := Fragment.Border.Bottom.ToFloat;
+    if HasPadding then
+    begin
+      Left := Left + Fragment.Padding.Left.ToFloat;
+      Top := Top + Fragment.Padding.Top.ToFloat;
+      Right := Right + Fragment.Padding.Right.ToFloat;
+      Bottom := Bottom + Fragment.Padding.Bottom.ToFloat;
+    end;
+    Result := BoundsOfQuad(Page.Piece(Index).Quad);
+    Result := TRectF.Create(Result.X + Left, Result.Y + Top, Result.Width - Left - Right,
+      Result.Height - Top - Bottom);
+  end;
+
 var
-  Box, Around: TLayoutObject;
+  { the element, or the frame in which it is }
+  Source: TElement;
+  Box, Around, Last: TLayoutObject;
   Page: TPageLayout;
-  Rect, Shown: TRectF;
+  { Inner: where the element is, measured from the corner of the inside of the frame. }
+  Rect, Shown, Inner: TRectF;
+  Style: TComputedStyle;
   Node: TNode;
   Now: TPointF;
   Index: LongInt;
-  Fragment: TPhysicalBoxFragment;
   X, Y: Double;
-  Owner: TElement;
+  { Block and InLine_ as directions on the screen, and does each start at the right or at the bottom? }
+  IsXFlipped, IsYFlipped: Boolean;
+  WhereX, WhereY: UnicodeString;
+  { how far boxes on the way will have moved when they are done }
+  Ahead: TPointF;
+  MarginLeft, MarginTop, MarginRight, MarginBottom: Double;
+
+  { where the element is to be when all that has been asked for so far is done; False if there is no box }
+  function Locate: Boolean;
+  var
+    Place: LongInt;
+    Frame: TRectF;
+  begin
+    Result := True;
+    if Source = Element then Rect := Page.BoundsOf(Box)
+    else
+    begin
+      Place := Page.FirstPiece(Box);
+      if Place < 0 then Exit(False);
+      Frame := InsideOf(Page, Place, True);
+      Rect := TRectF.Create(Frame.X + Inner.X, Frame.Y + Inner.Y, Inner.Width, Inner.Height);
+    end;
+    Rect := TRectF.Create(Rect.X - Ahead.X, Rect.Y - Ahead.Y, Rect.Width, Rect.Height);
+    { something without a size can be shown too }
+    if Rect.Width <= 0 then Rect.Width := 1;
+    if Rect.Height <= 0 then Rect.Height := 1;
+  end;
+
 begin
   Box := BoxOf(Element);
   if Box = nil then Exit;
-  Page := LaidOut(Element);
-  Around := Box;
+  { The style of the element says what start and end are. }
+  Style := Box.Style;
+  if Style.IsHorizontalWritingMode then
+  begin
+    WhereX := InLine_;
+    WhereY := Block;
+    IsXFlipped := Style.Direction = Kw.kRtl;
+    IsYFlipped := False;
+  end
+  else
+  begin
+    WhereX := Block;
+    WhereY := InLine_;
+    IsXFlipped := Style.IsFlippedBlocksWritingMode;
+    IsYFlipped := (Style.Direction = Kw.kRtl) <> (Style.WritingMode = Kw.kSidewaysLr);
+  end;
+  MarginLeft := Style.ScrollMarginLeft;
+  MarginTop := Style.ScrollMarginTop;
+  MarginRight := Style.ScrollMarginRight;
+  MarginBottom := Style.ScrollMarginBottom;
+  Source := Element;
+  Inner := Default(TRectF);
+  { once for the page of the element, and once for each page around it }
   repeat
-    Around := Around.Container;
-    if Around = nil then Break;
-    if not (Around is TLayoutBox) or not (TLayoutBox(Around).IsScrollContainer or (Around is TLayoutView)) then
-      Continue;
-    Node := Around.Node;
-    if Around is TLayoutView then
-    begin
-      Node := Element.GetDocument;
-      Shown := TRectF.Create(0, 0, Page.Size.Width, Page.Size.Height);
-    end
-    else
-    begin
-      Index := Page.FirstPiece(Around);
-      if (Index < 0) or (Node = nil) then Continue;
-      Fragment := Page.Piece(Index).Fragment;
-      Shown := BoundsOfQuad(Page.Piece(Index).Quad);
-      Shown := TRectF.Create(Shown.X + Fragment.Border.Left.ToFloat, Shown.Y + Fragment.Border.Top.ToFloat,
-        Shown.Width - (Fragment.Border.Left + Fragment.Border.Right).ToFloat,
-        Shown.Height - (Fragment.Border.Top + Fragment.Border.Bottom).ToFloat);
-    end;
-    Rect := Page.BoundsOf(Box);
-    Y := Way(Block, Rect.Y, Rect.Bottom, Shown.Y, Shown.Bottom);
-    X := Way(InLine_, Rect.X, Rect.Right, Shown.X, Shown.Right);
-    Now := ScrollPositionOf(Node);
-    if ScrollNodeTo(Node, Now.X + X, Now.Y + Y) then
-    begin
-      TellScrolled(Node);
-      { The next box needs to know where the element is now. }
-      Page.UpdateLayout;
-    end;
-  until Around is TLayoutView;
-  { and the frame in the page around it }
-  if (WindowOf(Element) = nil) or (WindowOf(Element).Frame = nil) then Exit;
-  Owner := WindowOf(Element).Frame.Owner;
-  if Owner <> nil then ScrollIntoView(Owner, 'nearest', 'nearest');
+    Ahead := TPointF.Create(0, 0);
+    Page := LaidOut(Source);
+    Around := Box;
+    repeat
+      { What stays where it is in the window does not get anywhere when the page scrolls. }
+      Last := Around;
+      Around := Around.Container;
+      if Around = nil then Exit;
+      if (Around is TLayoutView) and (Last.Style.Position = Kw.kFixed) then Exit;
+      if not (Around is TLayoutBox) or not (TLayoutBox(Around).IsScrollContainer or (Around is TLayoutView)) then
+        Continue;
+      Node := Around.Node;
+      if Around is TLayoutView then
+      begin
+        Node := Source.GetDocument;
+        Shown := TRectF.Create(0, 0, Page.Size.Width, Page.Size.Height);
+        { for the whole page <html> says it }
+        Style := StyleOf(TDocument(Node).DocumentElement);
+      end
+      else
+      begin
+        Index := Page.FirstPiece(Around);
+        if (Index < 0) or (Node = nil) then Continue;
+        Shown := InsideOf(Page, Index, False);
+        Style := Around.Style;
+      end;
+      Shown := WithoutPadding(Shown, Style);
+      if not Locate then Exit;
+      X := Way(WhereX, IsXFlipped, Rect.X - MarginLeft, Rect.Right + MarginRight, Shown.X, Shown.Right);
+      Y := Way(WhereY, IsYFlipped, Rect.Y - MarginTop, Rect.Bottom + MarginBottom, Shown.Y, Shown.Bottom);
+      Now := ScrollPositionOf(Node);
+      if IsSmooth(Node, Way_) then
+      begin
+        { the next box must know where the element is going to be }
+        X := Now.X + X;
+        Y := Now.Y + Y;
+        if LimitScroll(Node, X, Y) and ScrollSmoothly(Node, X, Y, TScrollType.kProgrammatic) then
+          Ahead := TPointF.Create(Ahead.X + X - Now.X, Ahead.Y + Y - Now.Y);
+      end
+      else if ScrollNow(Node, Now.X + X, Now.Y + Y) then
+      begin
+        { The next box needs to know where the element is now. }
+        Page.UpdateLayout;
+      end;
+      if Reach = TScrollReach.kNearestBox then Exit;
+    until Around is TLayoutView;
+    { and the frame in the page around it }
+    if not Locate or (WindowOf(Source) = nil) or (WindowOf(Source).Frame = nil) then Exit;
+    Inner := Rect;
+    Source := WindowOf(Source).Frame.Owner;
+    if Source = nil then Exit;
+    { A page may not find out about itself, or annoy, by making a page of others scroll. }
+    if (Reach = TScrollReach.kOwnOrigin) and not WindowOf(Source).Security.MayAccess(WindowOf(Element).Security) then
+      Exit;
+    Box := BoxOf(Source);
+  until Box = nil;
+end;
+
+{ the box around an element whose end of scrolling a script waits for: the first one that moves }
+function NearestScrolled(Element: TElement): TNode;
+begin
+  Result := Element.ParentNode;
+  while Result <> nil do
+  begin
+    if IsScrolling(Result) then Exit;
+    Result := Result.ParentNode;
+  end;
 end;
 
 { The argument can be a flag from the old days: true is the upper edge, false the lower one. }
 procedure ScrollElementIntoView(C: TCall);
 var
   Block, InLine_: UnicodeString;
+  Reach: TScrollReach;
 begin
+  Reach := TScrollReach.kOwnOrigin;
   Block := 'start';
   InLine_ := 'nearest';
   if C.Has(0) then
@@ -604,18 +765,20 @@ begin
     begin
       if C.Args[0].Field('block') <> nil then Block := C.Args[0].FieldText('block');
       if C.Args[0].Field('inline') <> nil then InLine_ := C.Args[0].FieldText('inline');
+      if (C.Args[0].Field('container') <> nil) and (C.Args[0].FieldText('container') = 'nearest') then
+        Reach := TScrollReach.kNearestBox;
       if Block = 'auto' then Block := 'start';
       if InLine_ = 'auto' then InLine_ := 'nearest';
     end;
-  ScrollIntoView(El(C), Block, InLine_);
-  ReturnScrolled(C);
+  ScrollIntoView(El(C), Block, InLine_, WayOf(C), Reach);
+  ReturnScrolled(C, NearestScrolled(El(C)));
 end;
 
 { scrollIntoViewIfNeeded, which only Chromium and Safari have. }
 procedure ScrollIfNeeded(C: TCall);
 begin
   if C.Has(0) and not C.Flag(0) then ScrollIntoView(El(C), 'nearest', 'nearest')
-  else ScrollIntoView(El(C), 'center', 'center');
+  else ScrollIntoView(El(C), 'if-needed', 'if-needed');
 end;
 
 { Is there a box? And if the script wants to know that too: is it visible, and not transparent? }
@@ -994,6 +1157,65 @@ begin
 end;
 
 { CSS.supports: a condition, or a name and a value. }
+{ CSS.registerProperty() gets an object with name, syntax, inherits and initialValue, and does the same as a rule with
+  @property. After core/css/property_registration.cc }
+procedure RegisterProperty(C: TCall);
+var
+  Given: PIdlValue;
+  Document: TDocument;
+  Known: TPropertyRegistry;
+  Name: TAtomicString;
+  Syntax: TCSSSyntaxDefinition;
+  Initial: TCSSValue;
+  Data: TCSSVariableData;
+begin
+  Given := @C.Values[0];
+  Document := DocumentOf(C.Realm);
+  if not IsValidVariableName(Given^.FieldText('name')) then
+  begin
+    C.Throw(TDOMExceptionCode.kSyntaxError, 'Custom property names must start with ''--''.');
+    Exit;
+  end;
+  Name := TAtomicString.Create(Given^.FieldText('name'));
+  if Document.ScriptProperties = nil then Document.ScriptProperties := TPropertyRegistry.Create;
+  Known := TPropertyRegistry(Document.ScriptProperties);
+  if Known.Find(Name) <> nil then
+  begin
+    C.Throw(TDOMExceptionCode.kInvalidModificationError, 'The name provided has already been registered.');
+    Exit;
+  end;
+  if not TCSSSyntaxDefinition.ParseText(Given^.FieldText('syntax'), Syntax) then
+  begin
+    C.Throw(TDOMExceptionCode.kSyntaxError, 'The syntax provided is not a valid custom property syntax.');
+    Exit;
+  end;
+  Initial := nil;
+  Data := nil;
+  if Given^.Field('initialValue') <> nil then
+  begin
+    Initial := Syntax.Parse(Given^.FieldText('initialValue'), TCSSParserContext.Create(
+      TCSSParserMode.kHTMLStandardMode));
+    if Initial = nil then
+    begin
+      C.Throw(TDOMExceptionCode.kSyntaxError, 'The initial value provided does not parse for the given syntax.');
+      Exit;
+    end;
+    if not IsComputationallyIndependent(Initial) then
+    begin
+      C.Throw(TDOMExceptionCode.kSyntaxError, 'The initial value provided is not computationally independent.');
+      Exit;
+    end;
+    Data := TCSSVariableData.Create(Initial.CssText);
+  end
+  else if not Syntax.IsUniversal then
+  begin
+    C.Throw(TDOMExceptionCode.kSyntaxError, 'An initial value must be provided if the syntax is not ''*''');
+    Exit;
+  end;
+  Known.Declare(Name, TPropertyRegistration.Create(Syntax, Given^.FieldFlag('inherits'), Initial, Data));
+  Document.NoteChange;
+end;
+
 procedure Supports(C: TCall);
 var
   Context: TCSSParserContext;
@@ -1069,6 +1291,7 @@ begin
   ListensToSize := WatchSize;
   Method(CSS_escape, Escape);
   Method(CSS_supports, Supports);
+  Method(CSS_registerProperty, RegisterProperty);
 end;
 
 end.

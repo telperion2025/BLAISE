@@ -64,7 +64,9 @@ begin
   Result := IsFull and MarkMore;
 end;
 
-{ How much is still used, for somebody who looks for a page that never goes. }
+{ How much is still used, for somebody who looks for a page that never goes. If it cannot be written, as the disk is full,
+  the program goes on without it. }
+{$push}{$I-}
 procedure Tell;
 var
   C: TClassCount;
@@ -76,7 +78,9 @@ begin
     for C in CensusOfHeap(ClassesToTell) do
       WriteLn(ErrOutput, '  ', C.Bytes shr 10:7, ' KB in ', C.Count:7, ' ', C.Name);
   Flush(ErrOutput);
+  IOResult;
 end;
+{$pop}
 
 { Both heaps in one go. Only this can free a listener that holds its element while the element holds the listener. }
 procedure Collect;

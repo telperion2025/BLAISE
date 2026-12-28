@@ -66,6 +66,11 @@ type
 { Always the same object for the same element, as a script may compare them. }
 function InlineStyleOf(Element: TElement): TInlineStyle;
 
+{ The property for a name in JavaScript, such as borderTop, webkitTransform or border-top. }
+function PropertyOfName(const Name: UnicodeString): TCSSPropertyID;
+{ The other way round: from border-top to borderTop. }
+function ScriptName(ID: TCSSPropertyID): UnicodeString;
+
 procedure RegisterStyleDeclarations;
 
 implementation

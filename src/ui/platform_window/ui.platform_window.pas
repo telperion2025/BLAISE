@@ -47,6 +47,8 @@ type
     Button: LongInt;
     { of kMouseWheel, in pixels of a style sheet, whatever Scale is. Down and to the right are more than 0 }
     DeltaX, DeltaY: Double;
+    { of such a small part of a step that the movement is smooth without any help }
+    IsPrecise: Boolean;
     Modifiers: TWindowModifiers;
     { of a key: what it means and where it is, as in KeyboardEvent }
     Key, Code: UnicodeString;

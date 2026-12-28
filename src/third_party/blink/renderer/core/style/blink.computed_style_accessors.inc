@@ -57,6 +57,8 @@
     procedure SetHasAuthorBorder(Value: Boolean);
     function HasAuthorBorderRadius: Boolean; inline;
     procedure SetHasAuthorBorderRadius(Value: Boolean);
+    function AnimatedKinds: TAnimatedKinds; inline;
+    procedure SetAnimatedKinds(Value: TAnimatedKinds);
     function AllowsZIndex: Boolean; inline;
     procedure SetAllowsZIndex(Value: Boolean);
     function EffectiveAppearance: TAppearance; inline;

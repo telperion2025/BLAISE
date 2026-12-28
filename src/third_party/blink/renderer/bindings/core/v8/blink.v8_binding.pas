@@ -775,7 +775,8 @@ var
   P: PIdlValue;
 begin
   P := Place(Name);
-  if P.Kind = TIdlKind.kUndefined then
+  { of several kinds that a field may have, this one is a number }
+  if P.Kind in [TIdlKind.kUndefined, TIdlKind.kUnion] then
     P.Kind := TIdlKind.kDouble;
   P.IsThere := True;
   P.IsNull := False;

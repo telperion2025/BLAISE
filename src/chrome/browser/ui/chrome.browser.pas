@@ -174,7 +174,8 @@ uses
   Math, SysUtils, base.strings.string_view, blaise.platform, chrome.downloads, chrome.popup_contents,
     chrome.download_manager, chrome.profile,
     ui.keycode_converter, url.gurl,
-  blink.blob, blink.control_mouse, blink.element_geometry, blink.event_handler, blink.form_controls,
+  blink.blob, blink.control_mouse, blink.element_geometry, blink.event_handler, blink.scroll_animator,
+  blink.form_controls,
   blink.keyboard_event_manager, blink.selection, blink.session_history, net.stream_socket, network.url_loader,
   components.autocomplete_input, components.localized_error, blink.atomic_string, blink.autofocus,
   blink.clipboard_commands, blink.core_initializer, net.net_errors, v8.heap,
@@ -483,6 +484,7 @@ begin
   OpensList := OpenList;
   OpensPicker := OpenPicker;
   OpensMenu := OpenMenu;
+  PersonScrollsSmoothly := True;
   Tell := TellAll;
   AsksToStay := AskToStay;
   KeepDownload := SaveFile;
@@ -940,8 +942,17 @@ begin
 end;
 
 procedure TBrowser.SelectTab(Index: LongInt);
+var
+  I: LongInt;
+  Tabs: array of TTab;
 begin
   if (Index < 0) or (Index > High(FTabs)) then Exit;
+  { First the page that was seen hears that it is not any more, and then the new one. A listener could close a tab, so
+    this goes through a copy of the list. }
+  Tabs := Copy(FTabs);
+  for I := 0 to High(Tabs) do
+    if (I <> Index) and not Tabs[I].Widget.Frame.IsClosed then Tabs[I].Widget.Frame.SetHidden(True);
+  if not Tabs[Index].Widget.Frame.IsClosed then Tabs[Index].Widget.Frame.SetHidden(False);
   if FTabs[FSelected].Widget.Frame.Window <> nil then SetFocusedWindow(FTabs[Index].Widget.Frame.Window);
   if Index <> FSelected then FToolbar.ResetAddress;
   FSelected := Index;

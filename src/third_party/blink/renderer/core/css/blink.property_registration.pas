@@ -32,7 +32,7 @@ type
   end;
 
   TPropertyRegistry = class(TGarbageCollected)
-  private type
+  public type
     TMap = THashMap<TAtomicString, TPropertyRegistration>;
   private
     FRegistrations: TMap;

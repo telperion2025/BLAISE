@@ -12,6 +12,8 @@ interface
 procedure RegisterTests;
 { makes ready what pages need. Only the first time does something }
 procedure PrepareCore;
+{ Script is the body of an async function in the head of a page, and gives a text }
+procedure ExpectScript(const Expected, Script: RawByteString; IsSlow: Boolean = False);
 
 implementation
 
@@ -19,7 +21,7 @@ uses
   blaise.testing, base.strings.string_view, url.gurl, skia.pixmap, blink.core_initializer, blink.event_loop, blink.heap,
   blink.html_document_parser,
   net.net_errors, blink.fetcher, blink.local_frame, blink.page_layout, blink.fragment_painter, blink.layer_drawing,
-  blink.paint_artifact, blink.session_history;
+  blink.paint_artifact, blink.qualified_name, blink.session_history;
 
 var
   IsInitialized: Boolean;
@@ -136,7 +138,7 @@ begin
 end;
 
 { Script is the body of an async function, which gives a text. IsSlow: no answer is there at once. }
-procedure ExpectScript(const Expected, Script: RawByteString; IsSlow: Boolean = False);
+procedure ExpectScript(const Expected, Script: RawByteString; IsSlow: Boolean);
 var
   Frame: TFrame;
   Before: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
@@ -817,6 +819,76 @@ begin
     'return all.join(" ") + " | " + some.join(" ");');
 end;
 
+{ Animations as a page sees them: from style sheets, from scripts, and what comes after each other. }
+procedure PageScriptTest_Animations;
+const
+  kBox: RawByteString = 'document.head.innerHTML += "<style>@keyframes grow { from { width: 10px } to { width: 110px } }' +
+    '</style>"; const box = document.createElement("div"); await 0; document.documentElement.append(box);' +
+    'const now = name => getComputedStyle(box)[name];'#10;
+begin
+  { held in the middle }
+  ExpectScript('0.5 paused 1',
+    kBox + 'const a = box.animate({ opacity: [0, 1] }, 1000); a.pause(); a.currentTime = 500;' +
+    'return now("opacity") + " " + a.playState + " " + box.getAnimations().length;');
+  { over: what it did is gone, unless it is to stay }
+  ExpectScript('1 0.25 finished',
+    kBox + 'const a = box.animate({ opacity: [0, 0.25] }, 1000); a.finish(); let text = now("opacity");' +
+    'a.effect.updateTiming({ fill: "forwards" }); return text + " " + now("opacity") + " " + a.playState;');
+  { on top of what is there already, one after the other }
+  ExpectScript('matrix(1, 0, 0, 1, 30, 0)',
+    kBox + 'box.style.transform = "translateX(10px)"; const a = box.animate({ transform: ["translateX(20px)", ' +
+    '"translateX(20px)"] }, { duration: 1000, composite: "add" }); a.pause(); return now("transform");');
+  { from a style sheet, and its events }
+  ExpectScript('60px animationstart animationend',
+    kBox + 'let text = ""; const all = new Promise(done => { for (const kind of ["animationstart", "animationend"]) ' +
+    'box.addEventListener(kind, e => { text += " " + e.type; if (kind == "animationend") done(); }); });' +
+    'box.style.animation = "grow 1s linear"; const a = box.getAnimations()[0]; a.currentTime = 500;' +
+    'text = now("width"); a.currentTime = 990; await all; return text;');
+  { a transition begins where the element was }
+  ExpectScript('10px 60px 110px',
+    kBox + 'box.style.cssText = "width: 10px; transition: width 1s linear"; now("width"); box.style.width = "110px";' +
+    'const a = box.getAnimations()[0]; a.pause(); a.currentTime = 0; let text = now("width"); a.currentTime = 500;' +
+    'text += " " + now("width"); a.finish(); return text + " " + now("width");');
+  { 0.001 is not a number that a Single has, so the end must be reached with all digits }
+  ExpectScript('1',
+    kBox + 'const a = box.animate({ opacity: [0, 0.5] }, 1); a.finish(); return now("opacity");');
+  { a type for a property of the page''s own }
+  ExpectScript('rgb(128, 0, 0)',
+    kBox + 'CSS.registerProperty({ name: "--a", syntax: "<color>", inherits: false, initialValue: "black" });' +
+    'const a = box.animate({ "--a": ["black", "red"] }, 1000); a.pause(); a.currentTime = 500;' +
+    'return getComputedStyle(box).getPropertyValue("--a");');
+end;
+
+{ In a tab that nobody sees requestAnimationFrame waits. }
+procedure PageScriptTest_HiddenTab;
+var
+  Frame: TFrame;
+  I: LongInt;
+
+  function Title: string;
+  begin
+    Result := string(UTF8Encode(Frame.Window.Document.DocumentElement.GetAttribute(TQualifiedName(kTitleAttr)).Text));
+  end;
+
+begin
+  PrepareCore;
+  Frame := NewPage;
+  Frame.Window.Document.ReplaceAll(nil);
+  OpenDocument(Frame.Window);
+  Frame.SetHidden(True);
+  Frame.Window.Parser.Append('<!DOCTYPE html><html title=""><script>const root = document.documentElement;' +
+    'document.addEventListener("visibilitychange", () => root.title += document.visibilityState + " ");' +
+    'requestAnimationFrame(() => root.title += "frame");</script>');
+  Frame.Window.Parser.Finish;
+  for I := 1 to 50 do
+    if not RunTask then Break;
+  EXPECT_EQ('', Title);
+  Frame.SetHidden(False);
+  for I := 1 to 50 do
+    if not RunTask then Break;
+  EXPECT_EQ('visible frame', Title);
+end;
+
 procedure RegisterTests;
 begin
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
@@ -846,6 +918,8 @@ begin
   TEST('PageScriptTest', 'BodyStreams', PageScriptTest_BodyStreams);
   TEST('PageScriptTest', 'Upload', PageScriptTest_Upload);
   TEST('PageScriptTest', 'FormData', PageScriptTest_FormData);
+  TEST('PageScriptTest', 'Animations', PageScriptTest_Animations);
+  TEST('PageScriptTest', 'HiddenTab', PageScriptTest_HiddenTab);
 end;
 
 end.

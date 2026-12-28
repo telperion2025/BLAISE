@@ -1203,7 +1203,7 @@ function THTMLMediaElement.Position: Double;
 begin
   Result := FPosition;
   if FMovedAt <> 0 then
-    Result := Min(Max(Result + (LoopTime - FMovedAt) / 1000000 * FRate, 0), FInfo.Duration);
+    Result := Min(Max(Result + (LoopTime - FMovedAt) / 1000000 * FRate, 0.0), FInfo.Duration);
 end;
 
 function THTMLMediaElement.IsAtEnd: Boolean;

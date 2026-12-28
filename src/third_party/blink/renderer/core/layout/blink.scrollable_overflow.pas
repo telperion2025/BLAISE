@@ -29,7 +29,7 @@ function BoxTransformOf(Fragment: TPhysicalBoxFragment): TTransform;
 implementation
 
 uses
-  gfx.geometry, blink.computed_style, blink.css_value_keywords, blink.layout_object,
+  gfx.geometry, blink.block_node, blink.computed_style, blink.css_value_keywords, blink.layout_object,
   blink.layout_style, blink.layout_unit, blink.paint_property_builder, blink.style_transform, blink.text_direction,
   blink.writing_mode;
 
@@ -56,25 +56,22 @@ type
     procedure Calculate(AFragment: TPhysicalBoxFragment);
   end;
 
+{ Lines go to the left in Hebrew, columns do in Japanese, and a flex box can be told to fill itself from its end, as
+  the window of a chat does. }
 function HasLeftOverflow(Fragment: TPhysicalBoxFragment): Boolean;
 begin
-  case Fragment.Style.GetWritingMode of
-    { lines go to the left in Hebrew, and columns do in Japanese }
-    TWritingMode.kHorizontalTb: Result := Fragment.Style.GetDirection <> TTextDirection.kLtr;
-    TWritingMode.kVerticalRl, TWritingMode.kSidewaysRl: Result := True;
+  if Fragment.LayoutObject is TLayoutBox then
+    Result := OverflowsTo(TLayoutBox(Fragment.LayoutObject), TPhysicalDirection.kLeft)
   else
-    Result := False;
-  end;
+    Result := Fragment.Style.GetWritingDirection.IsFlippedX;
 end;
 
 function HasTopOverflow(Fragment: TPhysicalBoxFragment): Boolean;
 begin
-  case Fragment.Style.GetWritingMode of
-    TWritingMode.kHorizontalTb: Result := False;
-    TWritingMode.kSidewaysLr: Result := Fragment.Style.GetDirection = TTextDirection.kLtr;
+  if Fragment.LayoutObject is TLayoutBox then
+    Result := OverflowsTo(TLayoutBox(Fragment.LayoutObject), TPhysicalDirection.kUp)
   else
-    Result := Fragment.Style.GetDirection <> TTextDirection.kLtr;
-  end;
+    Result := Fragment.Style.GetWritingDirection.IsFlippedY;
 end;
 
 function BoxTransformOf(Fragment: TPhysicalBoxFragment): TTransform;

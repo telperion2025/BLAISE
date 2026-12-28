@@ -614,7 +614,8 @@ begin
   Event.Y := FHeight - 1 - Trunc(Place.y * FScale);
   Event.Modifiers := HeldKeys(Source.modifierFlags);
   { a touch pad says how many points the fingers went, and a wheel how many steps it was turned }
-  if Source.hasPreciseScrollingDeltas then Step := 1 else Step := kWheelStep;
+  Event.IsPrecise := Source.hasPreciseScrollingDeltas;
+  if Event.IsPrecise then Step := 1 else Step := kWheelStep;
   { it says how far what is seen moves, and not how far the page is scrolled }
   Event.DeltaX := -Source.scrollingDeltaX * Step;
   Event.DeltaY := -Source.scrollingDeltaY * Step;

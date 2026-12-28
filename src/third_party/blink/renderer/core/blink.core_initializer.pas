@@ -39,7 +39,9 @@ uses
   blink.script_controller,
   blink.script_loader, blink.text_metrics, blink.unified_heap,
   blink.event_source, blink.dom_websocket, blink.html_preload_scanner,
-  blink.compression_stream, blink.text_decoder_stream, blink.text_encoder, blink.crypto;
+  blink.animation, blink.css_animations, blink.element_animation, blink.scroll_animator,
+  blink.compression_stream, blink.text_decoder_stream,
+  blink.text_encoder, blink.crypto;
 
 { Each unit tells the bindings here which operations of the IDL files it carries out, and hangs its procedures into the
   places where units further down call them. The order matters in a few places: engine and heaps come first, frames and
@@ -91,6 +93,9 @@ begin
   RegisterGeometry;
   RegisterElementGeometry;
   RegisterFocus;
+  RegisterAnimations;
+  RegisterCSSAnimations;
+  RegisterElementAnimations;
   RegisterFragmentAnchors;
   RegisterInput;
   RegisterSelection;
@@ -147,6 +152,7 @@ begin
   InnerTextOf := SeenText;
   IsRendered := IsFocusableByStyle;
   RegisterUndo;
+  RegisterScrolling;
   InitializeFrames;
   RegisterPreloadScanner;
   InitializeScripts;

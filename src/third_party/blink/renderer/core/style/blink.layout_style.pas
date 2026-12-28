@@ -494,12 +494,19 @@ begin
   Result := not IsOverflowVisibleOrClip;
 end;
 
-{ Does will-change name this property? Then the element behaves as if it already had it. }
+{ Does will-change name this property, or does an animation change it? Then the element behaves as if it already had it. }
 function TLayoutStyle.HasWillChange(const Name: UnicodeString): Boolean;
+const
+  kNames: array[TAnimatedKind] of PWideChar = ('opacity', 'transform', 'translate', 'rotate', 'scale', 'filter',
+    'backdrop-filter');
 var
   Names: TCSSValue;
+  Kind: TAnimatedKind;
   I: SizeInt;
 begin
+  if AnimatedKinds <> [] then
+    for Kind := Low(TAnimatedKind) to High(TAnimatedKind) do
+      if (Kind in AnimatedKinds) and (Name = kNames[Kind]) then Exit(True);
   Names := WillChange;
   if (Names = nil) or IsWordValue(Names, Kw.kAuto) then Exit(False);
   { a shorthand stands for all that it sets }

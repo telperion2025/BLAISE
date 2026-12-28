@@ -1068,6 +1068,9 @@ var
   Inner: TContext;
 begin
   Style := FResolver.StyleForPseudoElement(Element, PseudoId, Surroundings(Parent, Element));
+  if FEngine.TakesSheetsOfNodes and Assigned(AnimateStyle) and (Style <> nil) and
+    (PseudoId in [kPseudoIdBefore, kPseudoIdAfter, kPseudoIdMarker]) then
+    Style := AnimateStyle(FEngine, FResolver, Element, PseudoId, nil, Style, Surroundings(Parent, Element));
   if (Style = nil) or (Style.Display = TDisplay.kNone) or ContentIsNone(Style) then Exit;
   { Without "content" there is no ::before; a marker has a content of its own, unless list-style is none. }
   if ContentIsNormal(Style) and ((PseudoId <> kPseudoIdMarker) or

@@ -5,7 +5,8 @@ program unittests;
 {$mode delphi}{$H+}
 
 uses
-  blaise.testing, affine_transform_unittest, auto_reset_unittest, base64_unittest, bits_unittest,
+  blaise.testing, affine_transform_unittest, animation_unittest, scroll_animator_unittest, auto_reset_unittest,
+    base64_unittest, bits_unittest,
   block_layout_algorithm_unittest, boringssl_unittest, boringssl_pki_unittest, boringssl_ssl_unittest, net_unittest,
   net_websockets_unittest,
   net_dns_unittest, net_http_unittest, net_spdy_unittest, net_cookies_unittest, net_session_unittest,
@@ -42,6 +43,8 @@ begin
   { each unit says which tests it has, and then they run }
   platform_unittest.RegisterTests;
   affine_transform_unittest.RegisterTests;
+  animation_unittest.RegisterTests;
+  scroll_animator_unittest.RegisterTests;
   auto_reset_unittest.RegisterTests;
   bits_unittest.RegisterTests;
   block_layout_algorithm_unittest.RegisterTests;
@@ -113,6 +116,7 @@ begin
   page_fonts_unittest.RegisterTests;
   page_scripts_unittest.RegisterTests;
   browser_unittest.RegisterPageTests;
+  scroll_animator_unittest.RegisterPageTests;
   paint_artifact_compositor_unittest.RegisterTests;
   parsing_unittest.RegisterTests;
   pending_layer_unittest.RegisterTests;

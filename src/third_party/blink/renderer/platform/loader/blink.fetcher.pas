@@ -365,20 +365,16 @@ end;
 { As the browser itself asks for something: with cookies, and without looking at origins. }
 class function TFetchRequest.Get(const AUrl: TGURL): TFetchRequest;
 begin
+  { A record holds whatever lay in the memory before, unless it is cleared. A field that was forgotten here, IsForFile,
+    once made the browser save the pictures and scripts of pages as downloads. }
+  Result := Default(TFetchRequest);
   Result.Method := 'GET';
   Result.Url := AUrl;
   Result.Referrer := GURL;
-  Result.Headers := nil;
-  Result.Body := '';
-  Result.HasBody := False;
-  Result.Origin := '';
   Result.Mode := TFetchMode.kAny;
   Result.Credentials := TFetchCredentials.kInclude;
   Result.Redirect := TFetchRedirect.kFollow;
-  Result.ReferrerPolicy := '';
   Result.Cache := TFetchCache.kDefault;
-  Result.Destination := '';
-  Result.Asker := Default(TCookieAsker);
 end;
 
 { All of one name, with a comma between them, as the standard joins them. }

@@ -259,6 +259,8 @@ begin
   Event.Y := Place.Y;
   Event.Modifiers := HeldKeys;
   { away from oneself is more than 0 there, and so is to the right }
+  { a wheel with steps tells of them in 120ths, and always of whole ones }
+  Event.IsPrecise := Steps mod 120 <> 0;
   if IsAcross then Event.DeltaX := Steps * kWheelStep / 120 else Event.DeltaY := -Steps * kWheelStep / 120;
   Add(Event);
 end;

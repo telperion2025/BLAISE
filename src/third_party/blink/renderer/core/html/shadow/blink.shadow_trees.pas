@@ -586,7 +586,7 @@ var
   Quality: LongInt;
 begin
   Lowest := ParseHTMLFloatingPointNumber(Attribute(Element, kMinAttr), 0);
-  Highest := Max(ParseHTMLFloatingPointNumber(Attribute(Element, kMaxAttr), Max(1, Lowest)), Lowest);
+  Highest := Max(ParseHTMLFloatingPointNumber(Attribute(Element, kMaxAttr), Max(1.0, Lowest)), Lowest);
   Value := NumberOf(kValueAttr, 0, Lowest, Highest);
   Low_ := NumberOf(kLowAttr, Lowest, Lowest, Highest);
   High_ := NumberOf(kHighAttr, Highest, Low_, Highest);

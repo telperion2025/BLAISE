@@ -280,6 +280,16 @@ begin
   PStyleBaseData(ForWriting(TStyleGroupID.kBase)).HasAuthorBorderRadius := Value;
 end;
 
+function TComputedStyle.AnimatedKinds: TAnimatedKinds;
+begin
+  Result := PStyleBaseData(FGroups[TStyleGroupID.kBase].Data).AnimatedKinds;
+end;
+
+procedure TComputedStyle.SetAnimatedKinds(Value: TAnimatedKinds);
+begin
+  PStyleBaseData(ForWriting(TStyleGroupID.kBase)).AnimatedKinds := Value;
+end;
+
 function TComputedStyle.AllowsZIndex: Boolean;
 begin
   Result := PStyleBaseData(FGroups[TStyleGroupID.kBase].Data).AllowsZIndex;

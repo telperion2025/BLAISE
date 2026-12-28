@@ -50,7 +50,9 @@ type
       parent of one that was asked the second way. }
     kAskedForHasFlag, kAskedForFollowingFlag, kChildAskedForFollowingFlag,
     { only while styles are worked out: it needs a new one }
-    kNeedsStyleFlag);
+    kNeedsStyleFlag,
+    { it, or a pseudo-element of it, has animations or transitions }
+    kHasAnimationsFlag);
   TNodeFlags = set of TNodeFlag;
 
   TContainerNode = class;
@@ -81,7 +83,9 @@ type
     { it is a control and has another value }
     kValueChanged,
     { only what is seen within the element, such as the picture of an img }
-    kContentChanged);
+    kContentChanged,
+    { an animation of it, or of a pseudo-element of it, has come to another value }
+    kAnimationChanged);
 
   TStyleChange = record
     Kind: TStyleChangeKind;
@@ -537,6 +541,8 @@ type
     WriteBans: LongInt;
     { where its scripts run. nil if it has none }
     Realm: TRealm;
+    { What CSS.registerProperty() has made known, a TPropertyRegistry. nil if nothing }
+    ScriptProperties: TGarbageCollected;
     { that shows it, or nil }
     Window: TEventTarget;
     { a TCustomElementRegistry, if it is not that of the window }
@@ -2871,6 +2877,7 @@ begin
     Visitor.Trace(FStyleChanges[I].Node);
     Visitor.Trace(FStyleChanges[I].Other);
   end;
+  Visitor.Trace(ScriptProperties);
   Visitor.Trace(FFocusedElement);
   Visitor.Trace(FHoverElement);
   Visitor.Trace(FActiveElement);

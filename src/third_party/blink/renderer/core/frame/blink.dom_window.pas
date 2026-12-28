@@ -104,6 +104,8 @@ type
   public
     List: array of TTimer;
     LastId, Level: LongInt;
+    { when the last frame has begun, by the clock of the window }
+    FrameBegan: Double;
     { requestAnimationFrame }
     FrameIds: array of LongInt;
     FrameCallbacks: array of TTagged;
@@ -481,8 +483,14 @@ begin
     if not Window.IsShown then
       Exit;
   end;
+  { All functions of one frame get the same time, however long the ones before them took. }
+  Now := Window.Now;
+  Window.FrameTime := Now;
+  Timers.FrameBegan := Now;
   if Assigned(BeforeFrame) then
     BeforeFrame(Window);
+  if not Window.IsShown then
+    Exit;
   { Only those events that are there now. A listener can lead to new ones, which wait for the next frame. }
   Count := Length(Timers.FrameEvents);
   while (Count > 0) and Window.IsShown do
@@ -494,10 +502,13 @@ begin
     Target.DispatchEvent(Event);
     Dec(Count);
   end;
-  { All functions of one frame get the same time, however long the ones before them took. }
-  Now := Window.Now;
-  { new ones are for the next time; they stay in the list so that they can be canceled }
-  Ids := Copy(Timers.FrameIds);
+  { one of the listeners may have taken the frame out of its page }
+  if not Window.IsShown then
+    Exit;
+  { new ones are for the next time; they stay in the list so that they can be canceled. In a tab that nobody sees all of
+    them wait, and SetHidden asks for a frame when it is seen again }
+  Ids := nil;
+  if not Window.Frame.Top.IsHidden then Ids := Copy(Timers.FrameIds);
   for I := 0 to High(Ids) do
   begin
     if (Timers.FrameIds = nil) or (Timers.FrameIds[0] <> Ids[I]) then
@@ -513,17 +524,23 @@ begin
     AfterFrame(Window);
 end;
 
-{ Sees to it that a frame comes in 16 milliseconds, which is 60 of them in a second. If one is on its way already, that
+{ Sees to it that a frame comes 16 milliseconds after the last one, which is 60 of them in a second. If one is on its way already, that
   will do. }
 procedure RequestFrame(Window: TDOMWindow);
 var
   Timers: TTimers;
+  Wait: LongInt;
 begin
   Timers := TimersOf(Window);
   if Timers.IsFrameAsked then
     Exit;
   Timers.IsFrameAsked := True;
-  Window.Post(FrameTask, 16);
+  { What the last frame took does not count on top, or an animation would only get half of its pictures. But something is
+    left for all others, however long a frame takes. }
+  Wait := 16;
+  if Timers.FrameBegan > 0 then
+    Wait := EnsureRange(16 - Trunc(Window.Now - Timers.FrameBegan), 4, 16);
+  Window.Post(FrameTask, Wait);
 end;
 
 { Such events are scroll, resize and those of media queries: they come at most once for each frame. }
@@ -1818,11 +1835,20 @@ begin
 end;
 
 { A page that is shown in a window counts as visible. }
-procedure DocumentHidden(C: TCall); begin C.ReturnFlag(Shown(C) = nil); end;
+{ Is the page of this document one that nobody sees? }
+function IsUnseen(C: TCall): Boolean;
+var
+  Window: TDOMWindow;
+begin
+  Window := Shown(C);
+  Result := (Window = nil) or Window.Frame.Top.IsHidden;
+end;
+
+procedure DocumentHidden(C: TCall); begin C.ReturnFlag(IsUnseen(C)); end;
 
 procedure DocumentVisibility(C: TCall);
 begin
-  if Shown(C) = nil then
+  if IsUnseen(C) then
     C.ReturnText('hidden')
   else
     C.ReturnText('visible');

@@ -21,7 +21,8 @@ uses
   url.gurl, blink.heap, blink.vector, blink.hash_map, blink.dom, blink.style_rule, blink.rule_feature_set,
     blink.rule_set, blink.cascade_layer,
   blink.media_values, blink.media_query_evaluator, blink.media_controls, blink.computed_style,
-  blink.style_resolver_state,
+  blink.style_resolver_state, blink.computed_style_constants, blink.css_property_names, blink.css_value,
+  blink.atomic_string,
   blink.css_font_selector, blink.counter_style, blink.style_resolver, blink.image_resource;
 
 type
@@ -29,7 +30,11 @@ type
   TLoadStyleSheet = function(const Url: TGURL; out Text: UnicodeString): Boolean of object;
 
   TStyleEngine = class(TGarbageCollected)
+  private type
+    TStylesOfElements = THashMap<TElement, TComputedStyle>;
   private
+    { those that the elements had before all of them get new ones }
+    FOldStyles: TStylesOfElements;
     FDocument: TDocument;
     FBaseUrl, FGivenUrl: TGURL;
     FIsQuirky: Boolean;
@@ -85,6 +90,16 @@ type
     { for more styles, such as those of pseudo-elements. It belongs to the caller, and no garbage may be collected
       while it is there }
     function NewResolver: TStyleResolver;
+    { To be called before the elements lose their styles: transitions go from what an element had to what it gets }
+    procedure KeepOldStyles;
+    { once all have new ones }
+    procedure DropOldStyles;
+    { writes a computed value into a style that is in use }
+    procedure ChangeStyle(Style: TComputedStyle; Element: TElement; PseudoId: TPseudoId; ID: TCSSPropertyID;
+      Value: TCSSValue);
+    { The @keyframes of this name for an element: those of its shadow tree, of the one that it is the host of, or of the
+      page. nil if there are none }
+    function FindKeyframes(const Name: TAtomicString; Element: TElement): TStyleRuleKeyframes;
     { what an img, input, object, embed or video shows. Broken if it has none. Density: how many of its pixels are
       one of CSS }
     function ImageOf(Element: TElement; out Density: Single): TImageResource; overload;
@@ -111,7 +126,15 @@ type
 { nil if it has none yet }
 function StyleOf(Element: TElement): TComputedStyle; inline;
 
+type
+  { Base is the style of Element, or of its pseudo-element, as the rules say. Old is that of the last time, or nil. The
+    result is what it has at this moment, which is Base itself if nothing in it is moving }
+  TAnimateStyle = function(Engine: TStyleEngine; Resolver: TStyleResolver; Element: TElement; PseudoId: TPseudoId;
+    Old, Base: TComputedStyle; const Surroundings: TStyleSurroundings): TComputedStyle;
+
 var
+  { where scripts run: the animations and transitions of the page }
+  AnimateStyle: TAnimateStyle;
   { where scripts run: what an element that has loaded something shows in its controls. False if it does not know }
   InfoOfLiveMedia: function(Element: TElement; out Info: TMediaInfo): Boolean;
   { where scripts run: the picture that an img has now, and how many of its pixels are one of CSS. nil if it knows of
@@ -122,10 +145,9 @@ implementation
 
 uses
   SysUtils, blink.form_state, blink.element_language, blink.text_encoding, blink.autofocus, base.strings.string_view,
-    blink.atomic_string,
   blink.string_functions, blink.string_view,
   blink.color, blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
-  blink.media_query, blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
+  blink.media_query, blink.media_query_parser, blink.css_unparsed_values, blink.property_registration,
   blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.shadow_trees,
   blink.html_srcset_parser, blink.embedded_content, blink.css_value_keywords,
   blink.media_resource, blink.network_utils, blink.css_style_sheet, media.mpeg_audio;
@@ -198,7 +220,14 @@ end;
 
 { FSettings is a record and does not trace itself, so its objects are named one by one. }
 procedure TStyleEngine.Trace(Visitor: TVisitor);
+var
+  Entry: TStylesOfElements.PEntry;
 begin
+  for Entry in FOldStyles do
+  begin
+    Visitor.Trace(Entry.Key);
+    Visitor.Trace(Entry.Value);
+  end;
   Visitor.Trace(FDocument);
   Visitor.Trace(FImages);
   Visitor.Trace(FLayerMap);
@@ -404,7 +433,7 @@ begin
   end;
 end;
 
-{ @property. Of those of one name the one in the highest layer counts, and then the last }
+{ @property and CSS.registerProperty(). Of those rules of one name the one in the highest layer counts, and then the last }
 procedure TStyleEngine.RegisterProperties;
 var
   Orders: TVector<Word>;
@@ -413,6 +442,7 @@ var
   Rule: TStyleRuleProperty;
   Data: TCSSVariableData;
   Order: Word;
+  Registered: TPropertyRegistry.TMap.PEntry;
 begin
   FSettings.Registry := TPropertyRegistry.Create;
   for I := 0 to FRuleSets.Size - 1 do
@@ -438,6 +468,10 @@ begin
       FSettings.Registry.Declare(Rule.Name, TPropertyRegistration.Create(Rule.Syntax, Rule.Inherits_, Rule.Initial,
         Data));
     end;
+  { those of scripts count more than any rule }
+  if FDocument.ScriptProperties <> nil then
+    for Registered in TPropertyRegistry(FDocument.ScriptProperties).Registrations do
+      FSettings.Registry.Declare(Registered.Key, Registered.Value);
 end;
 
 { @font-face }
@@ -696,12 +730,19 @@ end;
 procedure TStyleEngine.RecalcTree(Resolver: TStyleResolver; Element: TElement; Surroundings: TStyleSurroundings;
   IsHidden, IncludingHidden: Boolean);
 var
-  Style: TComputedStyle;
+  Style, Old: TComputedStyle;
   Child: TNode;
 begin
   Style := Resolver.StyleForElement(Element, Surroundings);
-  Element.Style := Style;
   Style.SetIsEnsuredInDisplayNone(IsHidden);
+  if FTakesSheetsOfNodes and Assigned(AnimateStyle) then
+  begin
+    Old := StyleOf(Element);
+    if (Old = nil) and (FOldStyles.Size > 0) and FOldStyles.Contains(Element) then Old := FOldStyles.At(Element);
+    Style := AnimateStyle(Self, Resolver, Element, kPseudoIdNone, Old, Style, Surroundings);
+    Style.SetIsEnsuredInDisplayNone(IsHidden);
+  end;
+  Element.Style := Style;
   IsHidden := IsHidden or HidesChildren(Element, Style);
   if Surroundings.RootStyle = nil then Surroundings.RootStyle := Style;
   Surroundings.ParentStyle := Style;
@@ -754,6 +795,119 @@ begin
   finally
     Resolver.Free;
   end;
+end;
+
+{ An element that has just come into the page had no style there, also if it was in it before. }
+procedure ForgetNewcomers(Document: TDocument);
+var
+  Root, Node: TNode;
+  I: SizeInt;
+begin
+  for I := 0 to Document.StyleChangeCount - 1 do
+  begin
+    if Document.StyleChanges[I].Kind <> kNodeInserted then Continue;
+    Root := Document.StyleChanges[I].Other;
+    Node := Root;
+    while Node <> nil do
+    begin
+      if Node.IsElementNode then TElement(Node).Style := nil;
+      Node := NextNode(Node, Root);
+    end;
+  end;
+end;
+
+procedure TStyleEngine.KeepOldStyles;
+
+  procedure Keep(Root: TNode);
+  var
+    Node: TNode;
+  begin
+    Node := Root;
+    while Node <> nil do
+    begin
+      if Node.IsElementNode then
+      begin
+        if TElement(Node).Style <> nil then FOldStyles.Set_(TElement(Node), StyleOf(TElement(Node)));
+        if TElement(Node).ShadowRoot <> nil then Keep(TElement(Node).ShadowRoot);
+      end;
+      Node := NextNode(Node, Root);
+    end;
+  end;
+
+begin
+  FOldStyles.Clear;
+  ForgetNewcomers(FDocument);
+  Keep(FDocument);
+end;
+
+procedure TStyleEngine.DropOldStyles;
+begin
+  FOldStyles.Clear;
+end;
+
+procedure TStyleEngine.ChangeStyle(Style: TComputedStyle; Element: TElement; PseudoId: TPseudoId; ID: TCSSPropertyID;
+  Value: TCSSValue);
+var
+  State: TStyleResolverState;
+begin
+  State := TStyleResolverState.Create(@FSettings, Element, PseudoId, FSettings.InitialStyle, FSettings.InitialStyle,
+    FSettings.InitialStyle);
+  try
+    State.Style := Style;
+    ApplyProperty(ID, State, Value);
+  finally
+    State.Free;
+  end;
+end;
+
+function TStyleEngine.FindKeyframes(const Name: TAtomicString; Element: TElement): TStyleRuleKeyframes;
+
+  { of two with the same name the one in the stronger layer counts, and of these the last }
+  function Find(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap): TStyleRuleKeyframes;
+  var
+    I, J: SizeInt;
+    Order, Best: Word;
+    Rule: TStyleRuleBase;
+  begin
+    Result := nil;
+    Best := 0;
+    for I := 0 to RuleSets.Size - 1 do
+      for J := 0 to RuleSets[I].OtherRules.Size - 1 do
+      begin
+        Rule := RuleSets[I].OtherRules[J].Rule;
+        if not (Rule is TStyleRuleKeyframes) or (TStyleRuleKeyframes(Rule).Name <> Name) then Continue;
+        Order := kImplicitOuterLayerOrder;
+        if LayerMap <> nil then Order := LayerMap.GetLayerOrder(RuleSets[I].OtherRules[J].Layer);
+        if (Result <> nil) and (Order < Best) then Continue;
+        Best := Order;
+        Result := TStyleRuleKeyframes(Rule);
+      end;
+  end;
+
+  function FindIn(Root: TNode): TStyleRuleKeyframes;
+  var
+    Rules: TScopeRules;
+  begin
+    Result := nil;
+    if not (Root is TShadowRoot) then Exit;
+    Rules := TScopeRules(TShadowRoot(Root).Parts['rules']);
+    if Rules <> nil then Result := Find(Rules.RuleSets, Rules.LayerMap);
+  end;
+
+var
+  Root: TNode;
+begin
+  Result := nil;
+  if Element.ShadowRoot <> nil then Result := FindIn(Element.ShadowRoot);
+  Root := Element;
+  while (Result = nil) and (Root <> nil) do
+  begin
+    while Root.ParentNode <> nil do Root := Root.ParentNode;
+    if not (Root is TShadowRoot) then Break;
+    Result := FindIn(Root);
+    Root := TShadowRoot(Root).Host;
+  end;
+  if Result = nil then Result := Find(FRuleSets, FLayerMap);
 end;
 
 { --- after a change }
@@ -989,7 +1143,7 @@ var
       kFocusChanged: Result := OfState(Change.Node, TStateKind.kFocusState);
       { Whether it is valid counts for the form as well. }
       kValueChanged: Result := AreFormsPlain and OfState(Change.Node, TStateKind.kOtherState);
-      kContentChanged: Result := AddAround(TElement(Change.Node), TReach.kElement);
+      kContentChanged, kAnimationChanged: Result := AddAround(TElement(Change.Node), TReach.kElement);
     end;
   end;
 
@@ -1036,6 +1190,7 @@ begin
   Changed := nil;
   Count := 0;
   Result := (FFeatures <> nil) and (FDocument.DocumentElement <> nil) and (FDocument.DocumentElement.Style <> nil);
+  if Result then ForgetNewcomers(FDocument);
   I := 0;
   while Result and (I < FDocument.StyleChangeCount) do
   begin

@@ -6,7 +6,7 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 | --- | --- |
 | A window of the system, with mouse, keys and clipboard | done for the X Window System, GIOCONDA and Windows; written for macOS |
 | The fonts of the system | done |
-| Scrolling with the wheel, the keys and scroll bars | done |
+| Scrolling with the wheel, the keys and scroll bars | done, smoothly; 2,069 of the 2,165 checks in `css/cssom-view/` that Chromium passes |
 | Tabs, the line with the address, history, pages for errors | done |
 | Marking and copying text | done; 33,547 of the 33,899 checks in `selection/` that Chromium passes |
 | Forms: lists, sliders, numbers, dates, colours, files | done; dates can be chosen from a calendar and typed field by field |
@@ -15,6 +15,7 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 | Writing into parts of a page that are not fields (`contenteditable`) | done for text: writing, Enter, deleting, lists, plain text from the clipboard |
 | Undoing what was written, in fields and in such parts | done: Control and Z, the menu and `execCommand` |
 | Screens with small pixels, and pages shown larger or smaller | done: Control (on a Mac Command) with plus, minus and 0, or with the wheel |
+| Animations and transitions, from style sheets and from scripts | done; 12,413 of the 13,060 checks in the 411 public test pages about them that Chromium passes |
 | Windows | runs on Windows 2025 and in Wine, with all unit tests |
 | macOS, from OS X 10.11 on | runs on GitHub's Macs, with all unit tests on both processors |
 | A day of reading on each system | to do |
@@ -55,6 +56,24 @@ There is one thread and one queue of tasks, `blink.event_loop`, and everything g
 A picture is only drawn when something has changed, at most 60 times a second, and less often while a page that takes long to draw is still being read. What was drawn before is kept in tiles, and only those that have changed are drawn again: `base.content_hash` tells whether they have. Scrolling a page of nodejs.org takes about 20 ms, most of it for putting the tiles together.
 
 When a script changes something, only the elements that the change can matter for get a new style. `blink.rule_feature_set` knows from the selectors of all rules how far a class, an id, an attribute or a state such as `:hover` can reach: not at all, to what is in the element, or also to its siblings. Elements that were asked for `:has()` remember it, and get a new style when something comes or goes that such a rule asks for. Rules that are new, and a few things such as a `<body>` that comes or goes, still give the whole page new styles. The boxes are always laid out anew. On Wikimedia Commons, where each letter in the search field makes scripts change the page some twenty times, a change takes about 1 ms instead of 150 ms for the styles and 40 ms for the layout after it.
+
+## Animations
+
+They should have come with milestone 4 and were forgotten there. Now there are `@keyframes`, transitions, and what scripts have for them: `element.animate()`, `getAnimations()`, the timeline of the document, promises and events.
+
+`blink.animation` holds the clock of each animation and what it changes, after the standard for [Web Animations](https://drafts.csswg.org/web-animations-1/). `blink.css_animations` compares the styles before and after a change and starts what follows from it, `blink.interpolation` knows what lies between two values, and `blink.element_animation` is the side that scripts see.
+
+For each frame there are two ways. A color, an opacity or a transform changes no box, so the value is written into the finished style, and only painting follows. For anything else, such as a width, the element gets a new style and the page a new layout. A page that takes long to paint gets fewer frames and never more than half of the time, and one in a tab that nobody sees gets one a second.
+
+One thing of Free Pascal cost some time here: `Max(0, X)` with a `Double` picks the version for `Single`, because of the `0`, and seven digits are left. `Max(0.0, X)` does not.
+
+Still missing: animations driven by scrolling (`animation-timeline`, `animation-range`), `@starting-style`, `computedStyleMap()`, and animations inside SVG pictures.
+
+## Scrolling
+
+A turn of the wheel or a key does not jump: the page goes there in about a seventh of a second, along the curves of `cc.scroll_offset_animation_curve`, and a second turn on the way moves the end further. Pages can ask for the same with `behavior: "smooth"` or `scroll-behavior`. A touch pad that tells of single pixels is followed at once, as the fingers are smooth already. `blink.scroll_animator` keeps what is on its way, one picture after the other, and only then are `scrollend` and the promises of the methods settled.
+
+`scrollIntoView()` follows the direction of the text, `scroll-margin` and `scroll-padding`, and goes on into the page around a frame if both are of the same origin. Boxes that fill themselves from their end, such as the window of a chat with `flex-direction: column-reverse`, are scrolled upwards from there.
 
 ## The window
 
@@ -128,6 +147,10 @@ A part of another site within a page gets a `localStorage` of its own for each s
 Each system names the folders it keeps fonts in, and `chrome.system_fonts` looks through them. Of each file it reads only the names and the list of characters, so 230 fonts with 150 MB take about 10 ms. For Arial, Times New Roman and Courier New, which many computers do not have, it takes the free fonts whose letters are as wide.
 
 GIOCONDA only has fonts made of dots. There the fonts go into a folder `fonts` beside the program.
+
+## A mistake that was published
+
+From 7caf34f to 5675f9d the browser saved most pictures, scripts and style sheets of pages as downloads and did not show them. A request has a field that says whether the answer is for a file, and one function did not set it, so it held whatever was in the memory before. The unit tests did not see it, as their pages do not come over the network. A long run did, when the disk of its machine was full. The test `Downloads.OrdinaryRequests` watches over it now, and records of requests are always cleared first.
 
 ## What somebody might miss
 

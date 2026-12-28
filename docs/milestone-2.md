@@ -18,7 +18,7 @@ It is reached when 100 chosen pages have their boxes in the same places as in Ch
 How the comparison is made:
 
 - Chromium draws with the processor, on one thread, without scripts and with every tile whole, so that its pictures are the same each time. All is laid out once more before the picture is taken, as what arrives late can leave traces.
-- Animations that never end are cancelled in Chromium. They come with milestone 4.
+- Animations that never end are cancelled in Chromium. They came with milestone 6.
 - `tests/page_picture.pas` is compiled with Skia's switch `SK_LEGACY_ALPHA_RUNS`. The build of Chromium that draws the reference, 150.0.7871.124, has a slightly older Skia than the source BLAISE is made from, 150.0.7871.323, and that switch is its way of adding up the edges of shapes. All else is compiled without it.
 
 What reading HTML does not do yet:

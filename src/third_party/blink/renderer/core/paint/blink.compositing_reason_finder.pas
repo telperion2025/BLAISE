@@ -60,7 +60,8 @@ var
 begin
   Result := [];
   { will-change: contents says the opposite, that keeping it would be useless }
-  if (Style.WillChange = nil) or IsWordValue(Style.WillChange, Kw.kAuto) or Style.HasWillChange('contents') then
+  if (Style.AnimatedKinds = []) and ((Style.WillChange = nil) or IsWordValue(Style.WillChange, Kw.kAuto)) or
+    Style.HasWillChange('contents') then
     Exit;
   for I := 0 to High(kNames) do
     if Style.HasWillChange(kNames[I].Name) then

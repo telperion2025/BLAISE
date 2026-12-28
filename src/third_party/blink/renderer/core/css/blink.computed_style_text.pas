@@ -15,24 +15,23 @@ unit blink.computed_style_text;
 
 interface
 
-uses blink.css_property_names, blink.computed_style;
+uses blink.css_property_names, blink.css_value, blink.computed_style;
 
+{ The same as a value, which can also be put into a style again. nil if there is nothing to be seen }
+function ComputedStyleValue(Style: TComputedStyle; ID: TCSSPropertyID): TCSSValue;
 { empty if a script may not see it. ID may be one that stands for others, such as inline-size }
 function ComputedStyleText(Style: TComputedStyle; ID: TCSSPropertyID): UnicodeString;
 
 implementation
 
 uses
-  blink.length, blink.css_value_keywords, blink.css_value, blink.css_primitive_value, blink.css_unit_type,
+  blink.length, blink.css_value_keywords, blink.css_primitive_value, blink.css_unit_type,
   blink.css_color_value, blink.css_values, blink.css_image_values,
   blink.color, blink.style_color, blink.css_direction_aware_resolver;
 
 type
   Kw = TCSSValueID;
   P = TCSSPropertyID;
-
-{ nil if there is nothing to be seen }
-function ComputedStyleValue(Style: TComputedStyle; ID: TCSSPropertyID): TCSSValue; forward;
 
 function Word(ID: TCSSValueID): TCSSValue; inline;
 begin

@@ -48,7 +48,8 @@ type
 implementation
 
 uses
-  gfx.geometry, gfx.transform, blink.idl, blink.computed_style_text, blink.css_direction_aware_resolver,
+  blink.property_registration, gfx.geometry, gfx.transform, blink.idl, blink.computed_style_text,
+  blink.css_direction_aware_resolver,
   blink.css_parser_mode, blink.css_primitive_value, blink.css_property_value, blink.css_value,
   blink.css_value_keywords, blink.css_value_text, blink.layout_geometry, blink.layout_object, blink.layout_result,
   blink.layout_style, blink.layout_unit, blink.length, blink.length_functions, blink.style_engine,
@@ -157,6 +158,9 @@ begin
   Resolver := Page.Engine.NewResolver;
   try
     Result := Resolver.StyleForPseudoElement(FElement, FPseudoId, Around);
+    if (Result <> nil) and (FPseudoId in [kPseudoIdBefore, kPseudoIdAfter, kPseudoIdMarker]) and
+      Assigned(AnimateStyle) then
+      Result := AnimateStyle(Page.Engine, Resolver, FElement, FPseudoId, nil, Result, Around);
     if Result = nil then
     begin
       { there are no rules for it, so it has only what it inherits }
@@ -419,10 +423,19 @@ var
   Style: TComputedStyle;
   Page: TPageLayout;
   Variable: TStyleVariable;
+  Registration: TPropertyRegistration;
 begin
   Result := '';
   Style := StyleNow(False, Page);
-  if (Style = nil) or not Style.FindVariable(CustomName, Variable) then Exit;
+  if Style = nil then Exit;
+  if not Style.FindVariable(CustomName, Variable) then
+  begin
+    { nobody has set it, but @property may give it a value }
+    Registration := nil;
+    if Page.Engine.Settings.Registry <> nil then Registration := Page.Engine.Settings.Registry.Find(CustomName);
+    if (Registration <> nil) and (Registration.InitialValue <> nil) then Result := Registration.InitialValue.CssText;
+    Exit;
+  end;
   if Variable.Value <> nil then Result := Variable.Value.CssText
   else if Variable.Data <> nil then Result := Variable.Data.Serialize;
 end;

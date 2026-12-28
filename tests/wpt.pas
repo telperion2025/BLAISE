@@ -11,7 +11,8 @@ uses
   SysUtils, blaise.platform, url.gurl, v8.objects, v8.builtins, v8.builtins_console, v8.install, v8.isolate,
   v8.js_objects, v8.messages, v8.object_, v8.roots, v8.string_, blink.core_initializer, blink.event_loop, blink.fetcher,
   blink.dom, blink.event_handler, blink.keyboard_event_manager, blink.local_frame, blink.script_controller,
-  blink.page_layout, blink.v8_binding, blink.cookie_jar, net.cookie_monster, net.parsed_cookie, base.time.time,
+  blink.page_layout, blink.dom_window, blink.v8_binding, blink.cookie_jar, net.cookie_monster, net.parsed_cookie,
+  base.time.time,
   net.proxy_config,  network.url_loader, loaded_page, wpt_server;
 
 var
@@ -209,6 +210,48 @@ begin
     NetworkContext.Session.TrustStore.AddTrustedRootsFromPEM(Root);
 end;
 
+type
+  { what the version of a document was when its style was last brought up to date }
+  TStyledMark = class(TWindowPart)
+  public
+    Version: QWord;
+  end;
+
+var
+  PreviousAfterFrame: procedure(Window: TDOMWindow);
+
+{ Nothing is painted here, but where a browser would do that the style is brought up to date, as this starts transitions. }
+procedure StyleAfterFrame(Window: TDOMWindow);
+var
+  Mark: TStyledMark;
+begin
+  if Assigned(PreviousAfterFrame) then
+    PreviousAfterFrame(Window);
+  if Window.IsShown then
+  begin
+    Styled(Window.Document);
+    Mark := TStyledMark.Create(Window, -1);
+    Mark.Version := VersionOf(Window.Document);
+    Window.Parts['styled for test'] := Mark;
+  end;
+end;
+
+{ A browser makes a new picture when something has changed. }
+procedure AskForFrames(Frame: TFrame);
+var
+  I: SizeInt;
+  Mark: TStyledMark;
+begin
+  if (Frame.Window <> nil) and Frame.Window.IsShown then
+  begin
+    Mark := TStyledMark(Frame.Window.Parts['styled for test']);
+    if (Mark = nil) or (Mark.Version <> VersionOf(Frame.Window.Document)) then
+      RequestFrame(Frame.Window);
+  end;
+  for I := 0 to High(Frame.Children) do
+    AskForFrames(Frame.Children[I]);
+end;
+
 var
   Page: TFrame;
   Stop: Int64;
@@ -230,7 +273,10 @@ begin
   Page.Navigate(GURL(UnicodeString(ParamStr(2))));
   { of the clock that jumps }
   Stop := LoopTime + 120 * Int64(1000000);
-  while not IsDone and (LoopTime < Stop) and RunTask do;
+  PreviousAfterFrame := AfterFrame;
+  AfterFrame := StyleAfterFrame;
+  while not IsDone and (LoopTime < Stop) and RunTask do
+    AskForFrames(Page);
   if IsDone then
     WriteLn(UTF8Encode(Outcome))
   else

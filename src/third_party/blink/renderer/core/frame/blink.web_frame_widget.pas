@@ -225,7 +225,7 @@ begin
     kMouseDown: PointerGoesDown(FFrame, Input);
     kMouseUp: PointerGoesUp(FFrame, Input);
     kMouseWheel: WheelTurns(FFrame, FMouseX, FMouseY, Event.DeltaX / FZoom, Event.DeltaY / FZoom,
-      Input.Modifiers);
+      Input.Modifiers, Event.IsPrecise);
   end;
 end;
 
@@ -312,6 +312,7 @@ begin
       T3 := PlatformMicros;
       DrawArtifact(Artifact, Target, FTiles, FFrame.PixelRatio);
       T4 := PlatformMicros;
+      Inc(WorkMicros, T4 - T2);
       if GetEnvironmentVariable('BLAISE_TIMES') = '1' then
         WriteLn(ErrOutput, 'style ', T1 - T0, ' layout ', T2 - T1, ' paint ', T3 - T2, ' draw ', T4 - T3, ' tiles ',
           FTiles.Drawn, ' + ', FTiles.Found);

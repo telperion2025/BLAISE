@@ -145,6 +145,8 @@ var
   PrepareFontManager: procedure;
   { counts how often something was scrolled, in any page }
   ScrollVersion: LongInt;
+  { how long finding styles, laying out and painting have taken all together, until somebody sets it back to 0 }
+  WorkMicros: Int64;
 
 { never nil }
 function LayoutOfWindow(Window: TDOMWindow): TPageLayout;
@@ -162,6 +164,8 @@ function ScrollBoxOf(Element: TElement): TLayoutBox;
 function ScrollPositionOf(Node: TNode): TPointF;
 { how far it can be scrolled. What is within its borders, and all that is in it }
 procedure GetScrollRange(Fragment: TPhysicalBoxFragment; out Least, Most: TPointF);
+{ brings X and Y to where Node can be scrolled to. False if it has no box }
+function LimitScroll(Node: TNode; var X, Y: Double): Boolean;
 { Node must be laid out. False if it was there already }
 function ScrollNodeTo(Node: TNode; X, Y: Double): Boolean;
 
@@ -555,6 +559,7 @@ var
   Partial: TStyledElements;
   Changes: UnicodeString;
   NewSize: TSize;
+  Began: Int64;
 begin
   if FIsUpdating or (FWindow.Document = nil) then Exit;
   NewSize := SizeOfWindow(FWindow);
@@ -569,6 +574,7 @@ begin
   if UpdatesRunning = 0 then CollectLayoutIfNeeded;
   FIsUpdating := True;
   Inc(UpdatesRunning);
+  Began := PlatformMicros;
   EnsureEngine;
   { the trees within controls are nothing that a script could see }
   KeepVersions;
@@ -581,18 +587,23 @@ begin
     begin
       Changes := TextOfChanges(FDocument);
       Partial := AllStyles(FDocument);
+      FEngine.KeepOldStyles;
       ForgetStyles(FDocument);
       FEngine.UpdateActiveStyle;
       FEngine.RecalcStyle(True);
+      FEngine.DropOldStyles;
       CompareStyles(FDocument, Partial, Changes);
     end;
   end
   else IsSamePage := False;
   if not IsSamePage then
   begin
+    { of another document they would not be from here }
+    if FEngine = Engine then FEngine.KeepOldStyles;
     ForgetStyles(FDocument);
     FEngine.UpdateActiveStyle;
     FEngine.RecalcStyle(True);
+    FEngine.DropOldStyles;
   end;
   { Making those trees counted as changes; they are taken back, or it would never be up to date. }
   RestoreVersions;
@@ -603,6 +614,7 @@ begin
   FLayoutVersion := High(QWord);
   FIsUpdating := False;
   Dec(UpdatesRunning);
+  Inc(WorkMicros, PlatformMicros - Began);
 end;
 
 { How much memory a layout may take, 0 if that is not known. A part of the computer is left to the system, to the
@@ -623,6 +635,7 @@ procedure TPageLayout.UpdateLayout;
 var
   Builder: TLayoutTreeBuilder;
   IsDone, MayDrop: Boolean;
+  Began: Int64;
 
   { with the styles that are there }
   procedure Build;
@@ -646,6 +659,7 @@ begin
     if UpdatesRunning = 0 then CollectLayoutIfNeeded;
     FIsUpdating := True;
     Inc(UpdatesRunning);
+    Began := PlatformMicros;
     KeepVersions;
     { nobody else is laying something out }
     MayDrop := UpdatesRunning = 1;
@@ -677,6 +691,7 @@ begin
     ClampScrolling;
     FIsUpdating := False;
     Dec(UpdatesRunning);
+    Inc(WorkMicros, PlatformMicros - Began);
   end;
   { Scrolling moves the pieces, but needs no new layout. }
   if FPiecesVersion <> ScrollVersion then
@@ -1302,9 +1317,8 @@ begin
 end;
 
 { Puts the numbers between the ends first. False if it was there already, for then there must be no event. }
-function ScrollNodeTo(Node: TNode; X, Y: Double): Boolean;
+function LimitScroll(Node: TNode; var X, Y: Double): Boolean;
 var
-  Position: TScrollPosition;
   Page: TPageLayout;
   Fragment: TPhysicalBoxFragment;
   Least, Most: TPointF;
@@ -1324,6 +1338,15 @@ begin
   GetScrollRange(Fragment, Least, Most);
   X := Max(Least.X, Min(Most.X, X));
   Y := Max(Least.Y, Min(Most.Y, Y));
+  Result := True;
+end;
+
+function ScrollNodeTo(Node: TNode; X, Y: Double): Boolean;
+var
+  Position: TScrollPosition;
+begin
+  Result := False;
+  if not LimitScroll(Node, X, Y) then Exit;
   Position := TScrollPosition(Node.Parts['scroll']);
   if Position = nil then
   begin
