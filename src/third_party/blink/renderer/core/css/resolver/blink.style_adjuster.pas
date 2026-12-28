@@ -52,6 +52,7 @@ type
 
 { --- display }
 
+{ What an element becomes when it cannot stand in a line, because it floats, say, or is in a flex container. }
 function EquivalentBlockDisplay(Display: TDisplay): TDisplay;
 begin
   case Display of
@@ -69,6 +70,7 @@ begin
   end;
 end;
 
+{ The other way round, for what stands in a ruby. }
 function EquivalentInlineDisplay(Display: TDisplay): TDisplay;
 begin
   case Display of
@@ -85,6 +87,7 @@ begin
   end;
 end;
 
+{ Do all children become blocks? }
 function BlockifiesChildren(Style: TComputedStyle): Boolean;
 begin
   Result := IsDisplayFlexibleBox(Style.Display) and not (Style.Display in [TDisplay.kWebkitBox,
@@ -93,6 +96,7 @@ begin
     (Style.Display = TDisplay.kContents) and Style.IsInBlockifyingDisplay;
 end;
 
+{ Do all children stand in lines? }
 function InlinifiesChildren(Style: TComputedStyle): Boolean;
 begin
   Result := (Style.Display in [TDisplay.kRuby, TDisplay.kBlockRuby, TDisplay.kRubyText]) or
@@ -100,6 +104,7 @@ begin
     TDisplay.kInlineListItem]);
 end;
 
+{ An <svg> that lies in HTML, and not within another <svg>. }
 function IsOutermostSVG(Element: TElement): Boolean;
 var Parent: TElement;
 begin
@@ -115,6 +120,7 @@ begin
     (Style.Display = TDisplay.kTableCell);
 end;
 
+{ What "display" becomes because of the element around it. }
 procedure AdjustForDisplay(State: TStyleResolverState; Element, LayoutParent: TElement);
 var Style, Around: TComputedStyle;
 begin
@@ -156,8 +162,10 @@ end;
 
 { --- single elements }
 
+{ A few elements have rules that no style sheet can express. }
 procedure AdjustForHTMLElement(Style: TComputedStyle; Element: TElement);
 
+  { display: contents would leave nothing of a picture or a control, so they are not shown at all. }
   procedure HideContents;
   begin
     if Style.Display = TDisplay.kContents then Style.SetDisplay(TDisplay.kNone);
@@ -193,6 +201,7 @@ begin
   end;
 end;
 
+{ Properties that have no meaning in SVG go back to what they are at the beginning. }
 procedure AdjustForSVGElement(State: TStyleResolverState; Element: TElement);
 const
   { a text has no columns }
@@ -225,6 +234,7 @@ begin
     for ID in kColumnProperties do Style.CopyField(ID, State.Settings.InitialStyle);
     Style.CopyField(P.kColumnSpan, State.Settings.InitialStyle);
   end;
+  { In CSS dominant-baseline is another thing than in SVG, where it can depend on the parent. }
   case Style.DominantBaseline of
     Kw.kUseScript: Style.SetCssDominantBaseline(Kw.kAlphabetic);
     Kw.kNoChange, Kw.kResetSize: Style.SetCssDominantBaseline(State.LayoutParentStyle.CssDominantBaseline);
@@ -277,6 +287,8 @@ begin
   SetMargin(False, TLength.Create(Finish.ToFloat, TLengthType.kFixed));
 end;
 
+{ The bullet or number of a list item. If it stands outside, layout gives it its place, and it must not break into
+  lines. }
 procedure AdjustForMarker(Marker, Item: TComputedStyle);
 begin
   if (Item.Display = TDisplay.kInlineListItem) or (Item.ListStylePosition = Kw.kInside) then
@@ -291,6 +303,7 @@ end;
 
 { --- groups of properties }
 
+{ Nothing can be scrolled with this value. }
 function ScrollsNot(Overflow: TCSSValueID): Boolean;
 begin
   Result := (Overflow = Kw.kClip) or (Overflow = Kw.kVisible);
@@ -385,6 +398,7 @@ begin
   end;
 end;
 
+{ Text that is being typed keeps its spaces. }
 procedure AdjustForEditing(Style: TComputedStyle);
 begin
   if (Style.WebkitUserModify = Kw.kReadWritePlaintextOnly) and ((Style.WhiteSpaceCollapse = Kw.kCollapse) or
@@ -401,6 +415,7 @@ end;
 
 { --- controls }
 
+{ As what an element is drawn when the style sheet says auto: which control of the system it is. }
 function AutoAppearanceFor(Element: TElement): TAppearance;
 begin
   case ShadowPartOf(Element) of
@@ -432,6 +447,8 @@ begin
   end;
 end;
 
+{ The word of the property appearance may take the look away or choose a similar one. It can never turn an element into
+  a control that it is not, so that button on a <div> does nothing. }
 function AppearanceFor(Element: TElement; Word: TCSSValueID): TAppearance;
 var Wanted: TAppearance;
 begin
@@ -459,6 +476,7 @@ begin
   end;
 end;
 
+{ Decides at the end of a style whether the element is drawn as a control, and takes away what does not go with that. }
 procedure AdjustAppearance(State: TStyleResolverState; Element: TElement);
 const
   { what a checkbox does not have }
@@ -484,6 +502,7 @@ begin
     else Appearance := TAppearance.kNoAppearance;
   Style.SetEffectiveAppearance(Appearance);
 
+  { A control is a box of its own, even if the page calls it inline or a part of a table. }
   case Style.Display of
     TDisplay.kInline, TDisplay.kInlineTable, TDisplay.kTableRowGroup..TDisplay.kTableCaption:
       Style.SetDisplay(TDisplay.kInlineBlock);
@@ -492,6 +511,7 @@ begin
   case Appearance of
     TAppearance.kCheckbox, TAppearance.kRadio:
       for ID in kEdgeProperties do Style.CopyField(ID, State.Settings.InitialStyle);
+    { The text in a button that looks as usual is always one line of normal height. }
     TAppearance.kPushButton: Style.CopyField(P.kLineHeight, State.Settings.InitialStyle);
     TAppearance.kMenulist, TAppearance.kMenulistButton:
       begin
@@ -504,6 +524,8 @@ end;
 
 { --- all of it }
 
+{ What the standards ask for after all properties are known, because it concerns several at once. The order of the steps
+  is the original's: display first, since much else depends on it. }
 procedure AdjustComputedStyle(State: TStyleResolverState; LayoutParent: TElement);
 var
   Style, Around: TComputedStyle;
@@ -513,6 +535,8 @@ begin
   Around := State.LayoutParentStyle;
   if State.PseudoId = kPseudoIdNone then Element := State.Element else Element := nil;
 
+  { Some elements of HTML ask for a display of their own, whatever the sheets say. }
+  { What floats, is positioned or is the root is a block, whatever it says itself. }
   if Style.Display <> TDisplay.kNone then
   begin
     if (Element <> nil) and Element.IsHTMLElement then AdjustForHTMLElement(Style, Element);
@@ -534,9 +558,12 @@ begin
     if Style.StyleType = kPseudoIdMarker then AdjustForMarker(Style, State.ParentStyle);
     if Style.StyleType <> kPseudoIdScrollMarker then AdjustForDisplay(State, Element, LayoutParent);
   end;
+  { A first letter is only ever a piece of text or a float. }
   if Style.StyleType = kPseudoIdFirstLetter then
     if Style.IsFloating then Style.SetDisplay(TDisplay.kBlock) else Style.SetDisplay(TDisplay.kInline);
 
+  { Who gets a layer of their own, within which the z-index of the children counts? That needs a position, or a parent
+    that is a flexible box or a grid. }
   Style.SetForcesStackingContext(False);
   if (Style.Position <> Kw.kStatic) or IsDisplayFlexibleBox(Around.Display) or IsDisplayGridBox(Around.Display) then
   begin
@@ -565,6 +592,7 @@ begin
     (State.ParentStyle.JustifyItems is TCSSValuePair) and
     IsKeyword(TCSSValuePair(State.ParentStyle.JustifyItems).First, Kw.kLegacy) then
     Style.SetJustifyItems(State.ParentStyle.JustifyItems);
+  { What is not laid out while it is far away remembers its last size. }
   if Style.ContentVisibility = Kw.kAuto then
   begin
     Style.SetContainIntrinsicWidth(WithAuto(Style.ContainIntrinsicWidth));

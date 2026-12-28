@@ -303,6 +303,7 @@ end;
 
 constructor TCSSParserToken.CreateNumber(AValue: Double; AValueType: TNumericValueType; ASign: TNumericSign);
 const
+  { The largest number of 32 bits. Values are kept in this size later. }
   kMax = 3.4028234663852886e38;
 begin
   Self := Default(TCSSParserToken);
@@ -317,6 +318,7 @@ begin
   FUnit := TUnitType.kNumber;
 end;
 
+{ With a name. As the selector of an id it must be a good name; as a colour it may begin with a digit. }
 constructor TCSSParserToken.CreateHash(AType: THashTokenType; const AValue: TStringView);
 begin
   Self := Default(TCSSParserToken);
@@ -325,6 +327,7 @@ begin
   FValue := AValue;
 end;
 
+{ A number that turns out to have a unit after it. }
 procedure TCSSParserToken.ConvertToDimensionWithUnit(const AUnit: TStringView);
 begin
   FType := kDimensionToken;
@@ -343,6 +346,7 @@ begin
   Result := FType = kEOFToken;
 end;
 
+{ Looking for the keyword takes a while, so it is done only when somebody asks, and only once. }
 function TCSSParserToken.Id: TCSSValueID;
 begin
   if FType <> kIdentToken then Exit(TCSSValueID.kInvalid);
@@ -380,6 +384,7 @@ begin
   Result := AsAtRuleDescriptorID(FValue);
 end;
 
+{ Two strings of tokens are the same when this is so for each: it is how a rule sees that nothing has changed. }
 class operator TCSSParserToken.Equal(const A, B: TCSSParserToken): Boolean;
 begin
   if A.FType <> B.FType then Exit(False);
@@ -415,8 +420,10 @@ begin
   until Value = 0;
 end;
 
+{ Writes a token so that reading it gives the same one again. }
 procedure TCSSParserToken.Serialize(var Text: UnicodeString);
 const
+  { For the tokens that always look the same. The two that are errors are written as something that is the same error. }
   kText: array[TCSSParserTokenType] of PWideChar = ('', '', '', '', '', 'url(()', '', '', '', '', '~=', '|=', '^=',
     '$=', '*=', '||', '', ' ', '<!--', '-->', ':', ';', ',', '(', ')', '[', ']', '{', '}', '', ''''#10, '', '');
 var
@@ -447,6 +454,7 @@ begin
         Text := Text + ')';
       end;
     kDelimiterToken:
+      { A backslash alone is there only before the end of a line. }
       if FDelimiter = '\' then
         Text := Text + '\'#10
       else
@@ -491,6 +499,7 @@ begin
   if Result then Stream.ConsumeIncludingWhitespace;
 end;
 
+{ The kinds are listed so that each closing bracket comes right after its opening one. }
 function ClosingTokenType(OpeningType: TCSSParserTokenType): TCSSParserTokenType;
 begin
   if OpeningType = kFunctionToken then
@@ -499,6 +508,7 @@ begin
     Result := Succ(OpeningType);
 end;
 
+{ Would these two become something else if they were written with nothing between them? 1 and px for example. }
 function NeedsInsertedComment(const A, B: TCSSParserToken): Boolean;
 begin
   { the first seven lines of the table in the specification }
@@ -580,12 +590,14 @@ begin
   while (FPosition < FLength) and IsHTMLSpace(PWideChar(Pointer(FText))[FPosition]) do Inc(FPosition);
 end;
 
+{ Where the digits end that begin at Ahead. }
 function TCSSTokenizer.SkipDigits(Ahead: LongInt): LongInt;
 begin
   Result := Ahead;
   while IsAsciiDigit(PeekWithoutReplacement(Result)) do Inc(Result);
 end;
 
+{ The brackets that are open. A closing one counts only if it is of the kind of the last that was opened. }
 procedure TCSSTokenizer.PushBlock(AType: TCSSParserTokenType);
 begin
   if FBlockDepth = Length(FBlocks) then SetLength(FBlocks, 8 + FBlockDepth * 2);
@@ -599,6 +611,7 @@ begin
   Result := TCSSParserToken.Create(AType, kBlockStart);
 end;
 
+{ A closing bracket for which none was opened is only a token. }
 function TCSSTokenizer.BlockEnd(AType, StartType: TCSSParserTokenType): TCSSParserToken;
 begin
   if (FBlockDepth > 0) and (FBlocks[FBlockDepth - 1] = StartType) then
@@ -620,12 +633,14 @@ begin
   Result := NextToken(False);
 end;
 
+{ The caller has found the end of the block by itself, which is quicker than reading all its tokens. }
 procedure TCSSTokenizer.SkipToEndOfBlock(AOffset: LongInt);
 begin
   Dec(FBlockDepth);
   FPosition := AOffset;
 end;
 
+{ Goes back to a place that was read before. }
 function TCSSTokenizer.Restore(const Next: TCSSParserToken; AOffset: LongInt): TCSSParserToken;
 begin
   { undo what Next did to the blocks }
@@ -637,6 +652,7 @@ begin
   Result := NextToken(True);
 end;
 
+{ The first character says almost always what kind of token it is. A comment is no token, so then it goes round again. }
 function TCSSTokenizer.NextToken(SkipComments: Boolean): TCSSParserToken;
 var
   C: WideChar;
@@ -672,6 +688,7 @@ begin
         Exit(BlockStart(kLeftBraceToken));
       '}':
         Exit(BlockEnd(kRightBraceToken, kLeftBraceToken));
+      { These two may begin a number. }
       '+', '.':
         begin
           if NextCharsAreNumber(C) then
@@ -681,6 +698,7 @@ begin
           end;
           Exit(TCSSParserToken.CreateDelimiter(C));
         end;
+      { A number, the end of an HTML comment, a name, or a sign alone. }
       '-':
         begin
           if NextCharsAreNumber(C) then
@@ -775,6 +793,8 @@ begin
           Exit(TCSSParserToken.Create(kAtKeywordToken, ConsumeName))
         else
           Exit(TCSSParserToken.CreateDelimiter(C));
+      { U+0-7F is a range of characters, but only in the descriptor for it. Elsewhere it is u plus something, as in the
+        selector u+a. }
       'u', 'U':
         begin
           if FUnicodeRangesAllowed and (PeekWithoutReplacement(0) = '+') and
@@ -795,6 +815,7 @@ begin
   until False;
 end;
 
+{  }
 function TCSSTokenizer.ConsumeNumber: TCSSParserToken;
 var
   ValueType: TNumericValueType;
@@ -822,6 +843,7 @@ begin
     Count := SkipDigits(Count + 2);
     Next := PeekWithoutReplacement(Count);
   end;
+  { 1em is a number with a unit and 1e3 is a thousand, so the character after the e decides. }
   if (Next = 'E') or (Next = 'e') then
   begin
     Next := PeekWithoutReplacement(Count + 1);
@@ -836,6 +858,7 @@ begin
       Count := SkipDigits(Count + 3);
     end;
   end;
+  { Most numbers are short and whole, and need no careful conversion. }
   if (ValueType = kIntegerValueType) and (Count - First <= 14) then
   begin
     Whole := 0;
@@ -849,6 +872,7 @@ begin
   Result := TCSSParserToken.CreateNumber(Value, ValueType, Sign);
 end;
 
+{ A number, a percentage, or a number with a unit. }
 function TCSSTokenizer.ConsumeNumericToken: TCSSParserToken;
 begin
   Result := ConsumeNumber;
@@ -858,6 +882,7 @@ begin
     Result.ConvertToPercentage;
 end;
 
+{ A word, a function if a parenthesis comes right after it, or a url(). }
 function TCSSTokenizer.ConsumeIdentLikeToken: TCSSParserToken;
 var
   Name: TStringView;
@@ -879,6 +904,8 @@ begin
   Result := TCSSParserToken.Create(kIdentToken, Name);
 end;
 
+{ Ending is the quote that it began with. At the end of the line a string is broken, but at the end of the file it is
+  good. }
 function TCSSTokenizer.ConsumeStringTokenUntil(Ending: WideChar): TCSSParserToken;
 var
   Size, Start: LongInt;
@@ -912,6 +939,8 @@ begin
       Dec(FPosition);
       Exit(TCSSParserToken.Create(kBadStringToken));
     end;
+    { A backslash at the end of a line continues the string on the next one, and one before anything else is an escape.
+      }
     if C = '\' then
     begin
       if NextInputChar = kEndOfFileMarker then Continue;
@@ -925,6 +954,7 @@ begin
   until False;
 end;
 
+{ U+4?? is from 400 to 4FF, and U+0-7F names both ends. }
 function TCSSTokenizer.ConsumeUnicodeRange: TCSSParserToken;
 var
   Remaining, First, Last: LongInt;
@@ -963,6 +993,7 @@ begin
   Result := (C <= #8) or (C = #11) or ((C >= #14) and (C <= #31)) or (C = #127);
 end;
 
+{ url(without quotes). With quotes it is an ordinary function. }
 function TCSSTokenizer.ConsumeUrlToken: TCSSParserToken;
 var
   Size, Start: LongInt;
@@ -1006,6 +1037,7 @@ begin
   Result := TCSSParserToken.Create(kBadUrlToken);
 end;
 
+{ Goes on to the closing parenthesis, so that what follows is read as if this had been good. }
 procedure TCSSTokenizer.ConsumeBadUrlRemnants;
 var
   C: WideChar;
@@ -1026,6 +1058,7 @@ begin
     Advance;
 end;
 
+{ A comment that is never closed goes to the end of the file. }
 procedure TCSSTokenizer.ConsumeUntilCommentEndFound;
 var
   Text: PWideChar;
@@ -1096,6 +1129,8 @@ begin
   begin
     Result := ToAsciiHexValue(C);
     Digits := 1;
+    { Up to six digits, and one space after them belongs to the escape: it separates it from digits that are meant as
+      text. }
     while (Digits < 6) and IsAsciiHexDigit(PeekWithoutReplacement(0)) do
     begin
       Result := Result * 16 + ToAsciiHexValue(Consume);

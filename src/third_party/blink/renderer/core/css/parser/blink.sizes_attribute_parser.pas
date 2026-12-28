@@ -23,6 +23,9 @@ uses
   Math, blink.css_tokenizer, blink.css_value_keywords, blink.css_primitive_value, blink.css_parsing_utils,
   blink.media_query, blink.media_query_parser;
 
+{ sizes="(max-width: 600px) 100vw, 50vw": the first entry whose condition is true gives the width at which a picture
+  will be shown. The pictures of srcset are chosen by it before there is any layout. Without a good entry it is the
+  width of the window. }
 function SizeOfSizesAttribute(const Text: UnicodeString; Context: TCSSParserContext; Evaluator: TMediaQueryEvaluator):
   Single;
 var
@@ -38,6 +41,7 @@ begin
     if AtIdent(Stream.Peek^, 'auto') then
       Break;
     Start := Stream.Save;
+    { An entry without a condition fits always. Then what was read is not a condition, and is read again as a length. }
     if not Evaluator.Eval(TMediaQueryParser.ParseMediaCondition(Stream)) then
     begin
       Stream.EnsureLookAhead;

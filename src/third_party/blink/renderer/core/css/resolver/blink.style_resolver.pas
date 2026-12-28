@@ -12,8 +12,7 @@
   - Each style is made anew: none is kept for another element that has the same
     declarations.
   - Between shadow trees !important does not turn the order around, and there are no animations, no rules of the user,
-    and no
-    @position-try. }
+    and no @position-try. }
 unit blink.style_resolver;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
@@ -84,6 +83,8 @@ end;
 
 { TStyleResolver }
 
+{ It lives as long as styles are given to one document, or to one element that a script asks for. The filter in it is
+  told about each element that the walk goes into, and rules out most rules with a space in them at once. }
 constructor TStyleResolver.Create(Settings: PStyleSettings; const RuleSets: TVector<TRuleSet>; LayerMap:
   TCascadeLayerMap);
 begin
@@ -114,6 +115,7 @@ begin
   Result := False;
 end;
 
+{ The style sheets of the browser itself: they make a heading large and a table a table. }
 procedure TStyleResolver.MatchUARules(Element: TElement; PseudoId: TPseudoId; Collector: TElementRuleCollector);
 var Sheets: TVector<TRuleSet>;
 begin
@@ -136,6 +138,8 @@ begin
   Collector.SortAndTransferMatchedRules(TCascadeOrigin.kUserAgent);
 end;
 
+{ Old attributes that say how something looks, such as width="100" or bgcolor. They win against the browser's own style
+  sheets, and any rule of the page wins against them. }
 procedure TStyleResolver.MatchPresentationalHints(Element: TElement; Collector: TElementRuleCollector);
 var
   Word: TCSSValueID;
@@ -148,10 +152,12 @@ begin
   if (Element.HTMLTag = kImgTag) and (Element.ParentElement <> nil) and
     (Element.ParentElement.HTMLTag = kPictureTag) and (FSettings.MediaEvaluator <> nil) then
   begin
+    { In a picture element the size comes from the source that was chosen. }
     Source := SourceOfImage(Element, FSettings.ParserContext, FSettings.MediaEvaluator).Element;
     if Source <> nil then
       Collector.AddElementStyleProperties(SizeStyleOfSource(Source), TCascadeOrigin.kAuthorPresentationalHint);
   end;
+  { dir="auto": the first letter that has a direction decides. }
   if Element.IsHTMLElement and HasDirectionAuto(Element) then
   begin
     if DirectionalityOf(Element) = TTextDirection.kLtr then Word := TCSSValueID.kLtr else Word := TCSSValueID.kRtl;
@@ -160,7 +166,7 @@ begin
   end;
 end;
 
-{ what the page says. A shadow tree says less about its host, and what is in its slots, than what is around it }
+{  }
 procedure TStyleResolver.MatchAuthorRules(Element: TElement; Collector: TElementRuleCollector);
 
   procedure CollectFrom(Root: TContainerNode; Kind: TShadowRules);
@@ -184,6 +190,7 @@ var
 begin
   if Element.ShadowRoot <> nil then CollectFrom(Element.ShadowRoot, TShadowRules.kHostRules);
   Slot := Element.AssignedSlot;
+  { A slot may itself be put into the slot of another component; each of the trees on the way may have a say. }
   while Slot <> nil do
   begin
     CollectFrom(TContainerNode(Slot.TreeRoot), TShadowRules.kSlottedRules);
@@ -202,6 +209,7 @@ begin
   else if FRuleSets.Size > 0 then Collector.CollectMatchingRules(FRuleSets, FLayerMap, Element.GetDocument);
   Collector.SortAndTransferMatchedRules(TCascadeOrigin.kAuthor);
   if (Root is TShadowRoot) and Element.HasAttribute(TQualifiedName(kPartAttr)) then
+    { Names given by the attribute "part" can be reached from the trees around by ::part(). }
     while Root is TShadowRoot do
     begin
       Root := TShadowRoot(Root).Host.TreeRoot;
@@ -209,7 +217,7 @@ begin
     end;
 end;
 
-{ fills the match result of the cascade }
+{ Finds all declarations that are for this element. Which of them win is only decided afterwards, by the cascade. }
 procedure TStyleResolver.MatchAll(Element: TElement; PseudoId: TPseudoId);
 var
   Collector: TElementRuleCollector;
@@ -231,6 +239,7 @@ begin
   try
     Collector.EvaluateContainerQuery := FEvaluateContainerQuery;
     if (PseudoId = kPseudoIdNone) and (Element = Element.GetDocument.DocumentElement) then
+      { The root begins with the color of the system, which is a light one if the page has asked for a dark scheme. }
       Collector.AddElementStyleProperties(SingleDeclaration(TCSSPropertyID.kColor, TCSSInitialColorValue.Create),
         TCascadeOrigin.kUserAgent);
     MatchUARules(Element, PseudoId, Collector);
@@ -246,11 +255,13 @@ begin
   end;
 end;
 
+{ An element is the simple case of a pseudo-element. }
 function TStyleResolver.StyleForElement(Element: TElement; const Surroundings: TStyleSurroundings): TComputedStyle;
 begin
   Result := StyleForPseudoElement(Element, kPseudoIdNone, Surroundings);
 end;
 
+{ For ::before and the like nil means that no rule is there for it, and then it does not exist. }
 function TStyleResolver.StyleForPseudoElement(Element: TElement; PseudoId: TPseudoId; const Surroundings:
   TStyleSurroundings): TComputedStyle;
 var
@@ -269,6 +280,7 @@ begin
   if Parent = nil then Parent := FSettings.InitialStyle;
   LayoutParent := Surroundings.LayoutParentStyle;
   if LayoutParent = nil then LayoutParent := FSettings.InitialStyle;
+  { All that is inherited is there from the beginning; the declarations change what they are about. }
   Result := TComputedStyle.CreateInheriting(Parent, FSettings.InitialStyle);
   Result.SetStyleType(PseudoId);
   if (PseudoId = kPseudoIdNone) and Element.IsLink then
@@ -282,6 +294,7 @@ begin
     State.Style := Result;
     FCascade.Apply(State);
     Result.SetOriginalDisplay(Result.Display);
+    { Some values depend on each other: what floats is a block, for example. }
     AdjustComputedStyle(State, Surroundings.LayoutParent);
     State.FinishFont;
     if PseudoId = kPseudoIdNone then AdjustStyleOfControl(Element, Result, FSettings.InitialStyle);

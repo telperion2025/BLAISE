@@ -65,6 +65,7 @@ implementation
 
 uses Math;
 
+{ Keeps the lines within the limits, and a span has at least one track. }
 function MakeSpan(StartLine, EndLine: LongInt; SpanType: TGridSpanType): TGridSpan;
 begin
   Result.FType := SpanType;
@@ -80,16 +81,20 @@ begin
   end;
 end;
 
+{ Lines that can be below 0, for tracks that were added before the first one. An item gets its place before it is known
+  how many of those there are. }
 class function TGridSpan.UntranslatedDefinite(StartLine, EndLine: LongInt): TGridSpan;
 begin
   Result := MakeSpan(StartLine, EndLine, TGridSpanType.kUntranslatedDefinite);
 end;
 
+{ Lines that are counted from the first one there is. }
 class function TGridSpan.TranslatedDefinite(StartLine, EndLine: LongInt): TGridSpan;
 begin
   Result := MakeSpan(StartLine, EndLine, TGridSpanType.kTranslatedDefinite);
 end;
 
+{ Only the number of tracks is known. }
 class function TGridSpan.Indefinite(SpanSize: LongInt): TGridSpan;
 begin
   Result := MakeSpan(0, SpanSize, TGridSpanType.kIndefinite);
@@ -172,6 +177,7 @@ begin
     Rows := Value;
 end;
 
+{ For when the rows are treated as if they were columns. }
 procedure TGridArea.Transpose;
 var
   Kept: TGridSpan;

@@ -62,6 +62,7 @@ type
   TKind = TResourceContentType;
   TSource = TEncodingSource;
 
+{ Finds the encoding in a text such as "text/html; charset=utf-8". Empty if there is none. }
 function ExtractCharset(const Value: UnicodeString): UnicodeString;
 const
   kCharset = 'charset';
@@ -136,6 +137,7 @@ begin
   else Result := TTextEncoding.Create('');
 end;
 
+{ ADefault holds if nothing says anything else. XML is always UTF-8 then. }
 constructor TTextResourceDecoder.Create(AContentType: TResourceContentType; const ADefault: TTextEncoding);
 begin
   FContentType := AContentType;
@@ -147,6 +149,7 @@ begin
   FSawError := False;
 end;
 
+{ ASource tells who said so, since some count for more than others. }
 procedure TTextResourceDecoder.SetEncoding(const AEncoding: TTextEncoding; ASource: TEncodingSource);
 begin
   { an encoding that nobody knows is as none }
@@ -159,6 +162,7 @@ begin
   FSource := ASource;
 end;
 
+{ What the server said goes before anything in the page, except for a byte order mark. }
 procedure TTextResourceDecoder.SetEncodingOfHeader(const AEncoding: TTextEncoding);
 begin
   SetEncoding(AEncoding, TSource.kHTTPHeader);
@@ -198,6 +202,7 @@ begin
   Result := (Data.Len >= Length(Text)) and (CompareByte(Data.Data^, Text[1], Length(Text)) = 0);
 end;
 
+{ A style sheet can begin with @charset "name"; to the letter. }
 procedure TTextResourceDecoder.CheckForCSSCharset(const Data: TByteSpan);
 const
   kRule = '@charset "';
@@ -212,6 +217,7 @@ begin
       TSource.kCSSCharset);
 end;
 
+{ The encoding in <?xml version="1.0" encoding="name"?>. }
 function FindXMLEncoding(const Head: RawByteString): RawByteString;
 var
   At, Last: SizeInt;
@@ -235,6 +241,7 @@ begin
   if Last > 0 then Result := Copy(Head, At + 1, Last - At - 1);
 end;
 
+{ If there is a zero after each letter, or before it, the text is UTF-16. }
 procedure TTextResourceDecoder.CheckForXMLCharset(const Data: TByteSpan);
 var Name: RawByteString;
 begin
@@ -297,6 +304,7 @@ begin
         end;
         if not (Tag in kOfHead) and (IsEnd or (Tag <> kHTMLTag) and (Tag <> kHeadTag)) then InHead := False;
       end;
+      { The head is over and so are the 1024 bytes. }
       if not InHead and (Input.NumberOfCharactersConsumed >= kBytesToCheck) then Exit;
       Tokenizer.ClearToken;
     end;
@@ -305,6 +313,7 @@ begin
   end;
 end;
 
+{ Finds out the encoding and makes text of the bytes. }
 function TTextResourceDecoder.Decode(const Data: TByteSpan): UnicodeString;
 var
   Rest: TByteSpan;

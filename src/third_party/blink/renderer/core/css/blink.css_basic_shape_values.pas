@@ -100,6 +100,7 @@ function FourSidesText(A, B, C, D: TCSSValue): UnicodeString;
 
 implementation
 
+{ Top, right, bottom and left, without those that follow from the others, as with margin. }
 function FourSidesText(A, B, C, D: TCSSValue): UnicodeString;
 var ShowC, ShowD: Boolean;
 begin
@@ -135,6 +136,7 @@ begin
   Result := inherited Equals_(Other) and (FIsCircle = TCSSBasicShapeEllipseValue(Other).FIsCircle);
 end;
 
+{ To the closest side is how it is without a word. }
 function TCSSBasicShapeEllipseValue.CssText: UnicodeString;
 
   function IsClosestSide(Value: TCSSValue): Boolean;
@@ -185,6 +187,7 @@ begin
     Same(FRoundingRadius, TCSSBasicShapePolygonValue(Other).FRoundingRadius);
 end;
 
+{ The items are x and y in turn. }
 function TCSSBasicShapePolygonValue.CssText: UnicodeString;
 var I: SizeInt;
 begin
@@ -218,6 +221,7 @@ begin
   Result := TCSSValuePair(GetPart(Index));
 end;
 
+{ The round corners, first across and then, if they differ, down. }
 function TCSSBasicShapeBoxValue.CornersText: UnicodeString;
 var Horizontal, Vertical: UnicodeString;
 begin

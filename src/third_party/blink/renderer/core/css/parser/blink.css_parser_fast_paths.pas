@@ -35,6 +35,8 @@ begin
   Result := (ID >= TCSSValueID.kCaption) and (ID <= TCSSValueID.kStatusBar);
 end;
 
+{ The properties whose value is always one word out of a list. They need no routine of their own: the list below is all.
+  }
 function IsHandledByKeywordFastPath(Prop: TCSSPropertyID): Boolean;
 begin
   case Prop of
@@ -90,6 +92,7 @@ begin
   end;
 end;
 
+{ May this property have this word as its value? }
 function IsValidKeywordPropertyAndValue(Prop: TCSSPropertyID; Value: TCSSValueID; Mode: TCSSParserMode): Boolean;
 begin
   Result := False;

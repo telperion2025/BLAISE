@@ -60,6 +60,8 @@ implementation
 
 uses blink.qualified_name, blink.text_encoding;
 
+{ What the parser has to know besides the text: how strict it is, which address the sheet has, and which character set.
+  }
 constructor TCSSParserContext.Create(AMode: TCSSParserMode; AIsHTMLDocument: Boolean);
 begin
   FMode := AMode;
@@ -72,12 +74,14 @@ begin
   FBaseUrl := ABaseUrl;
 end;
 
+{ Descriptors, as those of @font-face, belong to no element, so there is no font size for "em" in there. }
 function TCSSParserContext.InElementContext: Boolean;
 begin
   Result := not (FMode in [kCSSFontFaceRuleMode, kCSSPropertyRuleMode, kCSSFontPaletteValuesRuleMode,
     kCSSCounterStyleRuleMode]);
 end;
 
+{ Addresses in a style sheet are relative to the sheet, not to the page. }
 function TCSSParserContext.CompleteNonEmptyUrl(const Url: UnicodeString): UnicodeString;
 begin
   if Url = '' then Result := ''
@@ -85,6 +89,7 @@ begin
   else Result := TGURL.Create(SV(Url)).PossiblyInvalidSpec;
 end;
 
+{ Contexts are never changed once they are in use, since rules keep them. }
 function TCSSParserContext.WithMode(AMode: TCSSParserMode): TCSSParserContext;
 begin
   if AMode = FMode then Exit(Self);
@@ -92,11 +97,13 @@ begin
   Result.Charset := FCharset;
 end;
 
+{ Without @namespace a selector is for elements of any namespace. }
 constructor TCSSNamespaces.Create;
 begin
   FDefault := StarAtom;
 end;
 
+{ @namespace without a prefix is the one for all selectors that have none. }
 procedure TCSSNamespaces.Add(const Prefix, URI: TAtomicString);
 begin
   if Prefix.IsEmpty then FDefault := URI else FByPrefix.Set_(Prefix, URI);

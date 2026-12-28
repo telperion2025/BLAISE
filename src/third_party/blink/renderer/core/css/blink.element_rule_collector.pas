@@ -98,6 +98,8 @@ implementation
 
 uses blink.atomic_string, blink.string_functions, blink.attribute, blink.css_property_names;
 
+{ Finds the rules that are for one element, or for one of its pseudo-elements, and puts them into the order in which
+  they count. }
 constructor TElementRuleCollector.Create(Element: TElement; PseudoId: TPseudoId; Checker: TSelectorChecker; Filter:
   TSelectorFilter; Target: PMatchResult);
 begin
@@ -108,6 +110,7 @@ begin
   FResult := Target;
 end;
 
+{ One of the queries between commas must hold, and that for every @container that the rule stands in. }
 function TElementRuleCollector.ContainerMatches(Condition: TContainerCondition): Boolean;
 var
   Query: TContainerQuery;
@@ -125,6 +128,7 @@ begin
   Result := True;
 end;
 
+{  }
 procedure TElementRuleCollector.CollectFromList(List: TRuleDataList; SheetIndex: LongInt);
 var
   I: SizeInt;
@@ -142,6 +146,7 @@ begin
   for I := 0 to List.Rules.Size - 1 do
   begin
     Data := List.Rules.Peek(I);
+    { Tests go from cheap to dear; each of them spares the ones after it. }
     if (FPseudoId <> kPseudoIdNone) and not Data.Selector.MatchesPseudoElement then Continue;
     { most rules want something around the element that is not there }
     if Data.Around.Count > 0 then
@@ -150,6 +155,7 @@ begin
       FIsFilterSet := True;
       if FFilter.FastRejects(Data.Around) then Continue;
     end;
+    { A selector such as ".a" has nothing left to test: the rule was found under the class a. }
     if Data.IsCoveredByBucketing then
     begin
       Match.DynamicPseudo := kPseudoIdNone;
@@ -164,6 +170,8 @@ begin
     { whether a pseudo-element's own container is right is asked when its style is made }
     if (Data.Container <> nil) and ((FPseudoId <> kPseudoIdNone) or (Match.DynamicPseudo = kPseudoIdNone)) and
       not ContainerMatches(Data.Container) then Continue;
+    { The rule is for ::before or the like of this element. It is only noted that there is one; its style is worked out
+      if its box is made. }
     if (Match.DynamicPseudo <> kPseudoIdNone) and (FPseudoId = kPseudoIdNone) then
     begin
       if Match.DynamicPseudo > kLastTrackedPublicPseudoId then Continue;
@@ -183,6 +191,8 @@ begin
   end;
 end;
 
+{ Looks only at the lists that could have something for this element: those of its id, its classes, its attributes, its
+  tag, and the rules for all. }
 procedure TElementRuleCollector.CollectMatchingRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap;
   Scope: TContainerNode);
 var
@@ -233,6 +243,7 @@ begin
   end;
 end;
 
+{ :host, ::slotted() and ::part() reach over the border of a shadow tree, and are in lists of their own. }
 procedure TElementRuleCollector.CollectShadowRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap;
   Scope: TContainerNode; Kind: TShadowRules);
 var
@@ -250,6 +261,8 @@ begin
   FIsHost := False;
 end;
 
+{ The order of the standard: first layers, then how specific a selector is, then how near its @scope begins, and at last
+  where it stands. What comes later wins. }
 procedure TElementRuleCollector.SortAndTransferMatchedRules(Origin: TCascadeOrigin);
 
   function Precedes(const A, B: TMatchedRule): Boolean;
@@ -268,6 +281,7 @@ var
   Matched: TMatchedProperties;
 begin
   { there are few }
+  { So each is simply put into its place among those before it. }
   for I := 1 to FMatchedRules.Size - 1 do
   begin
     Rule := FMatchedRules[I];
@@ -291,6 +305,7 @@ begin
   FMatchedRules.Clear;
 end;
 
+{ For declarations that are in no rule: the style attribute, and old attributes such as width and bgcolor. }
 procedure TElementRuleCollector.AddElementStyleProperties(Properties: TCSSPropertyValueSet; Origin: TCascadeOrigin;
   IsInlineStyle: Boolean; LayerOrder: Word);
 var Matched: TMatchedProperties;

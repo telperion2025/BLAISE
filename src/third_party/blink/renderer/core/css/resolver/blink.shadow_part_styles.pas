@@ -33,6 +33,7 @@ type
   Kw = TCSSValueID;
   P = TCSSPropertyID;
 
+{ A value that is a single word. }
 function Word(ID: TCSSValueID): TCSSValue; inline;
 begin
   Result := TCSSIdentifierValue.Create(ID);
@@ -45,6 +46,7 @@ end;
 
 { --- styles without rules --- }
 
+{ The box that scrolls the text of a search field and leaves room for the button beside it. }
 function EditingViewPortStyle(Host, Initial: TComputedStyle): TComputedStyle;
 begin
   Result := TComputedStyle.CreateInheriting(Host, Initial);
@@ -57,6 +59,8 @@ begin
   Result.SetWebkitUserModify(Kw.kReadOnly);
 end;
 
+{ The box with the text that one writes. In a field of one line it takes care that the line is as high as the field asks
+  for, does not wrap and stays in the middle. }
 function InnerEditorStyle(Control: TElement; Host, Initial: TComputedStyle): TComputedStyle;
 const
   { of what blinks where one writes }
@@ -73,10 +77,12 @@ begin
   else Result.SetWebkitUserModify(Kw.kReadOnly);
   Result.SetDisplay(TDisplay.kBlock);
   Result.SetTextDecorations(Host.TextDecorations);
+  { A field that grows with its text must have room for the caret even when it is empty. }
   if Host.FieldSizing <> Kw.kFixed then
     if Result.IsHorizontalWritingMode then Result.SetMinWidth(TLength.FromPixels(kCaretWidth))
     else Result.SetMinHeight(TLength.FromPixels(kCaretWidth));
   Result.SetIgnoresOverflowForBaseline(True);
+  { From here on it is about fields of one line. }
   if Control.HTMLTag <> kTextareaTag then
   begin
     Result.SetInternalEmptyLineHeight(Kw.kFabricated);
@@ -86,6 +92,7 @@ begin
     Result.SetTextOverflow(Host.TextOverflow);
     LineHeight := Host.ComputedLineHeight.ToInt;
     Height := Host.LogicalHeight;
+    { A line height that is smaller than the letters, or than the field, would put the text off the middle. }
     if (Result.FontSize >= LineHeight) or Height.IsPercent or Height.IsCalculated or
       Height.IsFixed and (Height.Pixels > LineHeight) then Result.CopyField(P.kLineHeight, Initial);
     Result.SetOverflowX(Kw.kScroll);
@@ -96,12 +103,13 @@ begin
   AdjustForEditing(Result);
 end;
 
+{ The box with the text of the chosen entry in a <select>. The arrow has its place to the right of it. }
 function MenuListInnerStyle(Host, Initial: TComputedStyle): TComputedStyle;
 const
   { of the arrow }
   kArrowWidth = 15;
 
-  { they have no need of it if the page has made its own look }
+  { In pixels of the page, so it grows with the zoom. }
   function Padding(Pixels: LongInt): TLength;
   begin
     if Host.EffectiveAppearance = TAppearance.kNoAppearance then Result := TLength.FromPixels(0)
@@ -126,12 +134,15 @@ begin
     Result.SetIgnoresOverflowForBaseline(True);
   end;
   Result.SetWebkitUserModify(Kw.kReadOnly);
+  { A line of normal height is as high as the first font says, so that a replacement for a letter does not make the
+    control higher. }
   if Result.LineHeight = Initial.LineHeight then
   begin
     Font := Result.Font.PrimaryFont;
     if Font <> nil then Result.SetLineHeight(TLength.FromPixels(Font.FontMetrics.Height))
     else Result.SetLineHeight(TLength.FromPixels(Result.FontSize));
   end;
+  { Margins that are auto center too, but do not push out what is too high at the upper edge. }
   if Pos('center', Host.AlignItems.CssText) > 0 then
   begin
     Result.SetMarginTop(Auto);
@@ -173,6 +184,7 @@ begin
   Result.SetTextAlign(Host.TextAlign);
 end;
 
+{ The style of a part that no style sheet describes, because it depends on the control around it. nil for all others. }
 function CustomStyleForPart(Element: TElement; Initial: TComputedStyle): TComputedStyle;
 var
   Part: TShadowPart;
@@ -193,6 +205,8 @@ end;
 
 { --- pictures that cannot be shown --- }
 
+{ Does the empty frame of a picture keep the size of the picture? If not, only the text in its place is shown, as if it
+  stood in the line. The rule is in the HTML standard, under images in the rendering section. }
 function IsImageReplaced(Host: TElement; Style: TComputedStyle): Boolean;
 var HasSize: Boolean;
 begin
@@ -201,6 +215,8 @@ begin
   Result := HasSize and (Host.GetDocument.InQuirksMode or Host.GetAttribute(TQualifiedName(kAltAttr)).IsEmpty);
 end;
 
+{ Prepares an <img> whose picture did not come. The sizes are handed on to the parts within, and are taken from the
+  element itself if the text flows with the rest. }
 procedure AdjustImageHost(Host: TElement; Style, Initial: TComputedStyle);
 var
   Data: TFallbackHostData;
@@ -219,6 +235,7 @@ begin
   HasSource := not Host.GetAttribute(TQualifiedName(kSrcAttr)).IsEmpty;
   Alt := FindShadowPart(Host, TShadowPart.kAltTextContainer);
   Data.RepresentsNothing := TElement(Alt.LastChild).FirstChild = nil;
+  { alt="" says that the picture means nothing. Without an alt nobody knows, and so the icon is shown. }
   if HasSource then Data.RepresentsNothing := Data.RepresentsNothing and HasAlt;
   TShadowPartElement(Alt).HostData := Data;
   FindShadowPart(Host, TShadowPart.kAltTextImage).HostData := Data;
@@ -238,6 +255,7 @@ begin
     Data.Width.IsFixed and (Data.Width.Pixels < kIconSize);
 end;
 
+{ The frame around the text of a picture that did not come: a thin grey line with a little room. }
 procedure AdjustAltText(const Data: TFallbackHostData; IsQuirky: Boolean; Style: TComputedStyle);
 var
   Width: Single;
@@ -279,6 +297,7 @@ begin
   Style.SetBoxSizing(Kw.kBorderBox);
 end;
 
+{ The icon of a torn picture stands before the text, or not at all. }
 procedure AdjustAltTextIcon(const Data: TFallbackHostData; Style: TComputedStyle);
 begin
   if Data.IsReplaced and IsTooSmallForIcon(Data) or not Data.IsReplaced and Data.RepresentsNothing then
@@ -297,6 +316,7 @@ end;
 
 { --- controls and their parts --- }
 
+{ The cross that empties a search field grows with the letters, within limits. }
 procedure AdjustSearchCancelButton(Style: TComputedStyle);
 const
   kDefaultFontSize = 13;
@@ -311,6 +331,7 @@ begin
   Style.SetHeight(TLength.FromPixels(Size));
 end;
 
+{ The two small arrows of a number field. }
 procedure AdjustSpinButton(Style: TComputedStyle);
 const kWidth = 15;
 var Width: TLength;
@@ -329,6 +350,7 @@ begin
   end;
 end;
 
+{ The knob of a slider is drawn along with the slider, if that looks as usual. }
 procedure AdjustSliderThumb(Host, Style: TComputedStyle);
 const kSize = 16;
 begin
@@ -342,6 +364,7 @@ begin
   Style.SetHeight(TLength.FromPixels(kSize * Style.EffectiveZoom));
 end;
 
+{ A slider that stands upright is one that runs along lines of vertical text, from the bottom to the top. }
 procedure AdjustSliderContainer(Input: TElement; Style: TComputedStyle);
 begin
   Style.SetEffectiveAppearance(TAppearance.kNoAppearance);
@@ -351,6 +374,7 @@ begin
     Style.SetWritingMode(Kw.kVerticalRl);
     Style.SetDirection(Kw.kRtl);
   end
+  { The marks of the list lie below, so the track is held in the middle even if they do not fit. }
   else if HasDatalist(Input) then
     Style.SetAlignSelf(TCSSValueList.SpaceSeparatedOf([Word(Kw.kUnsafe), Word(Kw.kCenter)]));
 end;
@@ -377,6 +401,8 @@ begin
   else Style.SetHeight(TLength.FromPixels(Ceil(Total)));
 end;
 
+{ Where the base line of a field is, on which it stands in a line of text. For most it is that of the text in it, even
+  though the box could scroll. For boxes that have no text it is their lower edge. }
 procedure AdjustInput(Input: TElement; Style, Initial: TComputedStyle);
 begin
   case GetInputType(Input) of
@@ -402,6 +428,7 @@ begin
   end;
 end;
 
+{ Called for every element after its style is complete. Nearly all of them leave at the first test. }
 procedure AdjustStyleOfControl(Element: TElement; Style, Initial: TComputedStyle);
 var
   Host: TElement;

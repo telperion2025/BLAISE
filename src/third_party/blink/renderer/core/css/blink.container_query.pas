@@ -43,6 +43,7 @@ uses blink.string_view, blink.css_value_keywords, blink.css_value, blink.css_mar
 type
   Kw = TCSSValueID;
 
+{ Query is nil if only a container of this name is asked for. }
 constructor TContainerQuery.Create(const Name: TAtomicString; Query: TConditionalExpNode);
 begin
   FName := Name;
@@ -65,6 +66,7 @@ begin
   if FQuery <> nil then Result := Result + FQuery.Serialize;
 end;
 
+{ https://drafts.csswg.org/css-conditional-5/#container-rule. Nil if it is not understood. }
 function ParseContainerQuerySet(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TContainerQueries;
 var
   Ident: TCSSCustomIdentValue;

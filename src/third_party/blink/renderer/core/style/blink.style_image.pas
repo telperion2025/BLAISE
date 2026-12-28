@@ -40,6 +40,7 @@ implementation
 uses
   blink.css_gradient_image, blink.css_image_values, blink.css_value_keywords;
 
+{ A picture in a property such as background-image: a file, a gradient, or none. }
 class function TStyleImage.Create(Value: TCSSValue; Images: TImageLoader): TStyleImage;
 begin
   Result.FValue := Value;
@@ -51,6 +52,7 @@ begin
     Result.FResource := Images.ImageOf(Value, Result.FScale);
 end;
 
+{ For the picture of an <img> or the like. }
 class function TStyleImage.OfResource(Resource: TImageResource): TStyleImage;
 begin
   Result.FValue := nil;
@@ -63,6 +65,7 @@ begin
   Result := (FValue = nil) and (FResource = nil);
 end;
 
+{ Is there anything that could be drawn yet? }
 function TStyleImage.CanRender: Boolean;
 begin
   if FValue is TCSSImageGeneratorValue then
@@ -85,6 +88,7 @@ begin
     Result := 1;
 end;
 
+{ The size of the picture itself. FScale says how many pixels of it go into one of CSS, as in 2x. }
 function TStyleImage.NaturalSizing(Zoom: Single): TNaturalSizing;
 var
   Factor: Single;
@@ -97,6 +101,7 @@ begin
   Result.Height := Zoomed(Result.Height, Factor);
 end;
 
+{ Fills in what the picture itself does not say, after the rules in CSS Images. DefaultSize is the room that there is. }
 function TStyleImage.ImageSize(Zoom: Single; const DefaultSize: TSizeF): TSizeF;
 var
   Sizing: TNaturalSizing;
@@ -129,6 +134,7 @@ begin
   Result := False;
 end;
 
+{ What is drawn in the end. A gradient is made for the size. }
 function TStyleImage.GetImage(Style: TComputedStyle; const Size: TSizeF): IImage;
 begin
   Result := nil;

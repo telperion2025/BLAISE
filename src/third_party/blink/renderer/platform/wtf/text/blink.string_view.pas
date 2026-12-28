@@ -45,6 +45,7 @@ implementation
 
 uses blink.string_functions;
 
+{ A view does not own its text. It is valid as long as that is. }
 constructor TStringView.Create(AData: PWideChar; ALength: LongInt);
 begin
   Data := AData;
@@ -57,6 +58,7 @@ begin
   Length := System.Length(S);
 end;
 
+{ Never goes beyond the end. }
 function TStringView.Substring(First: LongInt; Count: LongInt): TStringView;
 begin
   if First > Length then First := Length;
@@ -116,6 +118,7 @@ begin
   Result := (V.Length >= Length(Prefix)) and (CompareWord(V.Data^, PWideChar(Prefix)^, Length(Prefix)) = 0);
 end;
 
+{ Below 0, 0 or above 0, as if both were in small letters. For searching in sorted tables. }
 function CompareIgnoringAsciiCase(const V: TStringView; Name: PWideChar): LongInt;
 var
   I: LongInt;

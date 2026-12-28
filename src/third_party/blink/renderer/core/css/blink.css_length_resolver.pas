@@ -88,6 +88,7 @@ const
   kSmaller = 4;
   kLarger = 5;
 
+{ Only a resolver for an element knows these two. }
 function TCSSLengthResolver.SiblingIndex: LongInt;
 begin
   Result := 0;
@@ -104,6 +105,7 @@ begin
   FZoom := Zoom;
 end;
 
+{ One hundredth of a side. }
 function Choose(Which: LongInt; Width, Height: Double; IsHorizontal: Boolean): Double;
 begin
   case Which of
@@ -117,16 +119,20 @@ begin
   Result := Result / 100;
 end;
 
+{ How much 1vw, 1vh and so on are. }
 function TCSSLengthResolver.OfViewport(Kind: TViewportKind; Which: LongInt): Double;
 begin
   Result := Choose(Which, ViewportWidth(Kind), ViewportHeight(Kind), IsHorizontalWritingMode);
 end;
 
+{ The same for the units of container queries. }
 function TCSSLengthResolver.OfContainer(Which: LongInt): Double;
 begin
   Result := Choose(Which, ContainerWidth, ContainerHeight, IsHorizontalWritingMode);
 end;
 
+{ Every unit of length, in pixels of the screen. The units of each group stand in the order of the constants above, so
+  that the distance to the first says which side is meant. }
 function TCSSLengthResolver.ZoomedComputedPixels(Value: Double; UnitType: TUnitType): Double;
 
   function Viewport(Kind: TViewportKind; First: TUnitType): Double;
@@ -134,6 +140,7 @@ function TCSSLengthResolver.ZoomedComputedPixels(Value: Double; UnitType: TUnitT
     Result := Value * OfViewport(Kind, Ord(UnitType) - Ord(First)) * FZoom;
   end;
 
+  { The size already has the zoom in it. }
   function Font(Which: TFontUnit; OfRoot: Boolean): Double;
   begin
     Result := Value * FontUnit(Which, OfRoot, FZoom);
@@ -174,6 +181,7 @@ begin
   end;
 end;
 
+{ The groups within which units can be converted into each other. }
 function UnitTypeToUnitCategory(UnitType: TUnitType): TUnitCategory;
 begin
   case UnitType of
@@ -197,6 +205,7 @@ begin
   Result := Units[Category];
 end;
 
+{ With how much to multiply to get pixels, degrees, seconds, hertz or dots per pixel. }
 function ConversionToCanonicalUnitsScaleFactor(UnitType: TUnitType): Double;
 const
   kPerCentimeter: Double = kCssPixelsPerInch / 2.54;
@@ -254,12 +263,14 @@ begin
   Result := UnitType in [TUnitType.kContainerWidth..TUnitType.kContainerMax];
 end;
 
+{ Does the size depend on the font, the window or a container? }
 function UnitIsRelative(UnitType: TUnitType): Boolean;
 begin
   { __qem is not among them in the original either }
   Result := UnitType in [TUnitType.kPercentage..TUnitType.kExs, TUnitType.kViewportWidth..TUnitType.kRcaps];
 end;
 
+{ Infinity becomes the largest number there is, and what is no number becomes 0. }
 function ClampCSSDouble(Value: Double): Double;
 begin
   if IsNan(Value) then Result := 0

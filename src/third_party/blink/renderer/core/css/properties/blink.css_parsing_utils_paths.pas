@@ -25,6 +25,7 @@ type
   Kw = TCSSValueID;
   T = TSVGPathSegType;
 
+{ The path itself, in the way of SVG, as a string. }
 function PathText(var Stream: TCSSParserTokenStream; out Segments: TSVGPathSegments): Boolean;
 begin
   Segments := nil;
@@ -33,6 +34,7 @@ begin
   Result := ParseSVGPath(Stream.ConsumeIncludingWhitespace.Value.ToString, Segments);
 end;
 
+{ What stands in the brackets of path(), with the rule for the inside before it. }
 function PathArguments(var Stream: TCSSParserTokenStream): TCSSValue;
 var
   Rule: TCSSIdentifierValue;
@@ -46,6 +48,7 @@ begin
   Result := TCSSPathValue.Create(Segments, (Rule <> nil) and (Rule.ValueID = Kw.kEvenodd));
 end;
 
+{ The property d. An empty path is the same as none. }
 function ConsumePathOrNone(var Stream: TCSSParserTokenStream): TCSSValue;
 var
   Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -70,6 +73,7 @@ end;
 
 { --- shape() }
 
+{ Two values that belong together, or nil if one of them failed. }
 function PairOf(X, Y: TCSSValue): TCSSValue;
 begin
   if (X = nil) or (Y = nil) then
@@ -125,6 +129,7 @@ begin
   Result := ConsumePosition(Stream^, Context, TUnitlessQuirk.kForbid);
 end;
 
+{ Each kind of segment with absolute places is followed by the one with relative places in the enumeration. }
 function TShapeReader.Of_(Absolute: TSVGPathSegType): TSVGPathSegType;
 begin
   Result := Absolute;
@@ -132,6 +137,7 @@ begin
     Inc(Result);
 end;
 
+{ Reads by or to, and notes which it was. False if it was neither. }
 function TShapeReader.ReadsWay: Boolean;
 var
   Word: TCSSValueID;
@@ -141,6 +147,7 @@ begin
   Result := IsBy or (Word = Kw.kTo);
 end;
 
+{ by takes a distance, to takes a place, which may be said with words too. }
 function TShapeReader.EndPoint: TCSSValue;
 begin
   if not ReadsWay then
@@ -151,6 +158,7 @@ begin
     Result := Position;
 end;
 
+{ Where a horizontal or a vertical line ends. One value is enough for that. }
 function TShapeReader.EndOnLine(IsVertical: Boolean): TCSSValue;
 begin
   if not ReadsWay then
@@ -165,6 +173,8 @@ begin
     Result := LengthOrPercent;
 end;
 
+{ A control point of a curve. Origin says where a distance counts from: the start of the command, its end, or the corner
+  of the box. }
 function TShapeReader.Control(out Origin: TCSSValueID): TCSSValue;
 var
   Pair: TCSSValuePair;
@@ -181,6 +191,7 @@ begin
     if Result = nil then
       Exit;
     Pair := TCSSValuePair(Result);
+    { A place that is said with words is always one in the box. }
     if (Pair.First is TCSSIdentifierValue) or (Pair.Second is TCSSIdentifierValue) then
       Exit;
   end;
@@ -192,6 +203,7 @@ begin
     Result := nil;
 end;
 
+{ curve to X Y with C1 / C2. With one control point it is a quadratic curve, with two a cubic one. }
 function TShapeReader.Curve: TCSSShapeCommand;
 var
   Target, Control1, Control2: TCSSValue;
@@ -212,6 +224,7 @@ begin
     Result := TCSSShapeCommand.CreateCurve(Of_(T.kCurveToCubicAbs), Target, Control1, Control2, Origin1, Origin2);
 end;
 
+{ A curve that goes on in the direction in which the last one ended, so the first control point follows from that. }
 function TShapeReader.Smooth: TCSSShapeCommand;
 var
   Target, Control1: TCSSValue;
@@ -229,6 +242,8 @@ begin
     Result := TCSSShapeCommand.CreateCurve(Of_(T.kCurveToCubicSmoothAbs), Target, Control1, nil, Origin, Kw.kInvalid);
 end;
 
+{ arc to X Y of 10px cw large rotate 20deg. What stands behind the end may be in any order, each at most once, and only
+  the radius must be there. }
 function TShapeReader.Arc: TCSSShapeCommand;
 var
   Target, Radius, RadiusY, Angle: TCSSValue;
@@ -286,6 +301,7 @@ begin
   Result := TCSSShapeCommand.CreateArc(Of_(T.kArcAbs), Target, Radius, Angle, Size = Kw.kLarge, Sweep = Kw.kCw);
 end;
 
+{ One command, by the word that it begins with. }
 function TShapeReader.Command: TCSSShapeCommand;
 var
   Word: TCSSValueID;
@@ -322,6 +338,8 @@ begin
   Result := TCSSShapeCommand.Create(Of_(Absolute), Target);
 end;
 
+{ What stands in the brackets of shape(): the rule for the inside, where it starts, and the commands with commas between
+  them. }
 function ShapeArguments(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var
   Reader: TShapeReader;

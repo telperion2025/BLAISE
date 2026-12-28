@@ -33,11 +33,13 @@ implementation
 uses
   Math, blink.css_primitive_value, blink.css_values, blink.graphics_context, blink.layout_style, blink.style_color;
 
+{ It lies exactly behind what casts it. }
 function TShadow.IsObscured: Boolean;
 begin
   Result := (X = 0) and (Y = 0) and (Blur = 0) and (Spread = 0);
 end;
 
+{ How far it reaches beyond the box on each side. }
 function TShadow.Outsets: TOutsetsF;
 var
   Around: Single;
@@ -47,11 +49,13 @@ begin
   Result := TOutsetsF.TLBR(Around - Y, Around - X, Around + Y, Around + X);
 end;
 
+{ What draws the shadow of text. }
 function TShadow.Looper: TDrawLooper;
 begin
   Result := MakeShadowLooper(X, Y, BlurRadiusToSigma(Blur), Color);
 end;
 
+{ The shadows in a value of box-shadow or text-shadow, the topmost first. }
 function ShadowsOf(Value: TCSSValue; Style: TComputedStyle): TShadows;
 var
   I: LongInt;

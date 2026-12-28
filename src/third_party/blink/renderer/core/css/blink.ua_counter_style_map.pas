@@ -25,6 +25,7 @@ type
 
 {$I blink.ua_counter_styles.inc}
 
+{ -1 if there is none. The names are looked for only once each, so a plain search is enough. }
 function IndexOf(const Name: UnicodeString): LongInt;
 begin
   for Result := 0 to High(kUACounterStyles) do
@@ -37,6 +38,7 @@ begin
   Result := IndexOf(Name) >= 0;
 end;
 
+{ The rule @counter-style for one of the many ways to count that CSS knows, as text. It is read when a page needs it. }
 function UACounterStyleText(const Name: UnicodeString): UnicodeString;
 var Index: LongInt;
 begin

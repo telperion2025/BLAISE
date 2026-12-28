@@ -72,6 +72,8 @@ begin
   SetString(Result, Start, Cursor.Current - Start);
 end;
 
+{ Reads svgView(...), which can replace the viewBox, preserveAspectRatio and transform of the outermost <svg>.
+  viewTarget and zoomAndPan are read, but do nothing. }
 function ParseFunction(const Text: UnicodeString; Spec: TSVGViewSpec): Boolean;
 var
   Cursor: TSVGCursor;
@@ -112,6 +114,7 @@ begin
   Result := Cursor.SkipToken(')');
 end;
 
+{ Which part a fragment asks for: svgView(...) or the name of a <view>. Nil if it is neither. }
 function ParseSVGViewSpec(const Fragment: UnicodeString; Anchor: TElement): TSVGViewSpec;
 begin
   if Copy(Fragment, 1, 8) = 'svgView(' then

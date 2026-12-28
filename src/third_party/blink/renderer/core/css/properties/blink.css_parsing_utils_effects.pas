@@ -121,27 +121,32 @@ const
   kAll = TCSSValueRange.kAll;
   kNonNegative = TCSSValueRange.kNonNegative;
 
+{ A number that did not stand in the text. }
 function Literal(Number: Double; UnitType: TUnitType = TUnitType.kNumber): TCSSNumericLiteralValue;
 begin
   Result := TCSSNumericLiteralValue.Create(Number, UnitType);
 end;
 
+{ Is it this number? A calc() never is. }
 function IsLiteral(Value: TCSSValue; Number: Double): Boolean;
 begin
   Result := (Value is TCSSNumericLiteralValue) and (TCSSNumericLiteralValue(Value).DoubleValue = Number);
 end;
 
+{ Is it 0, whatever the unit? }
 function IsKnownZero(Value: TCSSPrimitiveValue): Boolean;
 var Number: Double;
 begin
   Result := (Value <> nil) and Value.GetValueIfKnown(Number) and (Number = 0);
 end;
 
+{ Two values that are both written, even if they are the same. }
 function KeepingPair(First, Second: TCSSValue): TCSSValue;
 begin
   Result := TCSSValuePair.Create(First, Second, TIdenticalValuesPolicy.kKeepIdenticalValues);
 end;
 
+{ Two values of which the second is not written if it is the same. }
 function DroppingPair(First, Second: TCSSValue): TCSSValue;
 begin
   Result := TCSSValuePair.Create(First, Second, TIdenticalValuesPolicy.kDropIdenticalValues);
@@ -149,6 +154,7 @@ end;
 
 { --- borders }
 
+{ One corner: the horizontal and the vertical radius. }
 function ConsumeBorderRadiusCorner(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Second: TCSSValue;
 begin
@@ -159,6 +165,8 @@ begin
   Result := DroppingPair(Result, Second);
 end;
 
+{ How a corner with a radius looks. All the words are cases of superellipse(), and the infinite ones have straight
+  edges. }
 function ConsumeCornerShape(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Param: TCSSPrimitiveValue;
 begin
@@ -175,6 +183,7 @@ begin
   Result := TCSSSuperellipseValue.Create(Param);
 end;
 
+{ What is done along the horizontal and along the vertical edges. }
 function ConsumeBorderImageRepeat(var Stream: TCSSParserTokenStream): TCSSValue;
 var Second: TCSSValue;
 
@@ -207,12 +216,14 @@ begin
   Result := TCSSQuadValue.Create(Sides[0], Sides[1], Sides[2], Sides[3]);
 end;
 
+{ In this order nothing can be mistaken, as a percentage is a kind of token of its own. }
 function ConsumePercentOrNumber(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumePercent(Stream, Context, kNonNegative);
   if Result = nil then Result := ConsumeNumber(Stream, Context, kNonNegative);
 end;
 
+{ Where the picture is cut into nine parts. fill may stand before or after the numbers. }
 function ConsumeBorderImageSlice(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; DefaultFill:
   Boolean): TCSSValue;
 var Fill: Boolean; Slices: TCSSQuadValue;
@@ -228,6 +239,7 @@ begin
   Result := TCSSBorderImageSliceValue.Create(Slices, Fill or DefaultFill);
 end;
 
+{ A number counts times the width of the border. }
 function ConsumeBorderImageWidthSide(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeNumber(Stream, Context, kNonNegative);
@@ -240,6 +252,7 @@ begin
   Result := ConsumeSides(Stream, Context, @ConsumeBorderImageWidthSide);
 end;
 
+{ By how much the picture stands out over the border. }
 function ConsumeBorderImageOutsetSide(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeNumber(Stream, Context, kNonNegative);
@@ -251,6 +264,7 @@ begin
   Result := ConsumeSides(Stream, Context, @ConsumeBorderImageOutsetSide);
 end;
 
+{ All parts of a border image in any order. What was not there stays nil. }
 function ConsumeBorderImageComponents(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; DefaultFill:
   Boolean; out Parts: TBorderImageParts): Boolean;
 var State: TCSSParserTokenStream.TState;
@@ -296,6 +310,7 @@ begin
   Result := (Parts.Source <> nil) or (Parts.Repeat_ <> nil) or (Parts.Slice <> nil);
 end;
 
+{ The older property is one value with all parts in it, not a shorthand. }
 function ConsumeWebkitBorderImage(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Parts: TBorderImageParts; Sizes: TCSSValueList;
 
@@ -315,6 +330,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Parts.Source, Sizes, Parts.Repeat_]);
 end;
 
+{ -webkit-box-reflect: below 10px url(mask.png). }
 function ConsumeReflect(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Direction: TCSSIdentifierValue; Offset: TCSSPrimitiveValue; Mask: TCSSValue;
 begin
@@ -326,6 +342,7 @@ begin
   Result := TCSSReflectValue.Create(Direction, Offset, Mask);
 end;
 
+{ repeat(3, red, blue) in the lines between columns. }
 function ConsumeRuleRepeat(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Consume: TConsumeFunction):
   TCSSRepeatValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Repetitions: TCSSPrimitiveValue; Values: TCSSValueList;
@@ -347,6 +364,7 @@ begin
   Result := TCSSRepeatValue.Create(Repetitions, Values);
 end;
 
+{ One value for each gap, with repeat() for several. auto fills up what is left, and so it may be there once only. }
 function ConsumeRuleList(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Consume: TConsumeFunction):
   TCSSValue;
 var Values: TCSSValueList; Value: TCSSValue; SeenAuto: Boolean;
@@ -409,6 +427,7 @@ begin
   Result := ConsumeIdent(Stream, [Kw.kScroll, Kw.kFixed, Kw.kLocal]);
 end;
 
+{ The modes from multiply to luminosity follow each other in the list of words, as in the original. }
 function ConsumeBackgroundBlendMode(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kNormal, Kw.kOverlay]);
@@ -420,6 +439,7 @@ begin
   Result := ConsumeIdent(Stream, [Kw.kBorderBox, Kw.kPaddingBox, Kw.kContentBox]);
 end;
 
+{ The older words border, padding and content are known here too. }
 function ConsumePrefixedBackgroundBox(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdentRange(Stream, Kw.kBorder, Kw.kPaddingBox);
@@ -431,6 +451,7 @@ begin
   if Result = nil then Result := ConsumeIdent(Stream, [Kw.kText]);
 end;
 
+{ text cuts the background to the form of the letters. }
 function ConsumeBackgroundClip(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Words: TCSSValueList;
 begin
@@ -447,6 +468,8 @@ begin
   if Result = nil then Result := ConsumeIdent(Stream, [Kw.kText]);
 end;
 
+{ OneIsForBoth: in the older property a single value counts for both directions, and in the newer one the other
+  direction is auto. }
 function BackgroundSize(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; OneIsForBoth: Boolean):
   TCSSValue;
 var Vertical: TCSSValue;
@@ -476,6 +499,7 @@ begin
   Result := BackgroundSize(Stream, Context, True);
 end;
 
+{ repeat-x is short for repeat no-repeat. }
 function ConsumeRepeatStyle(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var First, Second: TCSSIdentifierValue;
 
@@ -526,6 +550,7 @@ end;
 
 { --- shapes }
 
+{ The old clip: rect(), whose commas may be missing. }
 function ConsumeClip(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Sides: array[0..3] of TCSSValue; I: LongInt; HasCommas:
   Boolean;
@@ -564,6 +589,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Shape, Box]);
 end;
 
+{ A shape, a box that it is measured by, or an address of a <clipPath>. }
 function ConsumeClipPath(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Box: TCSSIdentifierValue; Shape: TCSSValue;
 begin
@@ -576,6 +602,7 @@ begin
   Result := ShapeAndBox(Shape, Box, Kw.kBorderBox);
 end;
 
+{ What text flows around: a shape, a box, or what is not transparent in a picture. }
 function ConsumeShapeOutside(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Box: TCSSIdentifierValue; Shape: TCSSValue;
 
@@ -593,6 +620,7 @@ begin
   Result := ShapeAndBox(Shape, Box, Kw.kMarginBox);
 end;
 
+{ One shape for the line in its middle, or two for its outer and inner edge. }
 function ConsumeBorderShape(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Inner: TCSSValue;
 
@@ -618,6 +646,7 @@ end;
 
 { --- shadows, filters and transforms }
 
+{ A shadow of a box or of text. The colour, and for a box the word inset, may stand before or after the lengths. }
 function Shadow(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; IsBox: Boolean): TCSSValue;
 var Color: TCSSValue; Inset: TCSSIdentifierValue; X, Y, Blur, Spread: TCSSPrimitiveValue;
 
@@ -672,6 +701,7 @@ begin
   if Result = nil then Result := ConsumeCommaSeparatedList(@ConsumeOneTextShadow, Stream, Context);
 end;
 
+{ blur(), brightness() and the others. Without an argument each has its usual strength. }
 function ConsumeFilterFunction(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Guard: TCSSParserTokenStream.TBlockGuard; ID: TCSSValueID; Value: TCSSValue; Filter: TCSSFunctionValue; Highest:
   Double;
@@ -692,6 +722,7 @@ begin
       else Value := ConsumePercentOrNumber(Stream, Context);
     end;
     if (Value = nil) or not Stream.AtEnd then Exit;
+    { More than all of it is not possible with these four. }
     if IdentMatches(ID, [Kw.kGrayscale, Kw.kInvert, Kw.kOpacity, Kw.kSepia]) and (
       Value is TCSSNumericLiteralValue) then
       with TCSSNumericLiteralValue(Value) do
@@ -706,6 +737,7 @@ begin
   Result := Filter;
 end;
 
+{ A function, or the address of a <filter>. }
 function ConsumeFilter(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var State: TCSSParserTokenStream.TState;
 begin
@@ -722,6 +754,7 @@ begin
   if Result = nil then Result := ConsumeSpaceSeparatedList(@ConsumeFilter, Stream, Context);
 end;
 
+{ UseAlias: the property with the prefix takes a number without a unit as pixels. }
 function ConsumePerspective(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; UseAlias: Boolean):
   TCSSValue;
 var Number: TCSSPrimitiveValue; Known: Double;
@@ -733,6 +766,8 @@ begin
   if (Number <> nil) and Number.GetValueIfKnown(Known) then Result := Literal(Known, TUnitType.kPixels);
 end;
 
+{ One function of transform. The table below says how many arguments of which kind each takes, and LastKind is for the
+  last one, which sometimes differs. }
 function ConsumeTransform(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; UseAlias: Boolean):
   TCSSValue;
 type
@@ -804,6 +839,7 @@ begin
   Result := Transform;
 end;
 
+{ none, or functions one after the other. }
 function ConsumeTransformList(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; UseAlias: Boolean):
   TCSSValue;
 var List: TCSSValueList; Transform: TCSSValue;
@@ -819,6 +855,7 @@ begin
   if List.Count > 0 then Result := List;
 end;
 
+{ Two values in the plane and a length in depth. }
 function ConsumeTransformOrigin(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Position: TCSSPosition; Z: TCSSValue;
 begin
@@ -827,6 +864,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Position.X, Position.Y, Z]);
 end;
 
+{ The property translate, which is not the function of that name. }
 function ConsumeTranslate(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var X, Y, Z: TCSSPrimitiveValue;
 begin
@@ -846,6 +884,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([X, Y, Z]);
 end;
 
+{ A letter or three numbers, which are a direction in space. }
 function ConsumeAxis(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSAxisValue;
 var Word: TCSSIdentifierValue; X, Y, Z: TCSSPrimitiveValue;
 begin
@@ -874,6 +913,7 @@ begin
   end;
 end;
 
+{ rotate: an angle, with an axis before or after it. }
 function ConsumeRotate(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Angle: TCSSPrimitiveValue; Axis: TCSSAxisValue; Negative: TCSSValueID;
 begin
@@ -899,6 +939,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Axis, Angle]);
 end;
 
+{  }
 function ConsumeScale(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var X, Y, Z: TCSSPrimitiveValue;
 begin
@@ -911,6 +952,7 @@ begin
   if Y <> nil then
   begin
     Z := ConsumeNumberOrPercent(Stream, Context, kAll);
+    { Not scaled in depth is the same as nothing said about it, and equal values in the plane are written once. }
     if IsLiteral(Z, 1) then Z := nil;
     if (Z = nil) and (X is TCSSNumericLiteralValue) and
       IsLiteral(Y, TCSSNumericLiteralValue(X).DoubleValue) then Y := nil;
@@ -918,6 +960,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([X, Y, Z]);
 end;
 
+{ Whether something that moves along a path turns with it, and by how much more. }
 function ConsumeOffsetRotate(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Angle, Word: TCSSValue;
 begin
@@ -930,6 +973,7 @@ end;
 
 { --- colours and pictures }
 
+{ What a form is filled with: a colour, or a gradient by its address with a colour in case it is not found. }
 function ConsumeSVGPaint(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Url, Second: TCSSValue;
 begin
@@ -943,6 +987,7 @@ begin
   if Second = nil then Result := Url else Result := TCSSValueList.SpaceSeparatedOf([Url, Second]);
 end;
 
+{ How bright pictures with a high range may shine. The function mixes several of these limits. }
 function ConsumeDynamicRangeLimit(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Guard: TCSSParserTokenStream.TBlockGuard; Mix: TCSSFunctionValue; Limit: TCSSValue; Percentage:
   TCSSPrimitiveValue; AllAreZero: Boolean;
@@ -968,6 +1013,7 @@ begin
   Result := Mix;
 end;
 
+{ Pictures, each with the point that clicks, and at the end a word. hand is an old word that quirks mode knows. }
 function ConsumeCursor(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var List: TCSSValueList; Image: TCSSValue; Word: TCSSIdentifierValue; X, Y: TCSSPrimitiveValue; HotSpotX, HotSpotY:
   Double; ID: TCSSValueID;
@@ -1023,6 +1069,7 @@ var
   InputCount, StopCount, I, Next: LongInt;
   HasNumber, IsLast: Boolean;
 
+  { One entry between commas: a number, and up to two percentages before or after it. }
   function OneStop: Boolean;
   var Value: TCSSPrimitiveValue;
   begin
@@ -1051,6 +1098,7 @@ var
     Result := HasNumber;
   end;
 
+  { HasInput: is it known where this point is? }
   procedure Add(HasInput: Boolean; Input: Double);
   var New: TPoint;
   begin
@@ -1088,6 +1136,7 @@ begin
   if (StopCount < 2) or not Guard.Release then Exit;
   Guard.Leave;
   Stream.ConsumeWhitespace;
+  { Now the points that have no place get one. The last point always has one, so the search for the next ends. }
   SetLength(Finished, Length(Points));
   Finished[0] := Points[0].Point;
   Next := 0;
@@ -1106,6 +1155,7 @@ begin
   Result := TCSSLinearTimingFunctionValue.Create(Finished);
 end;
 
+{ steps(4, jump-end). }
 function ConsumeSteps(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Steps: TCSSPrimitiveValue; Position: TStepPosition; Known:
   Double;
@@ -1129,6 +1179,7 @@ begin
     end;
     Stream.ConsumeIncludingWhitespace;
   end;
+  { With a single step and no jump at either end nothing would ever move. }
   if (Position = TStepPosition.kJumpNone) and Steps.GetValueIfKnown(Known) and (Known < 2) then Exit;
   if not Guard.Release then Exit;
   Guard.Leave;
@@ -1136,6 +1187,7 @@ begin
   Result := TCSSStepsTimingFunctionValue.Create(Steps, Position);
 end;
 
+{  }
 function ConsumeCubicBezier(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Numbers: array[0..3] of Double; Value: TCSSPrimitiveValue; I:
   LongInt;
@@ -1148,6 +1200,7 @@ begin
     if (I > 0) and not ConsumeCommaIncludingWhitespace(Stream) then Exit;
     Value := ConsumeNumber(Stream, Context, kAll);
     if (Value = nil) or not Value.GetValueIfKnown(Numbers[I]) then Exit;
+    { The first and third number are times. Outside of 0 to 1 the curve would go back in time. }
     if not Odd(I) and ((Numbers[I] < 0) or (Numbers[I] > 1)) then Exit;
   end;
   if not Guard.Release then Exit;
@@ -1174,6 +1227,8 @@ begin
   if Result = nil then Result := ConsumeNumber(Stream, Context, kNonNegative);
 end;
 
+{ A name of @keyframes, with or without quotes. In quotes it may be a word that is reserved otherwise, and then it stays
+  a string. }
 function ConsumeAnimationName(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Name: TCSSStringValue;
 begin
@@ -1203,6 +1258,7 @@ begin
   Result := ConsumeTime(Stream, Context, kNonNegative);
 end;
 
+{ A property by its name, or any other name, which does nothing but is kept. }
 function ConsumeTransitionProperty(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var ID: TCSSPropertyID;
 begin
@@ -1217,6 +1273,7 @@ begin
   Result := TCSSCustomIdentValue.Create(ID);
 end;
 
+{ How much is cut off at the start and at the end. }
 function ConsumeTimelineInset(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Second: TCSSValue;
 
@@ -1234,6 +1291,7 @@ begin
   Result := TCSSValuePair.Create(Result, Second, TIdenticalValuesPolicy.kDropIdenticalValues);
 end;
 
+{ none is good only alone. }
 function IsValidPropertyList(List: TCSSValueList): Boolean;
 var I: SizeInt;
 begin

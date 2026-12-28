@@ -710,6 +710,8 @@ function ObjectField(V: TTagged; Offset: LongInt): PTagged; inline;
 
 implementation
 
+{ Every value of JavaScript takes 32 bits. If the lowest one is 0, the others are a whole number of 31 bits. If it is 1,
+  they are the address of an object, which itself is always a multiple of 8. }
 function IsSmi(V: TTagged): Boolean;
 begin
   Result := V and 1 = 0;
@@ -720,6 +722,7 @@ begin
   Result := (A or B) and 1 = 0;
 end;
 
+{ An arithmetic shift, which keeps the sign. }
 function SmiValue(V: TTagged): LongInt;
 begin
   Result := SarLongint(LongInt(V), 1);
@@ -735,6 +738,7 @@ begin
   Result := (Value >= -1073741824) and (Value <= 1073741823);
 end;
 
+{ From a value to the object in memory. }
 function At(V: TTagged): Pointer;
 begin
   {$ifdef V8_CAGE_BASE}
@@ -753,6 +757,7 @@ begin
   {$endif}
 end;
 
+{ The first word of every object is its map, which says what kind it is and where its fields are. }
 function MapOf(V: TTagged): PMap;
 begin
   Result := At(PTagged(At(V))^);
@@ -768,6 +773,8 @@ begin
   Result := (V and 1 <> 0) and (MapOf(V).InstanceType = InstanceType);
 end;
 
+{ The numbers of the kinds are in such an order that one comparison is enough: all strings come first, and all objects
+  that a script can have properties on come last. }
 function IsString(V: TTagged): Boolean;
 begin
   Result := (V and 1 <> 0) and (MapOf(V).InstanceType < FIRST_NONSTRING);
@@ -828,6 +835,7 @@ begin
   Result := (InstanceType >= FIRST_CONTEXT) and (InstanceType <= LAST_CONTEXT);
 end;
 
+{ Of each internalized string there is only one, so two of them are equal exactly if they are at the same address. }
 function IsInternalized(InstanceType: TInstanceType): Boolean;
 begin
   Result := InstanceType <= TInstanceType.INTERNALIZED_TWO_BYTE_STRING;
@@ -838,6 +846,7 @@ begin
   Result := (V and 1 <> 0) and (IsInternalized(TypeOf(V)) or (TypeOf(V) = TInstanceType.SYMBOL));
 end;
 
+{ Fractions and large numbers are objects with a Double in them. }
 function NumberValue(V: TTagged): Double;
 begin
   if V and 1 = 0 then
@@ -871,6 +880,7 @@ begin
   Result := PString(At(V)).Length;
 end;
 
+{ Offset is in bytes from the beginning of the object. }
 function ObjectField(V: TTagged; Offset: LongInt): PTagged;
 begin
   Result := PTagged(PByte(At(V)) + Offset);

@@ -89,6 +89,7 @@ begin
   end;
 end;
 
+{ Each only once. }
 procedure TCSSFontFaceSrcValue.AppendTechnology(Technology: TCSSValueID);
 var Known: TCSSValueID;
 begin
@@ -107,11 +108,13 @@ begin
   Result := StartsWithIgnoringAsciiCase(Address, 'data:') or not EndsWithIgnoringAsciiCase(Address, '.eot');
 end;
 
+{ A font of the system, by its name. }
 function TCSSFontFaceSrcValue.IsLocal: Boolean;
 begin
   Result := FUri = nil;
 end;
 
+{ Such as url("a.woff2") format("woff2") tech(variations). }
 function TCSSFontFaceSrcValue.CssText: UnicodeString;
 var I: SizeInt;
 begin
@@ -140,6 +143,7 @@ begin
   Result := (FFrom = TCSSUnicodeRangeValue(Other).FFrom) and (FTo = TCSSUnicodeRangeValue(Other).FTo);
 end;
 
+{ In hexadecimal digits; a single character without a range. }
 function TCSSUnicodeRangeValue.CssText: UnicodeString;
 begin
   Result := 'U+' + UnicodeString(IntToHex(FFrom, 1));

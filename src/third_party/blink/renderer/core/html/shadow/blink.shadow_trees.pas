@@ -78,11 +78,14 @@ type
     procedure BuildMedia(Media: TElement; InfoOf: TInfoOfMedia; const State: TMediaControlsState);
   end;
 
+{ Empty if it is not there; who has to tell the two apart asks HasAttribute as well. }
 function Attribute(Element: TElement; Attr: THTMLAttr): UnicodeString;
 begin
   Result := Element.GetAttribute(TQualifiedName(Attr));
 end;
 
+{ Makes an element and puts it into Parent. Pseudo is the name that a style sheet knows it by, as
+  ::-webkit-slider-thumb. Part tells the layout that it is no ordinary element. }
 function TBuilder.Add(Parent: TContainerNode; Tag: THTMLTag; const Pseudo, Id, Style: UnicodeString;
   Part: TShadowPart): TShadowPartElement;
 begin
@@ -94,6 +97,7 @@ begin
   Parent.AppendChild(Result);
 end;
 
+{ A slot is the place in a shadow tree where children of the host are shown. }
 function TBuilder.AddSlot(Parent: TContainerNode; const Pseudo, Id, Style: UnicodeString): TSlotElement;
 begin
   Result := TSlotElement.Create(TQualifiedName(kSlotTag), Document);
@@ -110,6 +114,8 @@ end;
 
 { --- text fields --- }
 
+{ The grey words in a field that is still empty. They are always there, and only hidden once something was typed, as
+  pages can give them a style of their own. }
 procedure TBuilder.AddPlaceholder(Control: TElement);
 var
   Style, Text: UnicodeString;
@@ -118,6 +124,7 @@ begin
   if not Control.HasAttribute(kPlaceholderAttr) then Exit;
   if IsPlaceholderShown(Control) then Style := 'display: block !important;' else Style := 'display: none !important;';
   Text := Attribute(Control, kPlaceholderAttr);
+  { A field of one line shows its placeholder in one line too. }
   if Control.HTMLTag = kInputTag then
     for I := Length(Text) downto 1 do
       if (Text[I] = #10) or (Text[I] = #13) then Delete(Text, I, 1);
@@ -139,6 +146,8 @@ begin
   Result := False;
 end;
 
+{ Most fields only consist of the editor. Those with something at their end, as the arrows of a number, get a box around
+  it all. }
 procedure TBuilder.BuildTextField(Input: TElement);
 var
   Root: TShadowRoot;
@@ -155,6 +164,7 @@ begin
     Container := Add(Root, kDivTag, '-webkit-textfield-decoration-container', 'text-field-container', kNormalBidi);
     Editor := Add(Add(Container, kDivTag, '', 'editing-view-port', '', TShadowPart.kEditingViewPort), kDivTag, '', '',
       '', TShadowPart.kInnerEditor);
+    { The cross that empties the field keeps its place even while it cannot be seen, so the text does not jump. }
     if (Kind = kSearch) and (ControlValue(Input) = '') then
       Add(Container, kDivTag, '-webkit-search-cancel-button', 'search-clear', 'opacity: 0; pointer-events: none;',
         TShadowPart.kSearchCancelButton)
@@ -170,6 +180,8 @@ begin
   AddText(Editor, ControlValue(Input));
 end;
 
+{ Every line is a text of its own, with a <br> between them, as in Chromium; so the lines can be counted without looking
+  for line breaks. }
 procedure TBuilder.BuildTextArea(Area: TElement);
 var
   Editor: TShadowPartElement;
@@ -207,7 +219,7 @@ begin
   if IsTemporalValue(Kind, Text) then Result := Text else Result := '';
 end;
 
-{ Text has to be right already, or empty }
+{ The places of the digits are always the same, because Text has been checked: 2026-12-27T10:30:15.5. }
 function ReadDate(Kind: TInputType; const Text: UnicodeString): TDateParts;
 
   function NumberAt(First, Count: LongInt): LongInt;
@@ -223,11 +235,13 @@ function ReadDate(Kind: TInputType; const Text: UnicodeString): TDateParts;
     Result.Second := NumberAt(First + 6, 2);
     Rest := Copy(Text, First + 9, 3);
     if Rest = '' then Exit;
+    { ".5" is half a second, which are 500 thousandths. }
     while Length(Rest) < 3 do Rest := Rest + '0';
     Result.Milliseconds := StrToIntDef(string(Rest), 0);
   end;
 
 begin
+  { This makes every field -1. }
   FillChar(Result, SizeOf(Result), $FF);
   if Text = '' then Exit;
   Result.Second := 0;
@@ -242,6 +256,8 @@ begin
   end;
 end;
 
+{ One element for each number and one for what stands between them, in the order of the United States: month, day, year.
+  Edit.Fields notes all that a field could show, since it is always as wide as the widest of it. }
 procedure TBuilder.BuildDate(Input: TElement; Kind: TInputType);
 var
   Container, Edit, Wrapper: TShadowPartElement;
@@ -281,6 +297,7 @@ var
   var Highest: LongInt;
   begin
     Highest := ReadDate(Kind, ValidDate(Kind, Attribute(Input, kMaxAttr))).Year;
+    { The last year that a Date of JavaScript can hold. }
     if Highest < 0 then Highest := 275760;
     AddNumber('year', Empty, Value.Year, Highest, 4);
   end;
@@ -296,11 +313,14 @@ var
     { from which value, and by how much, it goes up and down }
     if not ParseNumber(Attribute(Input, kStepAttr), Step) or (Step <= 0) then Step := 60;
     if EqualIgnoringAsciiCase(Attribute(Input, kStepAttr), 'any') then Step := 60;
+    { Seconds are shown only if somebody could need them: when the value has some, or the step is no whole number of
+      minutes. The same goes for their thousandths. }
     Step := Max(1, Floor(Step * 1000 + 0.5));
     HasMilliseconds := (Value.Milliseconds > 0) or (Lowest.Milliseconds > 0) or
       (Frac(Step / 1000) <> 0);
     HasSeconds := HasMilliseconds or (Value.Second > 0) or (Lowest.Second > 0) or (Frac(Step / 60000) <> 0);
     Hour := Value.Hour;
+    { From 24 hours to 12: 0 and 12 are both shown as 12. }
     if Hour >= 0 then Hour := (Hour + 11) mod 12 + 1;
     AddNumber('hour', '--', Hour, 12, 2);
     AddLiteral(':');
@@ -315,6 +335,7 @@ var
       AddLiteral('.');
       AddNumber('millisecond', '---', Value.Milliseconds, 999, 3);
     end;
+    { A narrow space that no line can be broken at, as in "10:30 AM". }
     AddLiteral(#$202F);
     if Value.Hour < 0 then Shown := '--' else Shown := kHalves[Value.Hour >= 12];
     AddField('ampm', Shown, ['--', kHalves[False], kHalves[True]]);
@@ -364,6 +385,7 @@ end;
 
 { --- other inputs --- }
 
+{ A button and the name of the file next to it. }
 procedure TBuilder.BuildFile(Input: TElement);
 var
   Root: TShadowRoot;
@@ -399,12 +421,14 @@ begin
   Result := Result.MakeOpaque;
 end;
 
+{ A frame, and in it a box in the colour chosen. }
 procedure TBuilder.BuildColor(Input: TElement);
 begin
   Add(Add(Input.AttachShadow, kDivTag, '-webkit-color-swatch-wrapper'), kDivTag, '-webkit-color-swatch', '',
     'background-color: ' + InitialColor(Input).SerializeAsCSSColor + ';');
 end;
 
+{ The knob in its track in a container. Where the knob is, the layout works out from the value. }
 procedure TBuilder.BuildSlider(Input: TElement);
 begin
   Add(Add(Add(Input.AttachShadow, kDivTag, '-webkit-slider-container', '', '', TShadowPart.kSliderContainer),
@@ -412,6 +436,7 @@ begin
     kDivTag, '-webkit-slider-thumb', 'thumb', '', TShadowPart.kSliderThumb);
 end;
 
+{  }
 procedure TBuilder.BuildInput(Input: TElement; IsBroken: TIsBrokenImage);
 var
   Kind: TInputType;
@@ -424,6 +449,7 @@ begin
     kFile: BuildFile(Input);
     kColor: BuildColor(Input);
     kRange: BuildSlider(Input);
+    { Buttons made with <input> show their value; without one, the word for what they do. }
     kSubmit, kReset, kButton:
     begin
       Text := Attribute(Input, kValueAttr);
@@ -436,6 +462,7 @@ begin
     end;
     kImage:
     begin
+      { A picture that can be shown needs no words in its place. }
       if not IsBroken(Input) then Exit;
       Text := Attribute(Input, kAltAttr);
       if not Input.HasAttribute(kAltAttr) then
@@ -451,6 +478,7 @@ end;
 
 { --- lists to choose from --- }
 
+{ Its label attribute, or else all text in it, without that of scripts. }
 function OptionLabel(Option: TElement): UnicodeString;
 var Node: TNode;
 begin
@@ -466,6 +494,7 @@ begin
   Result := SimplifyWhiteSpace(Result);
 end;
 
+{ What a closed list shows. If several can be chosen, and not exactly one is, it says how many. }
 function ShownTextOf(Select: TElement): UnicodeString;
 var
   Option, Shown: TElement;
@@ -491,6 +520,7 @@ begin
   if Shown = nil then Result := '' else Result := StripLeadingAndTrailingHTMLSpaces(OptionLabel(Shown));
 end;
 
+{  }
 procedure TBuilder.BuildSelect(Select: TElement);
 var
   Root: TShadowRoot;
@@ -500,6 +530,7 @@ var
 begin
   Root := Select.AttachShadow;
   Child := Select.FirstChild;
+  { A list that is always open simply shows its options. }
   if not IsMenuList(Select) then
   begin
     Choices := AddSlot(Root, '', 'select-options', '');
@@ -514,6 +545,7 @@ begin
   AddText(Add(Root, kDivTag, '-internal-select-inner-element', '', '', TShadowPart.kMenuListInner),
     ShownTextOf(Select));
   Button := AddSlot(Root, '-internal-select-button-slot', '', '');
+  { The part that opens. It is there, but hidden like any other popover. }
   Picker := Add(Root, kDivTag, 'picker(select)');
   Picker.SetAttribute(TQualifiedName(kPopoverAttr), TAtomicString.Create('auto'));
   Choices := AddSlot(Picker, '', 'select-popover-options', '');
@@ -534,6 +566,7 @@ begin
   end;
 end;
 
+{ Puts all children of Host into the slot, except for one. }
 procedure AssignAll(Slot: TSlotElement; Host, Except_: TElement);
 var Child: TNode;
 begin
@@ -545,6 +578,7 @@ begin
   end;
 end;
 
+{ Both the label and what the option holds are there; the style sheet of the browser shows only one of them. }
 procedure TBuilder.BuildOption(Option: TElement);
 var Root: TShadowRoot;
 begin
@@ -553,6 +587,7 @@ begin
   AssignAll(AddSlot(Root, '-internal-option-slot', '', ''), Option, nil);
 end;
 
+{ A <legend> in the group takes the place of its label. }
 procedure TBuilder.BuildGroup(Group: TElement);
 var
   Root: TShadowRoot;
@@ -570,6 +605,7 @@ end;
 
 { --- how much of something there is --- }
 
+{ How far a bar is filled, as a style. }
 function PercentageStyle(const Percentage: Double): UnicodeString;
 var Text: string;
 begin
@@ -577,6 +613,7 @@ begin
   Result := UnicodeString('inline-size: ' + Text + '%; block-size: 100%;');
 end;
 
+{ Three boxes in one another: the outer one, the whole bar, and what is done. }
 procedure TBuilder.BuildProgress(Element: TElement);
 begin
   Add(Add(Add(Element.AttachShadow, kDivTag, '-webkit-progress-inner-element', '', '', TShadowPart.kProgressPart),
@@ -584,6 +621,8 @@ begin
     kDivTag, '-webkit-progress-value', '', PercentageStyle(ProgressPosition(Element) * 100), TShadowPart.kProgressPart);
 end;
 
+{ A meter has a good, a middling and a bad range, and the bar gets its colour from the one that the value is in. All
+  numbers are first brought into the right order, as the standard asks. }
 procedure TBuilder.BuildMeter(Element: TElement);
 
   function NumberOf(Attr: THTMLAttr; const Default, Least, Most: Double): Double;
@@ -602,6 +641,8 @@ begin
   Low_ := NumberOf(kLowAttr, Lowest, Lowest, Highest);
   High_ := NumberOf(kHighAttr, Highest, Low_, Highest);
   Optimum := NumberOf(kOptimumAttr, (Highest + Lowest) / 2, Lowest, Highest);
+  { Which end is the good one depends on where the optimum lies: below the low mark, above the high one, or between the
+    two. }
   Quality := 0;
   if Optimum < Low_ then
   begin
@@ -620,6 +661,8 @@ end;
 
 { --- details, and pictures that cannot be shown --- }
 
+{ The first <summary> is always seen, all else only while it is open. Without a <summary> the word "Details" stands
+  there. The hidden part stays in the document, but nobody lays it out. }
 procedure TBuilder.BuildDetails(Details: TElement);
 const
   kStyles: array[Boolean] of UnicodeString = ('content-visibility: hidden; display: block;', 'display: block;');
@@ -641,6 +684,8 @@ begin
   AssignAll(AddSlot(Root, 'details-content', 'details-content', kStyles[IsOpen]), Details, Summary);
 end;
 
+{ What is shown instead of a picture that failed: a small one of 16 pixels that stands for a broken picture, and the
+  text for it. }
 procedure TBuilder.BuildAltText(Element: TElement; const Text: UnicodeString);
 var Container, Image: TShadowPartElement;
 begin
@@ -674,7 +719,7 @@ begin
   BuildAltText(Image, Text);
 end;
 
-{ puts a copy of what is in the option chosen into the places meant for it }
+{ It is for <selectedcontent>, a new element in which a list shows what was chosen, with its pictures. }
 procedure FillSelectedContents(Select: TElement);
 var
   Place: TElement;
@@ -721,6 +766,7 @@ begin
   end;
 end;
 
+{ The buttons and bars below a film or sound. }
 procedure TBuilder.BuildMedia(Media: TElement; InfoOf: TInfoOfMedia; const State: TMediaControlsState);
 var
   Info: TMediaInfo;
@@ -730,6 +776,7 @@ begin
   BuildMediaControls(Media, Info, State);
 end;
 
+{ For a slider that is not part of a page, as those of films. }
 procedure BuildSliderParts(Input: TElement);
 var
   Builder: TBuilder;

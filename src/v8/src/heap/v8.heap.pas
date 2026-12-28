@@ -155,6 +155,7 @@ var
   IsCollecting: Boolean;
   AllocationCount: LongInt;
 
+{ 134 is what a program ends with in Linux when it stops itself, as V8 does then. }
 procedure OutOfMemory;
 begin
   WriteLn(StdErr, 'JavaScript heap out of memory');
@@ -163,6 +164,8 @@ end;
 
 { --- blocks --- }
 
+{ Memory for the heap, beginning at a multiple of 64 KB. Because of that, the block of any object is found by simply
+  leaving out the lower 16 bits of its address. }
 function MapBlocks(Size: PtrUInt): PByte;
 var
   Start, Aligned: PtrUInt;
@@ -184,6 +187,7 @@ begin
   Result := PByte(Aligned);
 end;
 
+{ All of the heap lies within 4 GB, so 16 bits are enough for the number of a block. }
 function BlockNumber(P: Pointer): LongWord; inline;
 begin
   {$ifdef V8_CAGE_BASE}
@@ -207,6 +211,7 @@ begin
   Result := PBlock(PtrUInt(P) and not PtrUInt(kBlockMask));
 end;
 
+{ Asks the system for a megabyte at a time, and cuts it into 16 blocks. }
 function NewBlock: PBlock;
 var
   Chunk: PByte;
@@ -226,6 +231,7 @@ begin
   FreeBlocks := Result.Next;
 end;
 
+{ The cells of a block are all of the same size and lie one behind the other. }
 function CellAt(Block: PBlock; Index: LongInt): PFreeCell; inline;
 begin
   Result := PFreeCell(PByte(Block) + kHeaderSize + PtrUInt(Index) * Block.CellSize);
@@ -233,6 +239,7 @@ end;
 
 { --- marks --- }
 
+{ One bit for each address that an object could begin at. True if it was marked before. }
 function TestAndMark(P: Pointer): Boolean; inline;
 var
   Block: PBlock;
@@ -252,6 +259,7 @@ begin
   Result := BlockOf(P).Marks[Bit shr 3] and (1 shl (Bit and 7)) <> 0;
 end;
 
+{ A small number is not in the heap, and always there. }
 function IsMarked(V: TTagged): Boolean;
 begin
   Result := IsSmi(V) or HasMark(At(V));
@@ -259,6 +267,7 @@ end;
 
 { --- sweeping --- }
 
+{ Cells are linked by the lower half of their address, as fields of objects are. }
 function AddressOf(Cell: PFreeCell): LongWord; inline;
 begin
   {$ifdef V8_CAGE_BASE}
@@ -270,7 +279,7 @@ begin
   {$endif}
 end;
 
-{ makes free cells of whatever has no mark. True if there are any }
+{  }
 function Sweep(Block: PBlock; var List: TSizeClass): Boolean;
 var
   Cell: PFreeCell;
@@ -281,6 +290,8 @@ begin
   Cell := CellAt(Block, 0);
   for I := 0 to Block.Untouched - 1 do
   begin
+    { This is also true of a cell that was free before. It gets into the list again, since the lists were emptied when
+      the marks were set. }
     if not HasMark(Cell) then
     begin
       Cell.Zero := 0;
@@ -292,6 +303,8 @@ begin
   end;
 end;
 
+{ Blocks are swept only when somebody needs a cell of their size, which spreads the work. Before the next collection all
+  of them must have been. }
 procedure SweepAll;
 var
   I: LongInt;
@@ -307,7 +320,7 @@ end;
 
 { --- allocation --- }
 
-{ no free cell is left }
+{ In this order: a block that was not swept yet, the untouched end of the current one, and then a new block. }
 procedure Refill(Index: LongInt);
 var
   List: ^TSizeClass;
@@ -335,6 +348,7 @@ begin
   FirstBlock[BlockNumber(Block)] := BlockNumber(Block);
 end;
 
+{ What does not fit well into a block gets blocks of its own, and goes back to the system as soon as nobody uses it. }
 function AllocateLarge(Size: PtrUInt): Pointer;
 var
   Block: PBlock;
@@ -354,24 +368,29 @@ begin
   Block.IsSwept := True;
   Block.Next := LargeBlocks;
   LargeBlocks := Block;
+  { An address in the middle of it has to lead to its beginning as well. }
   for I := 0 to All shr kBlockBits - 1 do
     FirstBlock[BlockNumber(Block) + I] := BlockNumber(Block);
   Inc(HeapUsed, All);
   Result := PByte(Block) + kHeaderSize;
 end;
 
+{  }
 function ClassOf(Size: PtrUInt): LongInt; inline;
 begin
   if Size <= 1024 then
     Result := SmallClass[(Size + 7) shr 3]
   else
   begin
+    { The first class that is larger than 1024 bytes. }
     Result := 27;
     while kClassSizes[Result] < Size do
       Inc(Result);
   end;
 end;
 
+{ Size is rounded up to one of 41, so that a cell that became free can be used by many others. Everything is zero at
+  first, which is the Smi 0 in each field. }
 function AllocateRaw(Map: TTagged; Size: PtrUInt): TTagged;
 var
   Index: LongInt;
@@ -379,6 +398,8 @@ var
   Cell: Pointer;
 begin
   Inc(AllocationCount);
+  { StressInterval is for tests: a collection after every few objects finds places that do not tell the collector what
+    they use. }
   if (HeapUsed >= HeapLimit) or ((StressInterval <> 0) and (AllocationCount mod StressInterval = 0)) then
     CollectGarbage;
   if Size > kMaximumSmallSize then
@@ -415,6 +436,7 @@ begin
   end;
   PTagged(Cell)^ := Map;
   Result := TaggedOf(Cell);
+  { Foreigns hold something that is not in this heap, and has to be freed when they go. }
   if (Map <> 0) and (PMap(At(Map)).InstanceType = TInstanceType.FOREIGN) then
   begin
     if ForeignCount = Length(Foreigns) then
@@ -424,6 +446,7 @@ begin
   end;
 end;
 
+{ A buffer of 100 MB is a small object with much behind it, and is counted in full. }
 procedure AdjustExternalMemory(Change: PtrInt);
 begin
   Inc(HeapUsed, Change);
@@ -432,6 +455,7 @@ end;
 
 { --- marking --- }
 
+{ Objects still to be looked at are kept in a list and not on the stack, which a long chain of objects would overflow. }
 procedure Push(V: TTagged); inline;
 begin
   if PendingCount = PendingCapacity then
@@ -443,6 +467,7 @@ begin
   Inc(PendingCount);
 end;
 
+{ Objects have the lowest bit set, small numbers do not. Each object is put into the list once only. }
 procedure Mark(V: TTagged); inline;
 begin
   if (V and 1 <> 0) and not TestAndMark(At(V)) then
@@ -466,7 +491,7 @@ begin
   Result := (V shr 3 xor V shr 19) and Mask;
 end;
 
-{ V is used now, and with it the values that it is the key of }
+{ Goes through the chain of all keys with this hash. }
 procedure MarkDependents(V: TTagged);
 var
   I: LongInt;
@@ -485,12 +510,16 @@ begin
   Mark(V);
 end;
 
+{ Takes one object after the other from the list, and marks all that it refers to, until nothing is left. The map of an
+  object says where its fields are. }
 procedure MarkPending;
 var
   V: TTagged;
   P: PByte;
   Map: PMap;
 begin
+  { Blink's objects and those of V8 refer to each other. Blink goes on with its own list here, which can bring new ones
+    for this one. }
   while (PendingCount > 0) or (Assigned(EmbedderHooks.MarkMore) and EmbedderHooks.MarkMore()) do
   begin
     if PendingCount = 0 then
@@ -513,6 +542,7 @@ begin
         end;
       TVisitorKind.kArray:
         MarkRange(PTagged(P + kFixedArrayHeaderSize), PFixedArray(P).Length);
+      { What a WeakRef points to is not marked. It is looked at again when all else is done. }
       TVisitorKind.kWeakCell:
         begin
           MarkRange(PTagged(P + Map.TaggedStart), (Map.TaggedEnd - Map.TaggedStart) shr 2);
@@ -521,6 +551,7 @@ begin
           WeakCells[WeakCellCount] := V;
           Inc(WeakCellCount);
         end;
+      { Those of WeakMap, which need more thought: see MarkEphemerons. }
       TVisitorKind.kEphemeronTable:
         begin
           if EphemeronTableCount = Length(EphemeronTables) then
@@ -538,7 +569,8 @@ begin
   MarkPending;
 end;
 
-{ Address may be anything. If it is within an object, that is still used }
+{ The stack of Pascal holds numbers and addresses of all kinds, and nobody can tell which is which. So whatever looks
+  like the address of an object is taken for one. At worst something lives longer than it had to. }
 procedure MarkConservatively(Address: LongWord);
 var
   Number: LongWord;
@@ -562,10 +594,12 @@ begin
       Exit;
     P := PByte(CellAt(Block, Index));
   end;
+  { A free cell has 0 where objects have their map. }
   if PLongWord(P)^ <> 0 then
     Mark(TaggedOf(P));
 end;
 
+{ Four bytes at a time, as the lower half of an address is all there is to find. }
 procedure MarkStack(From: Pointer);
 var
   P, Last: PLongWord;
@@ -579,8 +613,7 @@ begin
   end;
 end;
 
-{ The value of an entry is used if the table and the key are. Tables may be found on the way. After a few times
-  through all of them, as for a long chain, KeyHeads and KeyLinks tell what depends on an object }
+{  }
 procedure MarkEphemerons;
 const
   kMaxRounds = 8;
@@ -619,6 +652,7 @@ var
   end;
 
 begin
+  { The usual way is simple: go through all tables again and again until nothing new is found. }
   Round := 0;
   repeat
     Inc(Round);
@@ -661,6 +695,7 @@ begin
   until not HasNew;
 end;
 
+{ Takes out entries whose key nobody uses any more. }
 procedure ClearEphemerons;
 var
   I, J: LongInt;
@@ -677,6 +712,7 @@ begin
         { a small number other than 0 is a place that was used }
         Table.Items[J] := Smi(1);
         Table.Items[J + 1] := 0;
+        { One entry less, and one place more that has been used. }
         Table.Items[0] := Smi(SmiValue(Table.Items[0]) - 1);
         Table.Items[1] := Smi(SmiValue(Table.Items[1]) + 1);
       end;
@@ -685,6 +721,7 @@ begin
   end;
 end;
 
+{ From now on deref() of a WeakRef gives undefined. }
 procedure ClearWeakCells;
 var
   I: LongInt;
@@ -700,6 +737,7 @@ begin
   end;
 end;
 
+{ Frees what is behind those that nobody uses, and closes the gaps in the list. }
 procedure FinalizeForeigns;
 var
   I, Kept: LongInt;
@@ -721,6 +759,7 @@ begin
   ForeignCount := Kept;
 end;
 
+{ The marks stay after a collection, as sweeping comes later. They are taken away only here, before the next one. }
 procedure ClearMarks;
 var
   I: LongInt;
@@ -743,7 +782,7 @@ begin
   end;
 end;
 
-{ large ones without a mark go, and all others are to be swept. Counts what is used }
+{  }
 procedure PrepareSweeping;
 var
   Block, Next: PBlock;
@@ -752,6 +791,8 @@ var
   Count: LongInt;
   K: LongWord;
 begin
+  { Link is the place that points to the block, be it the head of the list or the one before, so that taking one out is
+    the same for both. }
   Link := @LargeBlocks;
   while Link^ <> nil do
   begin
@@ -780,6 +821,7 @@ begin
       for J := 0 to SizeOf(Block.Marks) div 4 - 1 do
         if PLongWord(@Block.Marks)[J] <> 0 then
           Inc(Count, PopCnt(PLongWord(@Block.Marks)[J]));
+      { A block that is quite empty can be used for any other size. }
       if Count = 0 then
       begin
         Link^ := Block.Next;
@@ -802,11 +844,14 @@ begin
   end;
 end;
 
+{ Marks all that can be reached, and frees the rest. Nothing is ever moved. It happens in one go, while the script
+  stands still. }
 procedure CollectGarbage;
 var
   Registers: jmp_buf;
   I: LongInt;
 begin
+  { Something that runs while collecting may ask for memory itself. }
   if IsCollecting then
     Exit;
   IsCollecting := True;
@@ -819,6 +864,7 @@ begin
   WeakCellCount := 0;
   for I := 0 to High(RootRanges) do
     MarkRange(RootRanges[I].First, RootRanges[I].Count);
+  { The values of the interpreter's own stack, which are all known to be values. }
   if StackFirst <> nil then
     MarkRange(StackFirst, PTagged(StackTopAt^) - StackFirst);
   if Assigned(EmbedderHooks.MarkRoots) then
@@ -828,6 +874,8 @@ begin
   MarkStack(@Registers);
   MarkPending;
   MarkEphemerons;
+  { Tables that hold something only as long as others use it, such as that of all strings that are names, take out what
+    goes. }
   for I := 0 to High(WeakCallbacks) do
     WeakCallbacks[I]();
   ClearEphemerons;
@@ -841,6 +889,7 @@ begin
   for I := 0 to ForeignCount - 1 do
     Inc(ExternalUsed, PForeign(At(TTagged(Foreigns[I]))).Size);
   Inc(HeapUsed, ExternalUsed);
+  { The more there is, the longer a collection takes, so the next one may come later. }
   HeapLimit := HeapUsed + HeapUsed div 2 + kInitialLimit;
   if HeapLimit > HeapMaximum + ExternalUsed then
     HeapLimit := HeapMaximum + ExternalUsed;
@@ -849,6 +898,7 @@ end;
 
 { --- roots --- }
 
+{ Variables of Pascal that hold values of JavaScript for good. }
 procedure RegisterRoots(First: PTagged; Count: LongInt);
 begin
   SetLength(RootRanges, Length(RootRanges) + 1);
@@ -856,6 +906,7 @@ begin
   RootRanges[High(RootRanges)].Count := Count;
 end;
 
+{ The last one takes the place of the one that goes. }
 procedure UnregisterRoots(First: PTagged);
 var
   I: LongInt;
@@ -881,6 +932,7 @@ begin
   WeakCallbacks[High(WeakCallbacks)] := Callback;
 end;
 
+{ For each size up to 1 KB the class, so that nobody has to look for it. }
 procedure SetUp;
 var
   I, J: LongInt;

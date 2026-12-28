@@ -199,6 +199,7 @@ uses blink.css_markup;
 
 { TCSSValue }
 
+{ Are two values equal? Each class compares only its own fields in Equals_. }
 class function TCSSValue.Same(A, B: TCSSValue): Boolean;
 begin
   if (A = nil) or (B = nil) then Result := A = B
@@ -220,10 +221,12 @@ begin
   Result := False;
 end;
 
+{ Copies what a class has besides its parts. For Mapped. }
 procedure TCSSValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
 begin
 end;
 
+{ The same value with something changed deep within it, by Map. If nothing was changed it is the same object. }
 function TCSSValue.Mapped(Map: TCSSValueMap): TCSSValue;
 begin
   Result := Self;
@@ -235,6 +238,7 @@ var
   Identifiers: array[TCSSValueID] of TPersistent<TCSSIdentifierValue>;
   WideKeywords: array[TCSSWideKeyword] of TPersistent<TCSSWideKeywordValue>;
 
+{ There is one object for each word, which is made when it is needed for the first time. }
 class function TCSSIdentifierValue.Create(ValueID: TCSSValueID): TCSSIdentifierValue;
 begin
   Result := Identifiers[ValueID].Obj;
@@ -279,6 +283,7 @@ end;
 
 { TCSSCustomIdentValue }
 
+{ A name that the page made up, or that of a property. }
 constructor TCSSCustomIdentValue.Create(const Value: TAtomicString);
 begin
   inherited Create;
@@ -377,6 +382,7 @@ begin
   Result := TCSSValueList.Create(TCSSValueListSeparator.kSlash);
 end;
 
+{ Those that are nil are left out. }
 class function TCSSValueList.SpaceSeparatedOf(const Values: array of TCSSValue): TCSSValueList;
 var Value: TCSSValue;
 begin
@@ -398,6 +404,7 @@ begin
   Result := FValues[Index];
 end;
 
+{ The array grows by more than one place, so that long lists do not take long. }
 procedure TCSSValueList.Append(Value: TCSSValue);
 begin
   if FCount = Length(FValues) then SetLength(FValues, FCount + FCount div 2 + 2);
@@ -405,6 +412,7 @@ begin
   Inc(FCount);
 end;
 
+{ Keeps all the others in their order. True if any was removed. }
 function TCSSValueList.RemoveAll(Value: TCSSValue): Boolean;
 var I, Kept: SizeInt;
 begin
@@ -427,6 +435,7 @@ begin
   Result := False;
 end;
 
+{ It is made in the class of this object, as there are other lists that come from this one. }
 function TCSSValueList.Mapped(Map: TCSSValueMap): TCSSValue;
 type TListClass = class of TCSSValueList;
 var
@@ -514,6 +523,7 @@ end;
 
 { TCSSCompoundValue }
 
+{ Values with a fixed number of parts, any of which may be nil. }
 constructor TCSSCompoundValue.CreateOf(const Parts: array of TCSSValue);
 var I: SizeInt;
 begin
@@ -556,6 +566,7 @@ begin
   Result := True;
 end;
 
+{ All parts are kept as long as this is. }
 procedure TCSSCompoundValue.Trace(Visitor: TVisitor);
 var Part: TCSSValue;
 begin
@@ -602,6 +613,7 @@ begin
     (FPolicy = TCSSValuePair(Other).FPolicy);
 end;
 
+{ Two that are the same are written once, unless Policy says that both matter. }
 function TCSSValuePair.CssText: UnicodeString;
 var Text: UnicodeString;
 begin

@@ -146,6 +146,7 @@ uses Math, blink.length, blink.length_functions, blink.layout_unit, blink.css_va
 
 { --- TStyleSettings }
 
+{ What a user could set in a browser. The numbers are those that Chromium begins with. }
 class function TStyleSettings.Create(ADocument: TDocument; Width, Height: Double): TStyleSettings;
 begin
   Result := Default(TStyleSettings);
@@ -188,11 +189,13 @@ const
   { for other sizes of medium }
   kFontSizeFactors: array[1..8] of Single = (0.60, 0.75, 0.89, 1.0, 1.2, 1.5, 2.0, 3.0);
 
+{ How large "medium" is. Browsers have always used a smaller size for text of one width. }
 function MediumSize(const Settings: TStyleSettings; IsMonospace: Boolean): LongInt;
 begin
   if IsMonospace then Result := Settings.DefaultFixedFontSize else Result := Settings.DefaultFontSize;
 end;
 
+{ How large xx-small (1) to xxx-large (8) are. }
 function KeywordPixels(const Settings: TStyleSettings; Keyword: LongInt; IsMonospace: Boolean): Single;
 var Medium: LongInt;
 begin
@@ -206,6 +209,7 @@ begin
   Result := Max(kFontSizeFactors[Keyword] * Medium, Single(Max(Settings.MinimumLogicalFontSize, 1)));
 end;
 
+{ The other way round: which of the sizes 1 to 7 of <font> is nearest to these pixels. }
 function LegacyFontSize(const Settings: TStyleSettings; Pixels: LongInt; IsMonospace: Boolean): LongInt;
 var
   Medium, I: LongInt;
@@ -225,6 +229,7 @@ begin
   Result := 7;
 end;
 
+{ With the zoom of the page, and never below the smallest that the user allows. A size of 0 stays 0. }
 function ComputedFontSize(const Settings: TStyleSettings; Zoom, SpecifiedSize: Single; IsAbsolute: Boolean): Single;
 begin
   if Abs(SpecifiedSize) < 1.1920929e-7 then Exit(0);
@@ -242,6 +247,7 @@ begin
   FState := State;
 end;
 
+{ How long an em, ex, ch, cap, ic or lh is in this style. }
 function FontUnitOf(Which: TFontUnit; Style: TComputedStyle; Font: TFont; Zoom: Single): Single;
 var Height: TLength; Data: TSimpleFontData; Size: Single;
 begin
@@ -261,6 +267,7 @@ begin
       TFontUnit.kIc: Data := Font.PrimaryFontWithCjkWater;
       else Data := Font.PrimaryFont;
     end;
+  { Without any fonts, as in tests, there are usual values. }
   if FontCache.FontManager = nil then
     case Which of
       TFontUnit.kEx, TFontUnit.kCh: Result := Result / 2;
@@ -287,6 +294,7 @@ begin
   end;
 end;
 
+{ OfRoot is for rem and the like. In the property line-height itself, lh means that of the parent. }
 function TStyleLengthResolver.FontUnit(Which: TFontUnit; OfRoot: Boolean; Zoom: Single): Single;
 var Style: TComputedStyle; Font: TFont;
 begin
@@ -328,6 +336,7 @@ begin
   Result := FState.FStyle.IsHorizontalWritingMode;
 end;
 
+{ For sibling-index(), counted from 1. }
 function TStyleLengthResolver.SiblingIndex: LongInt;
 var Sibling: TElement;
 begin
@@ -355,6 +364,8 @@ end;
 
 { --- TStyleResolverState }
 
+{ All that is known while the style of one element or pseudo-element is being made. LayoutParentStyle is that of the
+  nearest element around it with a box. }
 constructor TStyleResolverState.Create(Settings: PStyleSettings; Element: TElement; PseudoId: TPseudoId; ParentStyle,
   LayoutParentStyle, RootStyle: TComputedStyle);
 begin
@@ -377,6 +388,7 @@ begin
   inherited Destroy;
 end;
 
+{ From now on this is the style that is being filled in. }
 procedure TStyleResolverState.SetStyle(Style: TComputedStyle);
 begin
   FStyle := Style;
@@ -399,6 +411,7 @@ begin
   Result := (FElement <> nil) and (FPseudoId = kPseudoIdNone) and (FElement.ParentNode = FSettings.Document);
 end;
 
+{ Zooms multiply from element to element. }
 procedure TStyleResolverState.SetZoom(Value: Single);
 var Zoom: Single;
 begin
@@ -438,6 +451,7 @@ begin
     (TCSSIdentifierValue(Families[0]).ValueID = TCSSValueID.kMonospace);
 end;
 
+{ Only notes the size. UpdateFont uses it when the family is known too. }
 procedure TStyleResolverState.SetFontSize(const Size: TFontSize);
 begin
   if Size.Value < 0 then Exit;
@@ -446,6 +460,7 @@ begin
   FHasFontSize := True;
 end;
 
+{ Works out the size of the font, once all properties are in that it depends on. After that em can be used. }
 procedure TStyleResolverState.UpdateFont;
 var
   Size: TFontSize;
@@ -490,6 +505,7 @@ begin
   FOwnLineHeight := True;
 end;
 
+{ The font is made only if somebody asks for a unit that needs it. }
 function TStyleResolverState.CurrentFont: TFont;
 begin
   { until then an ex is that of the parent }
@@ -498,6 +514,7 @@ begin
   Result := FFont;
 end;
 
+{ Gives the style its font, which is that of the parent if nothing differs. }
 procedure TStyleResolverState.FinishFont;
 const
   { all that is not in the group of the font, but counts for it }

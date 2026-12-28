@@ -221,6 +221,8 @@ type
 
 { --- TCascadePriority }
 
+{ Puts all that decides which declaration wins into one number. What counts most is in the highest bits: the origin,
+  then the style attribute, the layer, the rule and at last the place within the rule. }
 constructor TCascadePriority.Create(AOrigin: TCascadeOrigin; AIsImportant, IsInlineStyle: Boolean; LayerOrder: Word;
   ARule, ADeclaration: LongInt);
 var Origin4, Layer: QWord;
@@ -242,6 +244,7 @@ begin
     QWord(ADeclaration);
 end;
 
+{ Without the rule and the place in it. }
 function TCascadePriority.ForLayerComparison: QWord;
 begin
   Result := Key shr 40;
@@ -249,12 +252,15 @@ end;
 
 { --- TCascadeMap }
 
+{ For each property a chain of its declarations, the strongest first. All are kept, since "revert" asks for the next
+  one. }
 constructor TCascadeMap.Create;
 var ID: TCSSPropertyID;
 begin
   for ID := Low(FHeads) to High(FHeads) do FHeads[ID] := kNone;
 end;
 
+{ Empties only the properties that were used, as this happens for every element. }
 procedure TCascadeMap.Reset;
 var ID: TCSSPropertyID;
 begin
@@ -276,6 +282,7 @@ begin
   for I := 0 to FCount - 1 do FEntries[I].Priority.IsApplied := False;
 end;
 
+{ Puts the declaration into its place in the chain. }
 procedure TCascadeMap.Insert(var Head: LongInt; const Priority: TCascadePriority);
 var Before, After: LongInt;
 begin
@@ -295,6 +302,7 @@ end;
 
 procedure TCascadeMap.Add(ID: TCSSPropertyID; const Priority: TCascadePriority);
 begin
+  { A bit for each property, so that the used ones are found quickly. }
   FUsed[Ord(ID) shr 6] := FUsed[Ord(ID) shr 6] or (QWord(1) shl (Ord(ID) and 63));
   Insert(FHeads[ID], Priority);
 end;
@@ -309,6 +317,7 @@ begin
   Result := FHeads[ID] <> kNone;
 end;
 
+{ The next property from ID on that has a declaration, or kInvalid. }
 function TCascadeMap.NextUsed(ID: TCSSPropertyID): TCSSPropertyID;
 var
   Place: LongInt;
@@ -325,6 +334,7 @@ begin
   Result := TCSSPropertyID(Place * 64 + LongInt(BsfQWord(Bits)));
 end;
 
+{ Properties of the page's own, such as --color, are found by name. }
 function TCascadeMap.HeadOf(ID: TCSSPropertyID; const CustomName: TAtomicString): LongInt;
 var Entry: TCustomMap.PEntry;
 begin
@@ -345,6 +355,7 @@ begin
   if Head = kNone then Result := nil else Result := @FEntries[Head].Priority;
 end;
 
+{ For "revert": the strongest one that is not from the page but, say, from the browser. }
 function TCascadeMap.FindOrigin(ID: TCSSPropertyID; const CustomName: TAtomicString; Origin: TCascadeOrigin):
   PCascadePriority;
 var Place: LongInt;
@@ -359,6 +370,7 @@ begin
   Result := nil;
 end;
 
+{ For "revert-layer": the strongest one in a layer below. }
 function TCascadeMap.FindRevertLayer(ID: TCSSPropertyID; const CustomName: TAtomicString; const From:
   TCascadePriority): PCascadePriority;
 var Place: LongInt;
@@ -373,6 +385,7 @@ begin
   Result := nil;
 end;
 
+{ For "revert-rule": the strongest one in another rule below. }
 function TCascadeMap.FindRevertRule(ID: TCSSPropertyID; const CustomName: TAtomicString; const From:
   TCascadePriority): PCascadePriority;
 var Place: LongInt;
@@ -389,6 +402,7 @@ end;
 
 { --- TStyleCascade.TTokenSequence }
 
+{ Collects the text of a value while its var() are being replaced. }
 procedure TStyleCascade.TTokenSequence.Init;
 begin
   Self := Default(TTokenSequence);
@@ -396,6 +410,8 @@ begin
   LastNonWhitespace := Last;
 end;
 
+{ Between two pieces that would be read as one, a comment is put. So var(--a)var(--b) with 1 and px does not become 1px.
+  }
 procedure TStyleCascade.TTokenSequence.AppendToken(const Token: TCSSParserToken; const Original: UnicodeString);
 begin
   Features := Features + ExtractFeatures(Token);
@@ -411,6 +427,7 @@ var
   Token: TCSSParserToken;
   IsFirst: Boolean;
 begin
+  { Variables that contain others several times could grow without end. }
   if Length(Text) + Length(Value) > kMaxVariableLength then Exit(False);
   Tokenizer.Init(Value);
   IsFirst := True;
@@ -434,6 +451,7 @@ begin
   IsAnimationTainted := IsAnimationTainted or Data.IsAnimationTainted;
 end;
 
+{ What stands behind the comma in var(--name, ...). }
 function TStyleCascade.TTokenSequence.AppendFallback(const Other: TTokenSequence): Boolean;
 var
   Tokenizer: TCSSTokenizer;
@@ -480,6 +498,7 @@ begin
   FZoomChanged := False;
 end;
 
+{ Whoever matches the rules puts them in here. }
 function TStyleCascade.MatchResult: PMatchResult;
 begin
   Result := @FMatches;
@@ -487,12 +506,14 @@ end;
 
 { --- which of them are being looked for }
 
+{ Not all properties are wanted at each pass: the ones for the font come first, for example. }
 function TStyleCascade.Rejects(ID: TCSSPropertyID): Boolean;
 begin
   Result := (FFilter.Flag in PropertyData(ID).Flags) = FFilter.RejectsWith;
   FHasRejected := FHasRejected or Result;
 end;
 
+{ True if this property is being worked out already, further up. Then all that lie in between belong to the circle. }
 function TStyleCascade.DetectCycle(Kind: TNodeKind; ID: TCSSPropertyID; const Name: TAtomicString): Boolean;
 var
   I: SizeInt;
@@ -511,11 +532,14 @@ begin
   Result := False;
 end;
 
+{ Is what is being worked out now part of a circle, such as --a: var(--b) with --b: var(--a)? Between the two marks
+  everything on the stack belongs to the circle, and nothing of it has a value. }
 function TStyleCascade.InCycle: Boolean;
 begin
   Result := (FStack.Size > FCycleStart) and (FStack.Size <= FCycleEnd);
 end;
 
+{ Something is being worked out from here on. If it is asked for again before Unlock, there is a circle. }
 procedure TStyleCascade.Lock(Kind: TNodeKind; ID: TCSSPropertyID; const Name: TAtomicString);
 var Node: TCycleNode;
 begin
@@ -525,6 +549,7 @@ begin
   FStack.PushBack(Node);
 end;
 
+{ The top of the stack is done. A circle ends where its first member ends. }
 procedure TStyleCascade.Unlock;
 begin
   FStack.PopBack;
@@ -538,6 +563,8 @@ end;
 
 { --- collecting }
 
+{ margin-inline-start and its like stand for margin-left or another side, depending on the direction of writing. It is
+  noted that this was asked, because a later change of the direction then makes it necessary to collect again. }
 function TStyleCascade.ResolveSurrogate(ID: TCSSPropertyID): TCSSPropertyID;
 begin
   if not IsSurrogate(ID) then Exit(ID);
@@ -560,6 +587,8 @@ begin
   for ID in kProperties do FMap.Add(ID, TCascadePriority.Create(TCascadeOrigin.kNone, False, False, 0, 0, 0));
 end;
 
+{ Goes through all rules that match, from the weakest to the strongest, and notes for each property which declaration
+  wins. Nothing is worked out yet. That is why a declaration that loses costs almost nothing. }
 procedure TStyleCascade.Collect;
 var
   I, J: SizeInt;
@@ -570,6 +599,7 @@ var
   IsFiltered: Boolean;
   ID: TCSSPropertyID;
 
+  { Pseudo-elements such as ::first-letter take only some properties. IsFiltered and Needed say which. }
   procedure AddProperty(ID: TCSSPropertyID);
   begin
     if IsFiltered and not (Needed in PropertyData(ID).Flags) then Exit;
@@ -586,6 +616,7 @@ begin
     Matched := FMatches.MatchedProperties.Peek(I);
     IsFiltered := True;
     Needed := TCSSPropertyFlag.kValidForCue;
+    { Which mark must a property have to be allowed here? }
     case Matched.ValidPropertyFilter of
       TValidPropertyFilter.kNoFilter, TValidPropertyFilter.kHighlightLegacyFilter: IsFiltered := False;
       TValidPropertyFilter.kCueFilter: ;
@@ -598,9 +629,12 @@ begin
     for J := 0 to Matched.Properties.Count - 1 do
     begin
       Item := Matched.Properties[J];
+      { Origin, importance, layer and place in one number, so that the comparison of two declarations is one of numbers.
+        }
       Priority := TCascadePriority.Create(Matched.Origin, Item.IsImportant, Matched.IsInlineStyle, Matched.LayerOrder,
         I, J);
       if Item.ID = P.kVariable then FMap.Add(Item.CustomName, Priority)
+      { The property all is written out as all the properties that it sets. }
       else if Item.ID = P.kAll then
       begin
         for ID := kFirstCSSProperty to kLastLonghand do
@@ -613,6 +647,7 @@ end;
 
 { --- applying }
 
+{ Sets all properties of the element that the state belongs to. This is the way in from the style resolver. }
 procedure TStyleCascade.Apply(State: TStyleResolverState);
 begin
   FState := State;
@@ -631,6 +666,9 @@ begin
   FState := nil;
 end;
 
+{ One round over all winners, in the order that their dependencies ask for: first what the choice of the winners itself
+  depends on, then the font, because an em is measured by it, then the height of a line, and the rest at the end. Flag
+  and RejectsWith say which properties are passed over in this round. }
 procedure TStyleCascade.ApplyWith(Flag: TCSSPropertyFlag; RejectsWith: Boolean);
 var ID: TCSSPropertyID;
 begin
@@ -642,6 +680,7 @@ begin
   FCycleEnd := kNotFound;
   ApplyCascadeAffecting;
   ApplyViewportUnitAffecting;
+  { The properties of high priority stand first in the list of all properties. }
   ID := FMap.NextUsed(kFirstHighPriorityCSSProperty);
   while IsHighPriority(ID) do
   begin
@@ -655,6 +694,8 @@ begin
   ApplyRest;
 end;
 
+{ Direction, writing mode and zoom. When one of them turns out other than it was taken to be, the winners are collected
+  once more, because margin-inline-start may now mean another side. }
 procedure TStyleCascade.ApplyCascadeAffecting;
 var
   Direction, WritingMode: TCSSValueID;
@@ -673,6 +714,7 @@ begin
     (WritingMode <> FState.Style.WritingMode)) then Collect;
 end;
 
+{ Whether the root element has scrollbars decides how large a vw is, so this has to be known before any length. }
 procedure TStyleCascade.ApplyViewportUnitAffecting;
 begin
   if not FState.IsRoot or (FState.PseudoId <> TPseudoId.kPseudoIdNone) then Exit;
@@ -685,6 +727,7 @@ end;
 { a newer property that sets all of what several others set }
 procedure TStyleCascade.ApplyWideOverlapping;
 
+  { Sets the newer property, if it is there. The result is its priority, or nil if it was not set. }
   function ApplyWide(ID: TCSSPropertyID): PCascadePriority;
   begin
     if Rejects(ID) then Exit(nil);
@@ -692,6 +735,7 @@ procedure TStyleCascade.ApplyWideOverlapping;
     if Result <> nil then LookupAndApply(ID);
   end;
 
+  { A narrow one that is weaker than the wide one is marked as done, so that it does not overwrite it later. }
   procedure Skip(ID: TCSSPropertyID; Wide: PCascadePriority);
   var Priority: PCascadePriority;
   begin
@@ -719,6 +763,7 @@ begin
   Skip(P.kBoxDecorationBreak, ApplyWide(P.kWebkitBoxDecorationBreak));
 end;
 
+{ Everything else, in the order of the list, and then the custom properties that nobody asked for with var(). }
 procedure TStyleCascade.ApplyRest;
 var
   ID: TCSSPropertyID;
@@ -733,6 +778,7 @@ begin
   for Entry in FMap.Custom do LookupAndApplyCustom(Entry.Key);
 end;
 
+{ Sets one property if there is a declaration for it and it has not been set yet. }
 procedure TStyleCascade.LookupAndApply(ID: TCSSPropertyID);
 var Priority: PCascadePriority;
 begin
@@ -741,6 +787,7 @@ begin
   ApplyDeclaration(ID, Default(TAtomicString), Priority);
 end;
 
+{ The same for a custom property such as --main-color. }
 procedure TStyleCascade.LookupAndApplyCustom(const Name: TAtomicString);
 var Priority: PCascadePriority;
 begin
@@ -749,6 +796,7 @@ begin
   ApplyDeclaration(P.kVariable, Name, Priority);
 end;
 
+{ Marked as applied before it is worked out, so that a value which asks for itself does not run for ever. }
 procedure TStyleCascade.ApplyDeclaration(ID: TCSSPropertyID; const Name: TAtomicString; Priority: PCascadePriority);
 var Value: TCSSValue;
 begin
@@ -761,11 +809,13 @@ end;
 
 { --- what a value is }
 
+{ A priority also holds the place of its declaration, as number of the rule and number within the rule. }
 function TStyleCascade.ValueAt(Priority: PCascadePriority): TCSSValue;
 begin
   Result := FMatches.MatchedProperties.Peek(Priority.Rule).Properties[Priority.Declaration].Value;
 end;
 
+{ Where relative addresses count from and which mode the parser was in, for a value that is parsed only now. }
 function TStyleCascade.ContextOf(Value: TCSSUnparsedDeclarationValue): TCSSParserContext;
 begin
   Result := Value.Context;
@@ -788,6 +838,8 @@ begin
   if TCSSPropertyFlag.kBorderRadius in Flags then FState.Style.SetHasAuthorBorderRadius(True);
 end;
 
+{ The value that really counts: var() and its like are filled in, and revert, revert-layer and revert-rule are followed
+  to the declaration that they give way to. That one may be a revert too, hence the call of itself at the end. }
 function TStyleCascade.Resolve(ID: TCSSPropertyID; const Name: TAtomicString; Value: TCSSValue; const Priority:
   TCascadePriority): TCSSValue;
 var Target: PCascadePriority;
@@ -800,6 +852,7 @@ begin
     Exit;
   end;
   case TCSSWideKeywordValue(Result).Keyword of
+    { Back to what the next weaker origin says: from the page to the user, and from the user to the browser. }
     TCSSWideKeyword.kRevert:
       case Priority.Origin of
         TCascadeOrigin.kUser: Target := FMap.FindOrigin(ID, Name, TCascadeOrigin.kUserAgent);
@@ -810,11 +863,13 @@ begin
     TCSSWideKeyword.kRevertLayer: Target := FMap.FindRevertLayer(ID, Name, Priority);
     else Target := FMap.FindRevertRule(ID, Name, Priority);
   end;
+  { Nothing weaker is there: as if nothing had been said at all. }
   if (Target = nil) or (Target.Origin = TCascadeOrigin.kNone) then
     Exit(TCSSWideKeywordValue.Create(TCSSWideKeyword.kUnset));
   Result := Resolve(ID, Name, ValueAt(Target), Target^);
 end;
 
+{ Values with var() in them were kept as text by the parser. Here they get their real value. }
 function TStyleCascade.ResolveSubstitutions(ID: TCSSPropertyID; const Name: TAtomicString; Value: TCSSValue):
   TCSSValue;
 begin
@@ -828,6 +883,8 @@ begin
   else Result := Value;
 end;
 
+{ The value of a custom property. It stays text even now, unless the page has registered a syntax for it, and only the
+  var() within it are replaced. }
 function TStyleCascade.ResolveCustomProperty(const Name: TAtomicString; Declaration: TCSSUnparsedDeclarationValue):
   TCSSValue;
 var
@@ -857,12 +914,16 @@ begin
   begin
     Stream.Init(Data.Text);
     Stream.ConsumeWhitespace;
+    { What came out may be a word such as inherit, which then has its usual meaning. }
     Result := ConsumeCSSWideKeywordOnly(Stream, False, IsImportant);
     if Result = nil then Result := TCSSUnparsedDeclarationValue.Create(Data, Declaration.Context);
   end;
   Unlock;
 end;
 
+{ An ordinary property with var() in its value. The text is put together and parsed as if it had been written so. If
+  that fails, the property counts as unset, and not as if the declaration were missing. The standard calls it invalid at
+  computed-value time. }
 function TStyleCascade.ResolveVariableReference(ID: TCSSPropertyID; Value: TCSSUnparsedDeclarationValue): TCSSValue;
 var
   Context: TCSSParserContext;
@@ -883,6 +944,8 @@ begin
   Unlock;
 end;
 
+{ A shorthand with var() in it, such as margin: var(--m). Its longhands could not be told apart when it was parsed. It
+  is parsed now, once, and the values for all its longhands are kept until the next shorthand. }
 function TStyleCascade.ResolvePendingSubstitution(ID: TCSSPropertyID; Value: TCSSPendingSubstitutionValue): TCSSValue;
 var
   Context: TCSSParserContext;
@@ -917,6 +980,7 @@ begin
   Unlock;
 end;
 
+{ Replaces what is to be replaced in the text of a custom property. nil if that fails. }
 function TStyleCascade.ResolveVariableData(Data: TCSSVariableData; Context: TCSSParserContext): TCSSVariableData;
 var
   Stream: TCSSParserTokenStream;
@@ -931,10 +995,12 @@ end;
 
 { --- what stands for something else }
 
+{ Copies tokens from Stream to Target until Stop, and puts in place of var(), env(), attr() and if() what they stand
+  for. It goes on after a failure, so that every circle is found, but the result is False then. }
 function TStyleCascade.ResolveTokens(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Stop:
   TCSSParserTokenType; var Target: TTokenSequence): Boolean;
 
-  { which token, and what is within it }
+  { The guard makes the end of the function the end of the stream, and leaves the function when it goes away. }
   function ResolveFunction(const Name: TCSSValueID): Boolean;
   var Guard: TCSSParserTokenStream.TBlockGuard;
   begin
@@ -976,6 +1042,7 @@ begin
             Continue;
           end;
       end;
+    { Stop counts only outside of brackets. }
     if Token.GetBlockType = kBlockStart then Inc(Depth)
     else if Token.GetBlockType = kBlockEnd then
     begin
@@ -988,6 +1055,7 @@ begin
   end;
 end;
 
+{ var(--name, fallback). The property is worked out first, if that has not happened. }
 function TStyleCascade.ResolveVar(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; var Target:
   TTokenSequence): Boolean;
 var
@@ -1002,6 +1070,7 @@ begin
   Result := AppendDataWithFallback(Data, Stream, Context, Target);
 end;
 
+{ Data if there is any, else what follows the comma. An empty fallback is allowed and is not the same as none. }
 function TStyleCascade.AppendDataWithFallback(Data: TCSSVariableData; var Stream: TCSSParserTokenStream; Context:
   TCSSParserContext; var Target: TTokenSequence): Boolean;
 var Fallback: TTokenSequence;
@@ -1029,6 +1098,7 @@ begin
   Result := '';
 end;
 
+{ env(name, fallback). Some names take numbers after them, which are counted here only. }
 function TStyleCascade.ResolveEnv(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; var Target:
   TTokenSequence): Boolean;
 var
@@ -1051,6 +1121,8 @@ begin
   Result := ResolveTokens(Stream, Context, kEOFToken, Target);
 end;
 
+{ attr(name type, fallback): the text of an attribute of the element, read as the type says. Without a type it is a
+  string. An attribute whose text asks for the same attribute makes a circle too. }
 function TStyleCascade.ResolveAttr(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; var Target:
   TTokenSequence): Boolean;
 var
@@ -1069,6 +1141,7 @@ begin
   if DetectCycle(TNodeKind.kAttribute, P.kInvalid, Name) then Exit(False);
   Lock(TNodeKind.kAttribute, P.kInvalid, Name);
   Found := Name;
+  { In HTML the case of an attribute's name does not matter. }
   if FState.Element.IsHTMLElement then Found := Name.ToAsciiLower;
   Attribute := FState.Element.AttributeItem(TQualifiedName.Create(Found));
   HasText := Attribute <> nil;
@@ -1102,6 +1175,7 @@ begin
       Stream.ConsumeWhitespace;
       Result := ResolveTokens(Stream, Context, kEOFToken, Fallback);
     end
+    { Without a type and without a fallback an attribute that is missing is the empty string. }
     else Result := not HasType and Fallback.Append(#39#39);
     Result := Result and Target.AppendFallback(Fallback);
   end;
@@ -1130,6 +1204,7 @@ end;
 
 { --- the values of the properties that the page made }
 
+{ The text of a custom property in Style, or its initial value if it was registered with one. nil if it has none. }
 function TStyleCascade.DataOf(Style: TObject; const Name: TAtomicString): TCSSVariableData;
 var
   Registration: TPropertyRegistration;
@@ -1143,11 +1218,13 @@ begin
   else Result := nil;
 end;
 
+{ The same in the style that is being made. }
 function TStyleCascade.VariableData(const Name: TAtomicString): TCSSVariableData;
 begin
   Result := DataOf(FState.Style, Name);
 end;
 
+{ What var(Name) would give, for conditions of if() that name a property. }
 function TStyleCascade.ResolveLikeVar(const Name: TAtomicString): TCSSVariableData;
 begin
   if not DetectCycle(TNodeKind.kProperty, P.kVariable, Name) then LookupAndApplyCustom(Name);
@@ -1155,6 +1232,7 @@ begin
   if InCycle then Result := nil;
 end;
 
+{ What a custom property would be with initial, inherit or unset, so that a condition can compare with it. }
 function TStyleCascade.KeywordData(const Name: TAtomicString; Keyword: TCSSWideKeyword): TCSSVariableData;
 var Registration: TPropertyRegistration;
 begin
@@ -1169,6 +1247,7 @@ begin
   end;
 end;
 
+{ A value as its registered syntax computes it, so that 1in and 96px are found to be the same. }
 function TStyleCascade.ResolveTyped(Data: TCSSVariableData; const Name: TAtomicString): TCSSVariableData;
 var
   Registration: TPropertyRegistration;
@@ -1189,6 +1268,7 @@ end;
 
 { --- if() }
 
+{ One side of a comparison in a style() condition. The bare name of a custom property stands for its value there. }
 function TStyleCascade.CoerceIntoNumericValue(Value: TCSSUnparsedDeclarationValue): TCSSValue;
 var
   Data: TCSSVariableData;
@@ -1211,6 +1291,8 @@ begin
   else Result := nil;
 end;
 
+{ A condition style(...) within if(). Either a range, such as style(--a > 10px), or a property alone, which asks whether
+  it has a value, or a property with the value that it should have. }
 function TStyleCascade.EvaluateStyleFeature(Node: TMediaQueryFeatureExpNode): TKleeneValue;
 var
   Reference, Bound: TCSSValue;
@@ -1266,6 +1348,7 @@ begin
   else Result := EvaluateStyleFeature(TMediaQueryFeatureExpNode(Node));
 end;
 
+{ Reads one condition and its colon and says whether it is true. What cannot be known counts as false. }
 function TStyleCascade.EvaluateIfCondition(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): Boolean;
 var
   Parser: TCSSIfParser;
@@ -1288,6 +1371,8 @@ begin
   FConditionContext := Outer;
 end;
 
+{ if(condition: value; condition: value; else: value). The value after the first condition that is true counts. If none
+  is, the whole declaration fails. }
 function TStyleCascade.ResolveIf(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; var Target:
   TTokenSequence): Boolean;
 var Sequence: TTokenSequence;

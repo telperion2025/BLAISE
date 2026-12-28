@@ -74,11 +74,13 @@ implementation
 
 uses blink.atomic_string, blink.qualified_name, blink.form_state;
 
+{ Which part of a control the browser made this for. }
 function ShadowPartOf(Node: TNode): TShadowPart;
 begin
   if Node is TShadowPartElement then Result := TShadowPartElement(Node).Part else Result := TShadowPart.kPlain;
 end;
 
+{ A field for text with one line or several. }
 function IsTextControl(Element: TElement): Boolean;
 begin
   Result := (Element <> nil) and ((Element.HTMLTag = kTextareaTag) or IsTextField(Element));
@@ -96,6 +98,7 @@ begin
     (TElement(Node).ShadowPseudoId.Text = '-webkit-textfield-decoration-container');
 end;
 
+{ The element with this part in the shadow tree of a control, or nil. }
 function FindShadowPart(Host: TElement; Part: TShadowPart): TShadowPartElement;
 var Element: TElement;
 begin
@@ -109,6 +112,7 @@ begin
   Result := nil;
 end;
 
+{ The element that holds the text of the field. }
 function InnerEditorOf(Control: TElement): TElement;
 begin
   Result := FindShadowPart(Control, TShadowPart.kInnerEditor);

@@ -32,6 +32,7 @@ implementation
 
 {$I blink.css_value_keywords_sorted.inc}
 
+{ Looks for a word in the sorted list, by halving it again and again. }
 function CssValueKeywordID(const Name: TStringView): TCSSValueID;
 var
   First, Last, Middle, C: LongInt;
@@ -56,6 +57,7 @@ begin
   Result := kCSSValueNames[ID];
 end;
 
+{ The words that every property knows. }
 function IsCSSWideKeyword(ID: TCSSValueID): Boolean;
 begin
   case ID of
@@ -67,6 +69,7 @@ begin
   end;
 end;
 
+{ Some words are only for the browser's own style sheet, and some others for old pages too. }
 function IsValueAllowedInMode(ID: TCSSValueID; Mode: TCSSParserMode): Boolean;
 var
   V: TCSSValueID;

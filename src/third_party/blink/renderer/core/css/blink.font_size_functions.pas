@@ -23,6 +23,7 @@ implementation
 
 uses blink.optional;
 
+{ How large something in this font is, compared with the size of the font: by default the small letters. }
 function FontAspectValue(FontData: TSimpleFontData; Metric: TFontSizeAdjustMetric; out Value: Single): Boolean;
 var FontSize: Single; Size: TOptional<Single>;
 begin
@@ -44,6 +45,8 @@ begin
   Result := Value <> 0;
 end;
 
+{ font-size-adjust. Fonts of the same size can look very different, so the size is changed until this proportion is the
+  one that was asked for. False if there is nothing to change. }
 function MetricsMultiplierAdjustedFontSize(FontData: TSimpleFontData; const Description: TFontDescription;
   out Size: Single): Boolean;
 var Aspect: Single;

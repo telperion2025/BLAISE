@@ -45,6 +45,7 @@ begin
   Result := TConditionalExpNode.MakeUnknown(Text);
 end;
 
+{ not a, or a and b and c, or a or b or c. It is the same for media queries, container queries and if(). }
 function TConditionalParser.ConsumeCondition(var Stream: TCSSParserTokenStream; AllowOr: Boolean):
   TConditionalExpNode;
 begin
@@ -62,6 +63,8 @@ begin
   end;
 end;
 
+{ Something in parentheses, or a function. If neither is understood it is unknown, and not wrong: a later version of CSS
+  may have it. }
 function TConditionalParser.ConsumeInner(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 var
   Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -74,6 +77,7 @@ begin
       Stream.ConsumeWhitespace;
       Stream.EnsureLookAhead;
       State := Stream.Save;
+      { A single question comes first, and then a whole condition is tried from the same place. }
       Result := ConsumeLeaf(Stream);
       if Result = nil then
       begin

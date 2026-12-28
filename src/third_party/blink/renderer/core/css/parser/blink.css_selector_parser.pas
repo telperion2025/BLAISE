@@ -133,6 +133,7 @@ type
     procedure SplitCompoundAtImplicitCombinator(Start, Count: SizeInt);
   end;
 
+{ What most callers want. }
 class operator TSelectorParserOptions.Initialize(var O: TSelectorParserOptions);
 begin
   O.Context := nil;
@@ -151,6 +152,7 @@ begin
   Result := Stream.AtEnd;
 end;
 
+{ A selector ends at the comma before the next one, or at the brace of the rule. }
 function AtEndOfComplexSelector(var Stream: TCSSParserTokenStream): Boolean;
 begin
   Result := Stream.AtEnd or (Stream.Peek.GetType in [kLeftBraceToken, kCommaToken]);
@@ -202,11 +204,13 @@ begin
   Result := FOptions.Context.Mode;
 end;
 
+{ Selectors stand one after the other in an array, so the last part of each one is marked. }
 procedure TSelectorParser.MarkEntireComplexSelector;
 begin
   FOutput.At(FOutput.Size - 1).IsLastInComplexSelector := True;
 end;
 
+{ Takes the parts from there to the end out of the output. }
 function TSelectorParser.TakeFrom(Start: SizeInt): TCSSSelectors;
 var I: SizeInt;
 begin
@@ -221,6 +225,7 @@ begin
   Result := TCSSSelectorList.Create(TakeFrom(Start));
 end;
 
+{ Turns around the parts from Start to the end. }
 procedure TSelectorParser.Reverse(Start: SizeInt);
 var
   Last: SizeInt;
@@ -237,6 +242,7 @@ begin
   end;
 end;
 
+{ Selectors with commas between them. One that is wrong makes all of them wrong. }
 function TSelectorParser.ConsumeComplexSelectorList(var Stream: TCSSParserTokenStream;
   NestingType: TCSSNestingType; var Flags: TResultFlags): Boolean;
 var Start: SizeInt;
@@ -252,6 +258,7 @@ begin
   if not Result then FOutput.Resize(Start);
 end;
 
+{ The selectors of a rule. Observer is told where each one stands in the text, for the developer tools. }
 function TSelectorParser.ConsumeObservedSelectorList(var Stream: TCSSParserTokenStream;
   Observer: TObserveSelector): Boolean;
 var
@@ -262,6 +269,7 @@ var
 begin
   Start := FOutput.Size;
   Flags := [];
+  { In a nested rule it may turn out that this was a declaration, which ends with a semicolon. }
   StopsAtSemicolon := FOptions.SemicolonAbortsNestedSelector and (FOptions.NestingType <> TCSSNestingType.kNone);
   repeat
     Stream.EnsureLookAhead;
@@ -282,6 +290,7 @@ begin
   until False;
 end;
 
+{ Where no combinators are allowed, as in ::slotted() and :host(). }
 function TSelectorParser.ConsumeCompoundSelectorList(var Stream: TCSSParserTokenStream;
   var Flags: TResultFlags): TCSSSelectorList;
 var Start: SizeInt;
@@ -302,6 +311,7 @@ begin
   if FFailedParsing then FOutput.Resize(Start) else Result := TakeListFrom(Start);
 end;
 
+{ What is in the parentheses of :not(). }
 function TSelectorParser.ConsumeNestedSelectorList(var Stream: TCSSParserTokenStream;
   var Flags: TResultFlags): TCSSSelectorList;
 var Start: SizeInt;
@@ -312,6 +322,7 @@ begin
   else Result := nil;
 end;
 
+{ What is in :is() and :where(). A selector there that a browser does not know is left out, and the others still work. }
 function TSelectorParser.ConsumeForgivingNestedSelectorList(var Stream: TCSSParserTokenStream;
   var Flags: TResultFlags): TCSSSelectorList;
 var
@@ -331,6 +342,7 @@ begin
     Good := ConsumeComplexSelector(Stream, TCSSNestingType.kNone, Flags) and not FFailedParsing and
       AtEndOfComplexSelector(Stream);
     FFailedParsing := OldFailedParsing;
+    { Back to its beginning, to see if it had an & in it. }
     if not Good then
     begin
       FOutput.Resize(SelectorStart);
@@ -344,6 +356,7 @@ begin
   Result := TakeListFrom(Start);
 end;
 
+{ The same where only compounds are allowed. }
 function TSelectorParser.ConsumeForgivingCompoundSelectorList(var Stream: TCSSParserTokenStream;
   var Flags: TResultFlags): TCSSSelectorList;
 var
@@ -372,6 +385,7 @@ begin
   Result := TakeListFrom(Start);
 end;
 
+{ What is in :has(). Each may begin with a combinator. }
 function TSelectorParser.ConsumeRelativeSelectorList(var Stream: TCSSParserTokenStream;
   var Flags: TResultFlags): TCSSSelectorList;
 var
@@ -469,6 +483,7 @@ begin
   Stream.ConsumeIncludingWhitespace;
 end;
 
+{ Does it begin with a combinator? Spaces do not count here. }
 function PeekIsCombinator(var Stream: TCSSParserTokenStream): Boolean;
 begin
   Stream.ConsumeWhitespace;
@@ -502,6 +517,7 @@ begin
   else FOutput.Resize(Start);
 end;
 
+{ Is there an & or a :scope in it, also within :is() and the like? }
 function NestingTypeOfPart(const Part: TCSSSelector): TCSSNestingType;
 var
   Inner: PCSSSelector;
@@ -526,6 +542,7 @@ begin
   Result.IsScopeContaining := True;
 end;
 
+{ "> a" in a nested rule, which means "& > a". }
 function TSelectorParser.ConsumeNestedRelativeSelector(var Stream: TCSSParserTokenStream;
   NestingType: TCSSNestingType; var Flags: TResultFlags): Boolean;
 var
@@ -582,6 +599,7 @@ begin
       OfPart := NestingTypeOfPart(FOutput[I]);
       if OfPart > Found then Found := OfPart;
     end;
+    { A nested selector without & is about what is within the parent: "a" means "& a". }
     if Found < NestingType then
     begin
       FOutput.At(FOutput.Size - 1).Relation := kDescendant;
@@ -615,6 +633,7 @@ begin
   Result := True;
 end;
 
+{ What may come after ::-webkit-scrollbar and its parts. }
 function IsScrollbarPseudoClass(Pseudo: TPseudoType): Boolean;
 begin
   case Pseudo of
@@ -626,6 +645,7 @@ begin
   end;
 end;
 
+{ These depend on what the user does, and make sense for most pseudo-elements. }
 function IsUserActionPseudoClass(Pseudo: TPseudoType): Boolean;
 begin
   case Pseudo of
@@ -635,6 +655,7 @@ begin
   end;
 end;
 
+{ A pseudo-element is no element, so only a few pseudo-classes can be true for it. }
 function IsPseudoClassValidAfterPseudoElement(Pseudo, PseudoElement: TPseudoType): Boolean;
 begin
   case PseudoElement of
@@ -657,6 +678,7 @@ begin
   end;
 end;
 
+{ May this part come after that pseudo-element? With kPseudoUnknown there is none before it. }
 function IsSimpleSelectorValidAfterPseudoElement(const Part: TCSSSelector; PseudoElement: TPseudoType): Boolean;
 begin
   case PseudoElement of
@@ -676,6 +698,7 @@ begin
   end;
 end;
 
+{ One compound, such as a.b:hover. What was known about the one around it is put back afterwards. }
 function TSelectorParser.ConsumeCompoundSelector(var Stream: TCSSParserTokenStream;
   var Flags: TResultFlags): Boolean;
 var
@@ -695,6 +718,7 @@ begin
   if not Result then FOutput.Resize(Start);
 end;
 
+{  }
 function TSelectorParser.ConsumeCompoundSelectorParts(var Stream: TCSSParserTokenStream;
   var Flags: TResultFlags): Boolean;
 var
@@ -723,6 +747,7 @@ begin
       if FOutput.Peek(I).PseudoType = kPseudoHas then FOutput.At(I).SetHasArgumentMatchInShadowTree;
   FIgnoreDefaultNamespace := FIgnoreDefaultNamespace or
     FResistDefaultNamespace and not HasName and AtEndIgnoringWhitespace(Stream);
+  { Only a name: the most frequent selector there is. }
   if FOutput.Size = Start then
   begin
     if not HasName then Exit(False);
@@ -746,6 +771,7 @@ begin
   Result := True;
 end;
 
+{ One part. Its first token says which kind it is. }
 function TSelectorParser.ConsumeSimpleSelector(var Stream: TCSSParserTokenStream;
   var Flags: TResultFlags): Boolean;
 var
@@ -785,10 +811,12 @@ begin
   Name := NullAtom;
   Prefix := NullAtom;
   HasPrefix := False;
+  { name, *, prefix|name, *|name or |name. }
   if Stream.Peek.GetType = kIdentToken then Name := TAtomicString.Create(Stream.Consume.Value.ToString)
   else if Stream.Peek.IsDelimiter('*') then
   begin
     Stream.Consume;
+    { This is the prefix only if a | follows. }
     Prefix := StarAtom;
   end
   else if not Stream.Peek.IsDelimiter('|') then Exit(False);
@@ -797,6 +825,7 @@ begin
     Prefix := NullAtom;
     Exit(True);
   end;
+  { In [a|=b] the | belongs to what follows, so it may have to be given back. }
   SavePoint.Enter(Stream);
   Stream.Consume;
   if Prefix.IsEmpty then Prefix := Name;
@@ -813,6 +842,7 @@ begin
   Result := True;
 end;
 
+{ In an old page without a doctype, names of ids and classes are the same in capitals and small letters. }
 function TSelectorParser.ConsumeId(var Stream: TCSSParserTokenStream): Boolean;
 var Selector: TCSSSelector;
 begin
@@ -834,6 +864,7 @@ begin
   Result := True;
 end;
 
+{ [name], [name=value] or [name=value i]. }
 function TSelectorParser.ConsumeAttribute(var Stream: TCSSParserTokenStream): Boolean;
 var
   Guard: TCSSParserTokenStream.TBlockGuard;
@@ -865,6 +896,7 @@ begin
   Result := True;
 end;
 
+{ How the value is compared. }
 function TSelectorParser.ConsumeAttributeMatch(var Stream: TCSSParserTokenStream): TMatchType;
 begin
   Result := kAttributeExact;
@@ -884,6 +916,7 @@ begin
   Stream.ConsumeIncludingWhitespace;
 end;
 
+{ i for "capitals and small letters are the same". }
 function TSelectorParser.ConsumeAttributeFlags(var Stream: TCSSParserTokenStream): TAttributeMatchType;
 begin
   Result := TAttributeMatchType.kCaseSensitive;
@@ -893,6 +926,7 @@ begin
   else FFailedParsing := True;
 end;
 
+{ :name or ::name, with or without parentheses. }
 function TSelectorParser.ConsumePseudo(var Stream: TCSSParserTokenStream; var Flags: TResultFlags): Boolean;
 var
   Token: TCSSParserToken;
@@ -911,6 +945,7 @@ begin
   if not (Token.GetType in [kIdentToken, kFunctionToken]) then Exit(False);
   Selector.UpdatePseudoType(TAtomicString.Create(Token.Value.ToString), Token.GetType = kFunctionToken, Mode);
   if (Selector.Match = kPseudoElement) and FDisallowPseudoElements then Exit(False);
+  { :has() within :has() would take too long, and is not allowed. }
   if FIsInsideHasArgument and (Selector.PseudoType = kPseudoHas) then Exit(False);
   if Token.GetType = kIdentToken then
   begin
@@ -924,6 +959,7 @@ begin
     Exit(True);
   end;
   if Selector.PseudoType in [kPseudoHost, kPseudoHostContext] then FFoundHostInCompound := True;
+  { The rules for what is in the parentheses end with them. }
   OldDisallow := FDisallowPseudoElements;
   OldResist := FResistDefaultNamespace;
   OldIgnore := FIgnoreDefaultNamespace;
@@ -949,7 +985,7 @@ begin
   if Result then Ident := TAtomicString.Create(Stream.ConsumeIncludingWhitespace.Value.ToString);
 end;
 
-{ what is not read up to the end is wrong: the caller sees to that }
+{  }
 function TSelectorParser.ConsumePseudoArguments(var Stream: TCSSParserTokenStream; var Selector: TCSSSelector;
   var Flags: TResultFlags): Boolean;
 var
@@ -961,6 +997,7 @@ var
   Start: SizeInt;
 
   function ConsumeIdent: Boolean;
+  { The arguments of a function are read until its end. Each kind sets first what is allowed within it. }
   begin
     Result := Stream.Peek.GetType = kIdentToken;
     if Result then Ident := TAtomicString.Create(Stream.ConsumeIncludingWhitespace.Value.ToString);
@@ -999,6 +1036,7 @@ begin
         List := ConsumeRelativeSelectorList(Stream, Mine);
         if (List = nil) or not Stream.AtEnd then Exit;
         Selector.SetSelectorList(List);
+        { What the check of :has() can remember for later depends on these two. }
         if kContainsPseudo in Mine then Selector.SetContainsPseudoInsideHasPseudoClass;
         if kContainsComplexSelector in Mine then
           Selector.SetContainsComplexLogicalCombinationsInsideHasPseudoClass;
@@ -1083,6 +1121,7 @@ begin
         if not Stream.AtEnd then
         begin
           if not (Selector.PseudoType in [kPseudoNthChild, kPseudoNthLastChild]) then Exit;
+          { :nth-child(2 of .a) counts only the children that have the class a. }
           if (Stream.Peek.GetType <> kIdentToken) or (Stream.Consume.Value <> 'of') then Exit;
           Stream.ConsumeWhitespace;
           Mine := [];
@@ -1112,6 +1151,7 @@ begin
   end;
 end;
 
+{ & stands for the selector of the rule around this one. }
 function TSelectorParser.ConsumeNestingParent(var Stream: TCSSParserTokenStream; var Flags: TResultFlags): Boolean;
 begin
   Stream.Consume;
@@ -1121,12 +1161,14 @@ begin
   Result := True;
 end;
 
+{ What @namespace says without a prefix. * is any. }
 function TSelectorParser.DefaultNamespace: TAtomicString;
 begin
   if (FOptions.Namespaces = nil) or FIgnoreDefaultNamespace then Result := StarAtom
   else Result := FOptions.Namespaces.Default;
 end;
 
+{ The address that a prefix stands for. }
 function TSelectorParser.DetermineNamespace(const Prefix: TAtomicString; HasPrefix: Boolean;
   out URI: TAtomicString): Boolean;
 begin
@@ -1191,6 +1233,7 @@ end;
 
 { for all }
 
+{ All that is there must be selectors. }
 function ParseSelector(var Stream: TCSSParserTokenStream; const Options: TSelectorParserOptions): TCSSSelectors;
 var
   Parser: TSelectorParser;
@@ -1204,6 +1247,7 @@ begin
   else Result := nil;
 end;
 
+{ The selectors at the beginning of a rule. The brace is still there afterwards. }
 function ConsumeSelector(var Stream: TCSSParserTokenStream; const Options: TSelectorParserOptions;
   Observer: TObserveSelector): TCSSSelectors;
 var Parser: TSelectorParser;
@@ -1213,6 +1257,7 @@ begin
   if Parser.ConsumeObservedSelectorList(Stream, Observer) then Result := Parser.TakeFrom(0) else Result := nil;
 end;
 
+{ The selectors of @scope, which are about elements only. }
 function ParseScopeBoundary(var Stream: TCSSParserTokenStream; const Options: TSelectorParserOptions): TCSSSelectors;
 var
   Parser: TSelectorParser;
@@ -1259,6 +1304,7 @@ begin
   Result := True;
 end;
 
+{ For @supports selector(). Here nothing is forgiven: a selector in :is() that is not known is a no. }
 function SupportsComplexSelector(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): Boolean;
 var
   Parser: TSelectorParser;
@@ -1278,6 +1324,8 @@ begin
       if IsUnknownWebKitPseudoElement(Selector) then Exit(False);
 end;
 
+{ 2n+1. For the tokenizer this is a number with a unit and then a number, and there are many ways to write it: n-3 is a
+  single name, for example. So the parts are put together here again. }
 function ConsumeANPlusB(var Stream: TCSSParserTokenStream; out A, B: LongInt): Boolean;
 var
   Token: TCSSParserToken;
@@ -1326,6 +1374,7 @@ begin
   Stream.ConsumeWhitespace;
   if not StartsWithIgnoringAsciiCase(N, 'n') then Exit;
   if (Length(N) > 1) and (N[2] <> '-') then Exit;
+  { n-5 as one name. }
   if Length(N) > 2 then Exit(StringToInt(SV(Copy(N, 2, MaxInt)), B));
   if Length(N) = 1 then Sign := kNoSign else Sign := kMinusSign;
   if (Sign = kNoSign) and (Stream.Peek.GetType = kDelimiterToken) then
@@ -1335,6 +1384,7 @@ begin
     else
       Exit;
     end;
+  { 2n alone. }
   if (Sign = kNoSign) and (Stream.Peek.GetType <> kNumberToken) then Exit(True);
   { a number, and only one sign }
   if (Stream.Peek.GetType <> kNumberToken) or (Stream.Peek.GetNumericValueType <> kIntegerValueType) then Exit;
@@ -1344,6 +1394,8 @@ begin
   Result := True;
 end;
 
+{ What getComputedStyle() and animations take as their second argument, as "::before". Argument is the name in the
+  parentheses, if it has some. }
 function ParsePseudoElement(const Text: UnicodeString; out Argument: TAtomicString): TPseudoId;
 var
   Stream: TCSSParserTokenStream;

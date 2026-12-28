@@ -73,7 +73,7 @@ const
 
 { --- positions }
 
-{ Horizontal and Vertical: is there already something that must be this? }
+{ One of the parts that a position is made of. }
 function PositionComponent(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Unitless: TUnitlessQuirk;
   var Horizontal, Vertical: Boolean): TCSSValue;
 begin
@@ -110,6 +110,7 @@ begin
   Result := IsWord(Value, [TCSSValueID.kTop, TCSSValueID.kBottom]);
 end;
 
+{ Two parts as X and Y. The words may stand the wrong way round, as in top left. }
 function PositionOf(A, B: TCSSValue): TCSSPosition;
 begin
   if B = nil then B := TCSSIdentifierValue.Create(TCSSValueID.kCenter);
@@ -125,7 +126,7 @@ begin
   end;
 end;
 
-{ all are words, or a length after the side that it is from }
+{ Three or four parts, such as right 10px bottom 20%. }
 function PositionOfSides(const Values: array of TCSSValue): TCSSPosition;
 var I: SizeInt; Side, Center, Value: TCSSValue;
 begin
@@ -161,6 +162,7 @@ var
   V1, V2, V3, V4: TCSSValue;
   AfterFirst, AfterSecond: TCSSParserTokenStream.TState;
 
+  { The next part, or nil if what follows is none. }
   function Next: TCSSValue;
   begin
     Result := PositionComponent(Stream, Context, Unitless, Horizontal, Vertical);
@@ -226,6 +228,8 @@ begin
   else Position := PositionOfSides([V1, V2, V3, V4]);
 end;
 
+{ A position of one to four parts. Three: whether three are good, which is so only for backgrounds, where it was always
+  allowed. What does not belong to it is left in the stream. }
 function ConsumePosition(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Unitless: TUnitlessQuirk;
   Three: Boolean): TCSSValue;
 var Position: TCSSPosition;
@@ -234,6 +238,7 @@ begin
   Result := TCSSValuePair.Create(Position.X, Position.Y, TIdenticalValuesPolicy.kKeepIdenticalValues);
 end;
 
+{ The form that the older gradients take. }
 function ConsumeOneOrTwoValuedPosition(var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   out Position: TCSSPosition): Boolean;
 var Horizontal, Vertical: Boolean; First, Second: TCSSValue;
@@ -251,6 +256,7 @@ begin
   Result := True;
 end;
 
+{ One half of a background's position. Start and Finish are the words of its direction. }
 function ConsumeBackgroundPositionLonghand(var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   Start, Finish: TCSSValueID): TCSSValue;
 var Origin: TCSSIdentifierValue;
@@ -263,6 +269,7 @@ begin
   else Result := TCSSValuePair.Create(Origin, Result, TIdenticalValuesPolicy.kDropIdenticalValues);
 end;
 
+{ The same for the older properties, where a word turns into a percentage at once. }
 function ConsumePositionLonghand(var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   Start, Finish: TCSSValueID): TCSSValue;
 var ID: TCSSValueID; Percent: LongInt;
@@ -279,6 +286,7 @@ end;
 
 { --- gradients. Each is within its parentheses }
 
+{ -webkit-gradient() is the first gradient there was. Its points are numbers without units, percentages or words. }
 function DeprecatedGradientPoint(var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   Start, Finish: TCSSValueID): TCSSPrimitiveValue;
 var Percent: LongInt;
@@ -320,10 +328,11 @@ begin
   Stream.ConsumeWhitespace;
 end;
 
+{ -webkit-gradient(linear, left top, left bottom, from(red), to(blue)). }
 function DeprecatedGradient(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var IsRadial: Boolean; Gradient: TCSSGradientValue; Stop: TCSSGradientColorStop;
 
-  { Radius stays nil for a linear one }
+  { One point, and for a radial gradient also the radius of the circle around it. }
   function Point(out X, Y, Radius: TCSSPrimitiveValue): Boolean;
   begin
     Radius := nil;
@@ -353,11 +362,13 @@ begin
   Result := Gradient;
 end;
 
+{ Where a colour is on a straight gradient or one from a center. }
 function GradientLengthOrPercent(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSPrimitiveValue;
 begin
   Result := ConsumeLengthOrPercent(Stream, Context, kAll);
 end;
 
+{ Where a colour is on a gradient that runs round a point. }
 function GradientAngleOrPercent(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSPrimitiveValue;
 begin
   case Stream.Peek.GetType of
@@ -371,7 +382,8 @@ end;
 
 type TConsumeOffset = function(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSPrimitiveValue;
 
-{ gives Gradient, or nil if there is an error }
+{ The colours with their places. A place between two commas without a colour is a hint, which says where the middle
+  between its neighbours is. }
 function WithColorStops(Gradient: TCSSGradientValue; var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   ConsumeOffset: TConsumeOffset): TCSSValue;
 var HintsAllowed, PreviousWasHint: Boolean; Stop: TCSSGradientColorStop;
@@ -395,6 +407,7 @@ begin
   if PreviousWasHint then Result := nil else Result := Gradient;
 end;
 
+{ -webkit-radial-gradient(). Center, form and size stand in another order there. }
 function PrefixedRadialGradient(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; IsRepeating: Boolean):
   TCSSValue;
 var Center: TCSSPosition; Shape, Size: TCSSIdentifierValue; Width, Height: TCSSPrimitiveValue;
@@ -438,6 +451,7 @@ begin
   Result := Space <> TColorSpace.kNone;
 end;
 
+{ True also if there is nothing of the kind. }
 function TInterpolation.Read(var Stream: TCSSParserTokenStream): Boolean;
 begin
   Result := ConsumeColorInterpolationSpace(Stream, Space, Method);
@@ -489,10 +503,12 @@ begin
   if (Shape <> nil) and (Shape.ValueID = TCSSValueID.kCircle) and (Height <> nil) then Exit;
   if (Shape <> nil) and (Shape.ValueID = TCSSValueID.kEllipse) and (Width <> nil) and (Height = nil) then Exit;
   if (Height = nil) and (Width <> nil) and Width.IsPercentage then Exit;
+  { Sizes that depend on the layout, such as those with anchor-size(), cannot be used in a picture. }
   Result := ((Width = nil) or Width.IsResolvableBeforeLayout) and
     ((Height = nil) or Height.IsResolvableBeforeLayout);
 end;
 
+{ radial-gradient(circle at center in oklch, red, blue). }
 function RadialGradient(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; IsRepeating: Boolean):
   TCSSValue;
 var Interpolation: TInterpolation; Shape, Size: TCSSIdentifierValue; Width, Height: TCSSPrimitiveValue;
@@ -515,6 +531,7 @@ begin
   Result := WithColorStops(Gradient, Stream, Context, @GradientLengthOrPercent);
 end;
 
+{ linear-gradient(to right, red, blue). The prefixed kind says left where the new one says to right. }
 function LinearGradient(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; IsRepeating: Boolean;
   GradientType: TCSSGradientType): TCSSValue;
 var Interpolation: TInterpolation; Angle: TCSSPrimitiveValue; EndX, EndY: TCSSIdentifierValue; CommaExpected: Boolean;
@@ -533,6 +550,7 @@ begin
       if (EndX = nil) and (EndY = nil) then
       begin
         if GradientType = TCSSGradientType.kLinear then Exit(nil);
+        { Nothing was said, so the prefixed one runs from the top down. }
         EndY := TCSSIdentifierValue.Create(TCSSValueID.kTop);
         CommaExpected := False;
       end
@@ -546,6 +564,7 @@ begin
   Result := WithColorStops(Gradient, Stream, Context, @GradientLengthOrPercent);
 end;
 
+{ conic-gradient(from 45deg at center, red, blue). }
 function ConicGradient(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; IsRepeating: Boolean):
   TCSSValue;
 var Interpolation: TInterpolation; FromAngle: TCSSPrimitiveValue; Center: TCSSPosition;
@@ -574,6 +593,7 @@ end;
 
 { --- pictures }
 
+{ -webkit-cross-fade(one, other, 50%). }
 function DeprecatedCrossFade(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var FromImage, ToImage: TCSSValue; Percentage: TCSSPrimitiveValue;
 begin
@@ -589,12 +609,14 @@ begin
   Result := TCSSCrossfadeValue.Create(FromImage, ToImage, Percentage);
 end;
 
+{ image(red): a colour as a picture. }
 function ColorImage(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeColor(Stream, Context);
   if Result <> nil then Result := TCSSColorImageValue.Create(Result);
 end;
 
+{ Is it a function that makes a picture? }
 function IsGeneratedImage(ID: TCSSValueID): Boolean;
 begin
   case ID of
@@ -607,6 +629,7 @@ begin
   end;
 end;
 
+{ What stands in the brackets of one of these functions. }
 function GeneratedImageArguments(ID: TCSSValueID; var Stream: TCSSParserTokenStream; Context: TCSSParserContext):
   TCSSValue;
 const kPrefixed = TCSSGradientType.kPrefixedLinear;
@@ -629,6 +652,7 @@ begin
   end;
 end;
 
+{ type("image/avif"), which tells what kind of file it is, so that one that cannot be shown is not even fetched. }
 function ImageSetType(var Stream: TCSSParserTokenStream): TCSSImageSetTypeValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Name: TCSSStringValue;
 begin
@@ -642,6 +666,7 @@ begin
   if Result <> nil then Stream.ConsumeWhitespace;
 end;
 
+{ image-set("a.png" 1x, "b.png" 2x). There a plain string is an address too, but another image-set() is not allowed. }
 function ImageSetArguments(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Kinds: TImageKinds):
   TCSSValue;
 var ImageSet: TCSSImageSetValue; Image: TCSSValue; MimeType: TCSSImageSetTypeValue; Resolution: TCSSPrimitiveValue;
@@ -654,6 +679,7 @@ begin
     if Image = nil then Exit(nil);
     MimeType := ImageSetType(Stream);
     Resolution := ConsumeResolution(Stream, Context);
+    { The choice is made when it is parsed, so the resolution must be known. }
     if (Resolution <> nil) and not Resolution.GetValueIfKnown(Known) then Exit(nil);
     if MimeType = nil then MimeType := ImageSetType(Stream);
     ImageSet.Append(TCSSImageSetOptionValue.Create(Image, Resolution, MimeType));
@@ -661,6 +687,7 @@ begin
   Result := ImageSet;
 end;
 
+{ An address, a gradient or another function that gives a picture. Kinds says which of them are allowed. }
 function ConsumeImage(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Kinds: TImageKinds): TCSSValue;
 var Token: TCSSParserToken; Modifiers: TCSSUrlRequestModifiers; ID: TCSSValueID;
   Guard: TCSSParserTokenStream.TRestoringBlockGuard; IsImageSet: Boolean;
@@ -696,6 +723,8 @@ end;
 
 { --- shapes }
 
+{ The radii of four corners, horizontal and vertical. TwoAreOneCorner: -webkit-border-radius: 1px 2px means the two
+  radii of all corners, not two pairs of corners. }
 function ConsumeRadii(out Horizontal, Vertical: TCSSRadii; var Stream: TCSSParserTokenStream;
   Context: TCSSParserContext; TwoAreOneCorner: Boolean): Boolean;
 
@@ -748,12 +777,14 @@ begin
     ConsumePosition(Stream, Context, TUnitlessQuirk.kForbid, False, Center);
 end;
 
+{ A word for how far it is to the sides, or a length. }
 function ShapeRadius(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [TCSSValueID.kClosestSide, TCSSValueID.kFarthestSide]);
   if Result = nil then Result := ConsumeLengthOrPercent(Stream, Context, kNonNegative);
 end;
 
+{ circle(10px at center). }
 function CircleArguments(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Radius: TCSSValue; Center: TCSSPosition;
 begin
@@ -762,6 +793,7 @@ begin
   Result := TCSSBasicShapeEllipseValue.CreateCircle(Radius, Center.X, Center.Y);
 end;
 
+{ ellipse(10px 20px at center). There are two radii or none. }
 function EllipseArguments(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var RadiusX, RadiusY: TCSSValue; Center: TCSSPosition;
 begin
@@ -776,6 +808,7 @@ begin
   Result := TCSSBasicShapeEllipseValue.Create(RadiusX, RadiusY, Center.X, Center.Y);
 end;
 
+{ polygon(evenodd, 0 0, 100% 0, 50% 100%). The corners are kept as one list of X and Y in turn. }
 function PolygonArguments(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Rule: TCSSIdentifierValue; Rounding, X, Y: TCSSPrimitiveValue; Polygon: TCSSBasicShapePolygonValue;
 begin
@@ -799,7 +832,7 @@ begin
   Result := Polygon;
 end;
 
-{ inset(), rect() and xywh() }
+{  }
 function BoxArguments(ID: TCSSValueID; var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Sides: array[0..3] of TCSSValue; Horizontal, Vertical: TCSSRadii; Corners: TCSSCornerRadii; I: LongInt;
   Range: TCSSValueRange;
@@ -811,6 +844,7 @@ begin
     if (ID = TCSSValueID.kXywh) and (I > 1) then Range := kNonNegative;
     Sides[I] := ConsumeLengthOrPercent(Stream, Context, Range);
     if (Sides[I] = nil) and (ID = TCSSValueID.kRect) then Sides[I] := ConsumeIdent(Stream, [TCSSValueID.kAuto]);
+    { Only inset() may have less than four values. }
     if Sides[I] <> nil then Continue;
     if (ID <> TCSSValueID.kInset) or (I = 0) then Exit(nil);
     Complete4Sides(Sides);
@@ -830,6 +864,7 @@ begin
   else Result := TCSSBasicShapeXYWHValue.Create(Sides[0], Sides[1], Sides[2], Sides[3], Corners);
 end;
 
+{ One of the functions that describe a form. WithRectangles: are rect() and xywh() known here? }
 function ConsumeBasicShape(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; WithRectangles: Boolean):
   TCSSValue;
 var ID: TCSSValueID; Guard: TCSSParserTokenStream.TRestoringBlockGuard;

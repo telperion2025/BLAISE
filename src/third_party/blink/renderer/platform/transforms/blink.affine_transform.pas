@@ -66,6 +66,7 @@ implementation
 uses
   Math, blink.math_functions;
 
+{ Never infinite and never "not a number". }
 function ToSingle(X: Double): Single;
 begin
   if IsNaN(X) then
@@ -73,6 +74,7 @@ begin
   Result := ClampToFloat(X);
 end;
 
+{ A, B, C, D, E and F as in matrix(a, b, c, d, e, f): X becomes A * X + C * Y + E, and Y becomes B * X + D * Y + F. }
 class operator TAffineTransform.Initialize(var M: TAffineTransform);
 begin
   M.A := 1;
@@ -108,6 +110,7 @@ begin
   Result := Create(X, 0, 0, Y, 0, 0);
 end;
 
+{ What a transform in space does to things in the plane. }
 class function TAffineTransform.From(const M: TTransform): TAffineTransform;
 begin
   Result := Create(M.RC[0, 0], M.RC[1, 0], M.RC[0, 1], M.RC[1, 1], M.RC[0, 3], M.RC[1, 3]);
@@ -118,6 +121,7 @@ begin
   Result := (M.A = N.A) and (M.B = N.B) and (M.C = N.C) and (M.D = N.D) and (M.E = N.E) and (M.F = N.F);
 end;
 
+{ First N, then M. }
 class operator TAffineTransform.Multiply(const M, N: TAffineTransform): TAffineTransform;
 begin
   if M.IsIdentityOrTranslation then
@@ -127,6 +131,7 @@ begin
       M.A * N.E + M.C * N.F + M.E, M.B * N.E + M.D * N.F + M.F);
 end;
 
+{ This and those that follow happen before what is already there, as with several functions in a row in "transform". }
 procedure TAffineTransform.Translate(X, Y: Double);
 begin
   E := E + (X * A + Y * C);
@@ -178,6 +183,7 @@ begin
   Shear(0, Tan(Degrees * (Pi / 180)));
 end;
 
+{ Other comes first. }
 procedure TAffineTransform.PreConcat(const Other: TAffineTransform);
 var
   M: TAffineTransform;
@@ -186,6 +192,7 @@ begin
   Self := M;
 end;
 
+{ Other comes last. }
 procedure TAffineTransform.PostConcat(const Other: TAffineTransform);
 var
   M: TAffineTransform;
@@ -194,6 +201,7 @@ begin
   Self := M;
 end;
 
+{ Only the way that things are moved gets longer. }
 procedure TAffineTransform.Zoom(By: Double);
 begin
   E := E * By;
@@ -227,6 +235,7 @@ begin
   Result := IsNormal(Determinant);
 end;
 
+{ The way back, or no change at all if there is none. }
 function TAffineTransform.Inverse: TAffineTransform;
 var
   Whole: Double;
@@ -254,6 +263,7 @@ begin
   Result := TPointF.Create(ToSingle(A * P.X + C * P.Y + E), ToSingle(B * P.X + D * P.Y + F));
 end;
 
+{ The smallest upright rectangle that holds all four corners. }
 function TAffineTransform.MapRect(const R: TRectF): TRectF;
 var
   P: array[0..3] of TPointF;

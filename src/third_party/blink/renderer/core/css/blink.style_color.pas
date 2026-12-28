@@ -53,6 +53,7 @@ uses
 
 type Kw = TCSSValueID;
 
+{ The words for colours stand in three places of the list of words. }
 function IsColorKeyword(Word: TCSSValueID): Boolean;
 begin
   Result := ((Word >= Kw.kAqua) and (Word <= Kw.kInternalCurrentSearchTextColor)) or
@@ -64,6 +65,8 @@ begin
   Result := (Value is TCSSIdentifierValue) and (TCSSIdentifierValue(Value).ValueID = Kw.kCurrentcolor);
 end;
 
+{ Such a colour is kept as an expression, because currentcolor is the one of the element that uses it. For inherited
+  values that may be another one than the element where it was set. }
 function DependsOnCurrentColor(Value: TCSSValue): Boolean;
 begin
   if Value is TCSSColorMixValue then
@@ -77,6 +80,8 @@ begin
     Result := IsCurrentColor(Value);
 end;
 
+{ The colours of the system. They are the same everywhere here, so that a page does not learn how the user has set
+  theirs. }
 function SystemColor(Word: TCSSValueID; IsDark: Boolean): TRGBA32;
 
   function Either(Light, Dark: TRGBA32): TRGBA32;
@@ -111,12 +116,14 @@ begin
   end;
 end;
 
+{ A colour with a name, or one of the system. }
 function ColorFromKeyword(Word: TCSSValueID; IsDark: Boolean): TColor;
 begin
   if not Result.SetNamedColor(TStringView.Create(GetCSSValueName(Word))) then
     Result := TColor.FromRGBA32(SystemColor(Word, IsDark));
 end;
 
+{ Those that a page can set with attributes of its body, such as link and text. }
 function ColorOfPage(Word: TCSSValueID; const Context: TColorContext): TColor;
 
   function Choose(const Own: TOptional<TColor>; Light, Dark: TRGBA32): TColor;
@@ -163,6 +170,7 @@ begin
   Result := TCSSMathFunctionValue.Create(TCSSMathExpressionNode.Create(Calculation), TCSSValueRange.kAll);
 end;
 
+{ What currentcolor is taken for where there is none in the value. }
 function Black: TColor;
 begin
   Result := TColor.FromRGBA32($FF000000);
@@ -175,6 +183,7 @@ begin
   if IsKnown then Result := TCSSColor.Create(ResolveColor(Value, Black));
 end;
 
+{ Works out everything but currentcolor. light-dark() is decided here, too. }
 function ComputeParts(Value: TCSSValue; const Context: TColorContext): TCSSValue;
 var
   First, Second: TCSSValue;
@@ -212,6 +221,7 @@ begin
     Mix := TCSSColorMixValue(Value);
     First := ComputeParts(Mix.Color1, Context);
     Second := ComputeParts(Mix.Color2, Context);
+    { Percentages that do not add up to 100 are made to; what is missing makes the colour transparent. }
     TCSSColorMixValue.NormalizePercentages(Mix.Percentage1, Mix.Percentage2, Amount, Alpha, Context.Resolver);
     Exit(Finish(TCSSColorMixValue.Create(First, Second,
       TCSSNumericLiteralValue.Create(100 * (1 - Amount) * Alpha, TUnitType.kPercentage),
@@ -245,6 +255,7 @@ begin
     Result.ConvertToColorSpace(TColorSpace.kSRGB, Result.ColorSpace <> TColorSpace.kSRGBLegacy);
 end;
 
+{ The computed value: a colour if it is known, and otherwise an expression with currentcolor in it. }
 function ComputeColor(Value: TCSSValue; const Context: TColorContext): TCSSValue;
 begin
   while Value is TCSSLightDarkValuePair do
@@ -259,6 +270,7 @@ end;
 { WCAG's: https://www.w3.org/TR/WCAG20/#relativeluminancedef }
 function RelativeLuminance(const Color: TColor): Single;
 
+  { A part of the colour as an amount of light. }
   function Linear(Shift: LongInt): Single;
   begin
     Result := ((Color.Rgb shr Shift) and $FF) / 255;
@@ -269,6 +281,7 @@ begin
   Result := 0.2126 * Linear(16) + 0.7152 * Linear(8) + 0.0722 * Linear(0);
 end;
 
+{ rgb(from red r g calc(b + 1)): the parts of the first colour have names, with which the new one is worked out. }
 function ResolveRelative(Value: TCSSRelativeColorValue; Origin: TColor): TColor;
 var
   Space: TColorSpace;
@@ -279,6 +292,8 @@ var
   Word: TColorChannelKeyword;
   I: LongInt;
 
+  { One part of the new colour. WholeIs is what 100% stands for, which is not a number where percentages are not
+    allowed. }
   function Evaluate(Channel: TCSSValue; WholeIs: Double): TOptional<Double>;
   var
     ID: TCSSValueID;
@@ -312,6 +327,7 @@ begin
   Input.HasColorChannels := True;
   for Word := Low(Word) to High(Word) do
   begin
+    { The names of the parts depend on the space: r, g and b, or l, c and h. }
     for I := 0 to 2 do
       if ColorChannelKeywordToCSSValueID(Word) = Names.ChannelName[I] then
       begin
@@ -320,6 +336,7 @@ begin
           1: Input.ColorChannels[Word] := Origin.Param1;
           2: Input.ColorChannels[Word] := Origin.Param2;
         end;
+        { Within TColor these go up to 1, and in CSS up to 100. }
         if (I > 0) and (Space in [TColorSpace.kHSL, TColorSpace.kHWB]) then
           Input.ColorChannels[Word] := Input.ColorChannels[Word] * 100;
       end;
@@ -333,6 +350,7 @@ begin
   Result := ColorFromChannels(Space, Channels, Alpha);
 end;
 
+{ A colour for what ComputeColor left over, now that currentcolor is known. }
 function ResolveParts(Value: TCSSValue; const CurrentColor: TColor): TColor;
 var Luminance: Single;
 begin
@@ -345,6 +363,7 @@ begin
       ResolveParts(TCSSRelativeColorValue(Value).OriginColor, CurrentColor)));
   if Value is TCSSContrastColorValue then
   begin
+    { Black or white, whichever can be read better on it. }
     Luminance := RelativeLuminance(ResolveParts(TCSSContrastColorValue(Value).Color, CurrentColor)) + 0.05;
     if Luminance / 0.05 > 1.05 / Luminance then Exit(Black);
     Exit(TColor.FromRGBA32($FFFFFFFF));

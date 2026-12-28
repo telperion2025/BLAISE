@@ -247,6 +247,8 @@ begin
 end;
 
 function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
+const
+  kFirstRead = 64 * 1024;
 var
   h: cint;
   Got, Size: TSSize;
@@ -254,20 +256,22 @@ begin
   Bytes := '';
   h := fpOpen(Name, O_RDONLY);
   if h < 0 then Exit(False);
-  { one byte more than allowed, so that a file that is too big shows }
-  SetLength(Bytes, MaxSize + 1);
+  { It grows as it is read. Room for the largest size that is allowed would take all the memory of a small computer: on
+    GIOCONDA memory counts as used as soon as it is asked for. }
   Size := 0;
   { files in /proc do not know their size, so just read until nothing comes }
   repeat
-    Got := fpRead(h, @Bytes[Size + 1], MaxSize + 1 - Size);
-    if (Got < 0) and (fpGetErrno = ESysEINTR) then Continue;
+    { one byte more than allowed, so that a file that is too big shows }
+    if Size = Length(Bytes) then SetLength(Bytes, Min(Max(2 * Size, kFirstRead), Int64(MaxSize) + 1));
+    Got := fpRead(h, @Bytes[Size + 1], Length(Bytes) - Size);
     if Got > 0 then Inc(Size, Got);
-  until (Got <= 0) or (Size > MaxSize);
+  until (Got = 0) or (Got < 0) and (fpGetErrno <> ESysEINTR) or (Size > MaxSize);
   fpClose(h);
   { Got is 0 only at the real end }
   Result := (Got = 0) and (Size <= MaxSize);
   if not Result then Size := 0;
-  SetLength(Bytes, Size);
+  { a copy, as making it shorter could keep the memory behind it }
+  Bytes := Copy(Bytes, 1, Size);
 end;
 
 { ---- connections ---- }

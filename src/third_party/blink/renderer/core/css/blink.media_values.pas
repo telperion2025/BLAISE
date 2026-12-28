@@ -75,6 +75,7 @@ type
 
 { --- TMediaValuesData --- }
 
+{ What media queries can ask about, for an ordinary screen with a mouse. Callers change what is different. }
 class function TMediaValuesData.Create(Width, Height: LongInt): TMediaValuesData;
 begin
   Result := Default(TMediaValuesData);
@@ -111,6 +112,7 @@ begin
   FData := Data;
 end;
 
+{ In media queries, 1em is the size that the user chose, and not one of the page. }
 function TMediaValues.FontUnit(Which: TFontUnit; OfRoot: Boolean; Zoom: Single): Single;
 begin
   case Which of
@@ -135,6 +137,7 @@ begin
   Result := FData.ViewportHeight;
 end;
 
+{ There is no container for a media query, so the window takes its place. }
 function TMediaValues.ContainerWidth: Double;
 begin
   Result := FData.ViewportWidth;
@@ -162,6 +165,7 @@ begin
   Result := True;
 end;
 
+{ Nothing is scrolled as far as a media query knows. }
 function TMediaValues.MatchesScrollState(Feature: TMediaFeature; Value: TCSSValueID): Boolean;
 begin
   Result := Value = Kw.kNone;

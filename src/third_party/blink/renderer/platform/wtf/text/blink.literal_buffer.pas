@@ -40,6 +40,7 @@ type
 
 implementation
 
+{ A text that grows character by character, and that keeps its memory when it is emptied. }
 class operator TLiteralBuffer.Initialize(var B: TLiteralBuffer);
 begin
   B.FSize := 0;
@@ -53,6 +54,7 @@ begin
   Dest.FSize := Source.FSize;
 end;
 
+{ Takes more than is needed, so that it seldom has to. }
 procedure TLiteralBuffer.Grow(Wanted: SizeInt);
 begin
   if Wanted > Length(FData) then SetLength(FData, Wanted + Wanted div 2 + 32);
@@ -99,6 +101,7 @@ begin
   end;
 end;
 
+{ The array stays for the next text. }
 procedure TLiteralBuffer.Clear;
 begin
   FSize := 0;

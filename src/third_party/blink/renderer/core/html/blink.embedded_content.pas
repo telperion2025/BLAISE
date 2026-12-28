@@ -89,6 +89,7 @@ begin
   Result := False;
 end;
 
+{ Types that are shown as a page of their own. }
 function IsFrameMimeType(const MimeType: UnicodeString): Boolean;
 begin
   Result := (Copy(MimeType, 1, 5) = 'text/') or (MimeType = 'application/xhtml+xml') or
@@ -97,6 +98,8 @@ begin
     (Copy(MimeType, 1, 6) = 'audio/') or (Copy(MimeType, 1, 6) = 'video/');
 end;
 
+{ Only a guess from the ending of the name, for embeds and objects that do not name a type. What the server says comes
+  later. }
 function MimeTypeOfUrl(const Url: UnicodeString): UnicodeString;
 const
   kEndings: array[0..22, 0..1] of UnicodeString = (('jpg', 'image/jpeg'), ('jpeg', 'image/jpeg'),
@@ -111,6 +114,7 @@ var
   I, At: SizeInt;
 begin
   Result := '';
+  { These carry their type with them. }
   if StartsWithIgnoringAsciiCase(Url, 'data:') then
   begin
     At := Pos(',', Url);
@@ -139,6 +143,7 @@ begin
       Exit(kEndings[I, 1]);
 end;
 
+{ The old name with a prefix still counts, if the new one is missing. }
 function HrefOfSVG(Element: TElement): UnicodeString;
 begin
   if Element.HasAttribute(TQualifiedName(kSVGHrefAttr)) then
@@ -147,6 +152,7 @@ begin
     Result := UnicodeString(Element.GetAttribute(kXLinkHrefAttr));
 end;
 
+{ Each element has another name for the same attribute. }
 function EmbeddedUrl(Element: TElement): UnicodeString;
 var
   Attr: THTMLAttr;
@@ -161,7 +167,7 @@ begin
   Result := StripLeadingAndTrailingHTMLSpaces(Attribute(Element, Attr));
 end;
 
-{ has it more than spaces and param elements in it? }
+{ What stands between the tags of an <object> is shown if the object cannot be. }
 function HasFallbackContent(Element: TElement): Boolean;
 var
   Child: TNode;
@@ -181,6 +187,7 @@ begin
   Result := False;
 end;
 
+{ Decides as Chromium does what an <object> or <embed> shows: a picture, a page, what is in it, or nothing. }
 function KindOfEmbedded(Element: TElement; IsThere: Boolean): TEmbeddedKind;
 var
   IsObject: Boolean;
@@ -210,6 +217,8 @@ begin
     Result := TEmbeddedKind.kFrame;
 end;
 
+{ Which file is it for an <img>? Goes through the <source> elements before it in a <picture>, and takes the first one
+  whose type and media query fit. Without one the attributes of the <img> itself decide. }
 function SourceOfImage(Image: TElement; Context: TCSSParserContext; Evaluator: TMediaQueryEvaluator): TImageSource;
 
   function SourceSize(Element: TElement): Single;

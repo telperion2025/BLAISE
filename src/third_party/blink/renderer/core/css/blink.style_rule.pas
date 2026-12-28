@@ -331,6 +331,7 @@ begin
   for I := 0 to High(Rules) do Visitor.Trace(Rules[I]);
 end;
 
+{ A name of several parts, as in @layer base.buttons. One without a name has an empty part, which nobody can write. }
 function LayerNameText(const Name: TLayerName): UnicodeString;
 var I: SizeInt;
 begin
@@ -342,6 +343,8 @@ begin
   end;
 end;
 
+{ All texts are made anew from what was understood, and always written in the same way, as scripts expect it from
+  cssText. }
 function SerializeURI(const Address: UnicodeString; const Modifiers: UnicodeString = ''): UnicodeString;
 begin
   Result := 'url(' + SerializeString(Address) + Modifiers + ')';
@@ -355,6 +358,7 @@ end;
 
 { --- TStyleRuleBase --- }
 
+{ Only ordinary rules have selectors. }
 function TStyleRuleBase.FirstSelector: PCSSSelector;
 begin
   Result := nil;
@@ -368,6 +372,7 @@ begin
   FProperties := Properties;
 end;
 
+{ The heap has to know what a rule holds, or it would be thrown away. }
 procedure TStyleRule.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(FSelectors);
@@ -387,6 +392,8 @@ end;
 
 { --- TStyleRuleNestedDeclarations --- }
 
+{ Declarations that come after a nested rule, such as a "color: red" at the end of a rule that has others in it. They
+  form a rule of their own, so that the order stays right. }
 constructor TStyleRuleNestedDeclarations.Create(NestingType: TCSSNestingType; InnerRule: TStyleRule);
 begin
   FNestingType := NestingType;
@@ -432,6 +439,7 @@ begin
   Result := '@media ' + FMediaQueries.MediaText;
 end;
 
+{ The answer is known when the sheet is read, and never changes. }
 constructor TStyleRuleSupports.Create(const ConditionText: UnicodeString; ConditionIsSupported: Boolean; const
   ChildRules: TStyleRules);
 begin
@@ -489,6 +497,7 @@ begin
   Visitor.Trace(FStyleScope);
 end;
 
+{ @scope (.card) to (.content): from the one, and not into the other. }
 function TStyleRuleScope.PreludeText: UnicodeString;
 begin
   Result := '@scope';
@@ -532,6 +541,8 @@ begin
   Visitor.Trace(FImplicitRoot);
 end;
 
+{ A @scope in a @scope only counts within the outer one. ImplicitRoot is the element that a style sheet without a start
+  is for, which is the one around its <style>. }
 function TStyleScope.CopyWithParent(Parent: TStyleScope; ImplicitRoot: TElement): TStyleScope;
 begin
   Result := TStyleScope.Create(FFrom, FTo);
@@ -613,6 +624,7 @@ begin
   FKeys := Keys;
 end;
 
+{ "from" and "to" become 0% and 100%. }
 function TStyleRuleKeyframe.PreludeText: UnicodeString;
 var Key: TKeyframeOffset;
 begin
@@ -642,6 +654,7 @@ end;
 
 { --- TStyleRuleImport --- }
 
+{ The sheet itself comes later: it still has to be fetched. }
 constructor TStyleRuleImport.Create(const Href: UnicodeString; const Modifiers: TCSSUrlRequestModifiers; const
   Layer: TLayerName; MediaQueries: TMediaQuerySet);
 begin
@@ -682,6 +695,7 @@ end;
 
 { --- TStyleRuleOther --- }
 
+{ Rules that are read and kept, but have no effect here. }
 constructor TStyleRuleOther.Create(Kind: TOtherRuleKind);
 begin
   FKind := Kind;
@@ -715,11 +729,13 @@ begin
   Result := FRules[Index];
 end;
 
+{ FRules may be longer than what it holds. }
 function TStyleSheetContents.AllRules: TStyleRules;
 begin
   Result := Copy(FRules, 0, FCount);
 end;
 
+{ For insertRule and deleteRule: all the rest is worked out again from the new list. }
 procedure TStyleSheetContents.ReplaceRules(const Rules: TStyleRules);
 var
   Rule: TStyleRuleBase;
@@ -735,6 +751,8 @@ begin
   end;
 end;
 
+{ Makes room for twice as many whenever it is full, so that a sheet with ten thousand rules is not copied ten thousand
+  times. }
 procedure TStyleSheetContents.ParserAppendRule(Rule: TStyleRuleBase);
 begin
   if Rule is TStyleRuleNamespace then

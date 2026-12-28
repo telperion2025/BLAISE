@@ -15,6 +15,7 @@ implementation
 
 uses base.base64, base.strings.string_view;
 
+{ The contents of an address that begins with "data:". False if it has no comma, is empty or is broken. }
 function ReadDataUrl(const Url: TGURL; out Data: TBytes): Boolean;
 var Text, Bytes: RawByteString; Comma, I, Count: LongInt; IsBase64: Boolean;
 
@@ -38,6 +39,7 @@ begin
   SetLength(Bytes, Length(Text));
   I := 1;
   Count := 0;
+  { A percent sign without two digits after it is just a percent sign. }
   while I <= Length(Text) do
   begin
     Inc(Count);

@@ -37,16 +37,19 @@ uses blink.atomic_string, blink.string_functions, blink.css_value_keywords, blin
 type
   Kw = TCSSValueID;
 
+{ The word that a value is, or kInvalid for anything else. }
 function WordOf(Value: TCSSValue): TCSSValueID; inline;
 begin
   if Value is TCSSIdentifierValue then Result := TCSSIdentifierValue(Value).ValueID else Result := Kw.kInvalid;
 end;
 
+{ The four letters of a feature or an axis as a number, as fonts hold them. }
 function TagOf(Value: TCSSValue): TFontTag; inline;
 begin
   Result := FontTag(AnsiString(TCSSFontFeatureValue(Value).Tag.Text));
 end;
 
+{ Sorted by tag and each only once, so that two descriptions with the same settings are equal and share their font. }
 function ConvertFontFeatureSettings(Value: TCSSValue; Resolver: TCSSLengthResolver): TFontFeatureSettings;
 var List: TCSSValueList; Item: TFontFeatureValue; I: SizeInt; Place: LongInt;
 begin
@@ -64,6 +67,7 @@ begin
   end;
 end;
 
+{ The same for the axes of variable fonts. }
 function ConvertFontVariationSettings(Value: TCSSValue; Resolver: TCSSLengthResolver): TFontVariationSettings;
 var List: TCSSValueList; Item: TFontVariationAxis; I: SizeInt; Place: LongInt;
 begin
@@ -80,6 +84,7 @@ begin
   end;
 end;
 
+{ How letters stand in vertical text: all upright, all lying, or each script as it is used to. }
 function ComputeFontOrientation(Style: TComputedStyle): TFontOrientation;
 begin
   if (Style.WritingMode <> Kw.kVerticalRl) and (Style.WritingMode <> Kw.kVerticalLr) then Exit(kFontHorizontal);
@@ -92,6 +97,8 @@ end;
 
 { --- families --- }
 
+{ The names in their order. A generic family such as serif keeps its word as a name, and which font that is, is decided
+  when the font is looked for. }
 procedure ConvertFontFamily(Value: TCSSValue; IsInitial: Boolean; var Description: TFontDescription);
 var
   List: TCSSValueList;
@@ -136,6 +143,7 @@ end;
 
 { --- the rest --- }
 
+{ italic and oblique are the same slope here. oblique 10deg gives its own. }
 function ConvertFontStyle(Value: TCSSValue; Resolver: TCSSLengthResolver): TFontSelectionValue;
 begin
   if (WordOf(Value) = Kw.kItalic) or (WordOf(Value) = Kw.kOblique) then Exit(kItalicSlopeValue);
@@ -144,6 +152,8 @@ begin
   Result := kNormalSlopeValue;
 end;
 
+{ font-size-adjust makes fonts equally large to the eye, by the height of an x or another measure. The value -1 says
+  that it is to be taken from the first font. }
 function ConvertFontSizeAdjust(Value: TCSSValue; Resolver: TCSSLengthResolver): TFontSizeAdjust;
 var Metric: TFontSizeAdjustMetric; Amount: TCSSValue;
 begin
@@ -170,6 +180,7 @@ end;
 procedure ConvertVariants(Value: TCSSValue; var Description: TFontDescription);
 var I: SizeInt;
 
+  { One word sets one field. }
   procedure Use(ID: TCSSValueID);
   begin
     with Description do
@@ -221,6 +232,7 @@ begin
   while (Result > 0) and (Words[Result] <> ID) do Dec(Result);
 end;
 
+{ Everything about a style that decides on its font, in one record. It is the key under which fonts are kept. }
 function FontDescriptionOf(Style, Initial: TComputedStyle; Resolver: TCSSLengthResolver): TFontDescription;
 begin
   Result := TFontDescription.Create;
@@ -266,6 +278,8 @@ begin
   Result.WordSpacingLength := Style.WordSpacing;
 end;
 
+{ The font of a style. With font-size-adjust the font is needed twice: first to find out how large its x is, and then in
+  the size that makes up for it. }
 function CreateFont(Style, Initial: TComputedStyle; Resolver: TCSSLengthResolver; Selector: TFontSelector): TFont;
 var Description: TFontDescription; FontData: TSimpleFontData; Aspect, Size: Single;
 begin

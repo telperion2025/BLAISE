@@ -60,6 +60,7 @@ uses
 
 { TSVGLengthContext }
 
+{ Style is that of the element, for em, and RootStyle that of the outermost one, for rem. }
 constructor TSVGLengthContext.Create(Style, RootStyle: TComputedStyle; const Window: TSizeF);
 begin
   inherited Create(1);
@@ -76,6 +77,7 @@ var Style: TComputedStyle;
 begin
   if OfRoot then Style := FRootStyle else Style := FStyle;
   if Style <> nil then Exit(FontUnitOf(Which, Style, Style.Font, Zoom));
+  { Without any style the letters are 16 pixels high. }
   Result := kDefaultSize * Zoom;
   if Which in [TFontUnit.kEx, TFontUnit.kCh] then Result := Result / 2;
 end;
@@ -106,6 +108,7 @@ begin
   Result := (FStyle = nil) or FStyle.IsHorizontalWritingMode;
 end;
 
+{ Percentages are of the width, the height or, for a radius, of the diagonal of the viewport. }
 function TSVGLengthContext.ValueOf(Length: TCSSPrimitiveValue; Mode: TSVGLengthMode): Single;
 var Of_: Single;
 begin
@@ -118,6 +121,7 @@ begin
   Result := FloatValueForLength(Length.ConvertToLength(Self), Of_);
 end;
 
+{ An attribute such as width="10em". Default is for a missing or a wrong one. }
 function ParseSVGLength(const Text: UnicodeString; Default: TCSSPrimitiveValue): TCSSPrimitiveValue;
 var
   Stream: TCSSParserTokenStream;
@@ -129,6 +133,7 @@ begin
   if Value is TCSSPrimitiveValue then Result := TCSSPrimitiveValue(Value) else Result := Default;
 end;
 
+{ Four numbers. False if there is something wrong or the size is below 0. }
 function ParseViewBox(const Text: UnicodeString; out Box: TRectF): Boolean;
 var
   Cursor: TSVGCursor;
@@ -142,6 +147,7 @@ begin
   if Result then Box := TRectF.Create(X, Y, Width, Height);
 end;
 
+{ What the width, height and viewBox of an <svg> say about its size. A percentage says nothing. }
 function NaturalSizingOfSVG(Element: TElement; Style, RootStyle: TComputedStyle; const Window: TSizeF): TNaturalSizing;
 var
   Context: TSVGLengthContext;

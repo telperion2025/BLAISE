@@ -56,6 +56,7 @@ begin
   Result.IsLegacy := False;
 end;
 
+{ Nothing was set. }
 function TContentAlignment.IsNormal: Boolean;
 begin
   Result := (Position = TContentPosition.kNormal) and (Distribution = TContentDistribution.kDefault);
@@ -100,6 +101,7 @@ begin
     Result := TCSSValueID.kInvalid;
 end;
 
+{ Such as "center", "safe center", "last baseline" or "legacy left". }
 function ToSelfAlignment(Value: TCSSValue): TSelfAlignment;
 var
   First: TCSSValueID;
@@ -117,6 +119,7 @@ begin
   end;
 end;
 
+{ Such as "space-between" or "first baseline". }
 function ToContentAlignment(Value: TCSSValue): TContentAlignment;
 var
   Data: TCSSContentDistributionValue;
@@ -145,6 +148,7 @@ begin
   Result.Overflow := ToOverflowAlignment(Data.Overflow);
 end;
 
+{ "normal" means something else in each kind of layout, so the caller says what. }
 function Resolved(const Value: TSelfAlignment; Normal: TItemPosition): TSelfAlignment;
 begin
   if Value.Position in [TItemPosition.kLegacy, TItemPosition.kNormal, TItemPosition.kAuto] then
@@ -153,6 +157,7 @@ begin
     Result := Value;
 end;
 
+{ align-self, or if that is auto, align-items of the parent. }
 function ResolvedAlignSelf(Style: TComputedStyle; Normal: TItemPosition; ParentStyle: TComputedStyle): TSelfAlignment;
 begin
   Result := ToSelfAlignment(Style.AlignSelf);
@@ -161,6 +166,7 @@ begin
   Result := Resolved(Result, Normal);
 end;
 
+{ The same in the other direction. }
 function ResolvedJustifySelf(Style: TComputedStyle; Normal: TItemPosition; ParentStyle: TComputedStyle):
   TSelfAlignment;
 begin

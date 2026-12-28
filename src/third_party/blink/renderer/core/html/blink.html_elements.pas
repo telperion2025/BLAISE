@@ -47,12 +47,15 @@ type
 
 implementation
 
+{ Most templates are empty while they are made, so the fragment comes only when somebody asks for it. It belongs to a
+  document of its own without a window: scripts in a template do not run, and its pictures are not loaded. }
 function THTMLTemplateElement.GetContent: TDocumentFragment;
 begin
   if FContent = nil then FContent := TDocumentFragment.Create(GetDocument.EnsureTemplateDocument);
   Result := FContent;
 end;
 
+{ A copy of a template has a copy of its content too, which no walk through the children would find. }
 procedure THTMLTemplateElement.CopyContentTo(Copy: TNode);
 var
   Other: TDocumentFragment;
@@ -68,12 +71,15 @@ begin
   end;
 end;
 
+{ The content follows into the template document of the new one. }
 procedure THTMLTemplateElement.DidMoveToNewDocument(OldDocument: TDocument);
 begin
   inherited DidMoveToNewDocument(OldDocument);
   if FContent <> nil then GetDocument.EnsureTemplateDocument.AdoptNode(FContent);
 end;
 
+{ Where the parser puts what it finds between the tags. That is another place for a template that stands for a shadow
+  root. }
 function THTMLTemplateElement.InsertionTarget: TDocumentFragment;
 begin
   Result := FParsedInto;
@@ -94,17 +100,20 @@ begin
   Visitor.Trace(FForm);
 end;
 
+{ Controls belong to a form, be it the one around them or one that they name. }
 function THTMLFormAssociatedElement.IsFormAssociated: Boolean;
 begin
   Result := True;
 end;
 
+{ If the form was taken out together with the control, they stay together. }
 procedure THTMLFormAssociatedElement.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   inherited RemovedFrom(InsertionPoint);
   if (FForm <> nil) and (FForm.TreeRoot <> TreeRoot) then FForm := nil;
 end;
 
+{ For the parser, which can connect a control with a form that it is not in: that happens with a form in a table. }
 procedure THTMLFormAssociatedElement.AssociateWithForm(Form: TElement);
 begin
   FForm := Form;

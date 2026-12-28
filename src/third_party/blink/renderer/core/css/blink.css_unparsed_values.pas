@@ -96,6 +96,7 @@ implementation
 
 uses blink.string_view, blink.css_unit_type;
 
+{ A function that the page made with @function. }
 function IsDashedFunctionName(const Token: TCSSParserToken): Boolean;
 var Name: UnicodeString;
 begin
@@ -104,6 +105,8 @@ begin
   Result := (Length(Name) >= 3) and (Name[1] = '-') and (Name[2] = '-');
 end;
 
+{ What a value depends on: the size of the font, for example. The cascade must know it before the value is worked out,
+  to find properties that depend on themselves. }
 function ExtractFeatures(const Token: TCSSParserToken): TVariableDataFeatures;
 begin
   Result := [];
@@ -120,6 +123,7 @@ end;
 
 { TCSSVariableData }
 
+{  }
 constructor TCSSVariableData.Create(const Text: UnicodeString; IsAnimationTainted: Boolean;
   Features: TVariableDataFeatures);
 begin
@@ -134,10 +138,12 @@ begin
   Found := [];
   if HasReferences then Found := [TVariableDataFeature.kReferences];
   Stream.Init(Text);
+  { Used when the text did not come through the parser, which would have found this already. }
   while not Stream.AtEnd do Found := Found + ExtractFeatures(Stream.ConsumeRaw^);
   Create(Text, IsAnimationTainted, Found);
 end;
 
+{ Is there a var(), env() or the like in it? }
 function TCSSVariableData.NeedsVariableResolution: Boolean;
 begin
   Result := TVariableDataFeature.kReferences in FFeatures;
@@ -177,6 +183,7 @@ begin
   inherited Trace(Visitor);
 end;
 
+{ Compared as text, as nothing else is known about it. }
 function TCSSUnparsedDeclarationValue.Equals_(Other: TCSSValue): Boolean;
 begin
   Result := FData.Text = TCSSUnparsedDeclarationValue(Other).FData.Text;
@@ -189,6 +196,7 @@ end;
 
 { TCSSPendingSubstitutionValue }
 
+{ What each longhand gets when its shorthand has a var() in it. Shorthand is taken apart once the value is known. }
 constructor TCSSPendingSubstitutionValue.Create(Shorthand: TCSSPropertyID; Value: TCSSUnparsedDeclarationValue);
 begin
   inherited Create;
@@ -207,6 +215,7 @@ begin
   Result := FValue.Equals_(TCSSPendingSubstitutionValue(Other).FValue);
 end;
 
+{ Scripts see nothing for a single longhand then. }
 function TCSSPendingSubstitutionValue.CssText: UnicodeString;
 begin
   Result := '';

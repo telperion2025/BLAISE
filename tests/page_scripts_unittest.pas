@@ -330,6 +330,18 @@ begin
     'return [e.style.marginTop, e.dataset.x, ...said, o.selectedIndex].join(" ");');
 end;
 
+{ :focus and :focus-visible fit as soon as a script has moved the focus, and the ring is there. }
+procedure PageScriptTest_FocusStyle;
+begin
+  ExpectScript('none auto none',
+    'await new Promise(done => addEventListener("load", done));'#10 +
+    'const e = document.createElement("input"), said = [];'#10 +
+    'document.body.append(e);'#10 +
+    'const look = () => said.push(getComputedStyle(e).outlineStyle);'#10 +
+    'look(); e.focus(); look(); e.blur(); look();'#10 +
+    'return said.join(" ");');
+end;
+
 { --- frames --- }
 
 { A frame is shown as its script has made it, and as other scripts have. }
@@ -384,6 +396,7 @@ begin
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
   TEST('PageScriptTest', 'ModuleScripts', PageScriptTest_ModuleScripts);
   TEST('PageScriptTest', 'Zero', PageScriptTest_Zero);
+  TEST('PageScriptTest', 'FocusStyle', PageScriptTest_FocusStyle);
   TEST('PageScriptTest', 'Frame', PageScriptTest_Frame);
   TEST('PageScriptTest', 'Performance', PageScriptTest_Performance);
   TEST('PageScriptTest', 'ReadableStream', PageScriptTest_ReadableStream);

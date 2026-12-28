@@ -30,6 +30,8 @@ implementation
 uses
   blink.idl, blink.v8_binding;
 
+{ A picture that has been decoded and is ready to be drawn. Its pixels never change, so any number of objects may share
+  them. }
 constructor TImageBitmap.Create(const AImage: ISkImage; AIsClean: Boolean);
 begin
   inherited Create;
@@ -42,6 +44,7 @@ begin
   Result := iImageBitmap;
 end;
 
+{ 0 after close() or after it was sent to a worker, as the HTML standard says. }
 function TImageBitmap.Width: LongInt;
 begin
   Result := 0;

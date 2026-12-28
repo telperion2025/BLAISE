@@ -30,6 +30,7 @@ function CssAtRuleID(const Name: TStringView): TCSSAtRuleID;
 
 implementation
 
+{ Which rule is it? There are too few for a table with hashes. }
 function CssAtRuleID(const Name: TStringView): TCSSAtRuleID;
 const
   kNames: array[TCSSAtRuleID] of UnicodeString = ('', 'view-transition', 'charset', 'font-face',
@@ -45,6 +46,7 @@ begin
   begin
     for Result := Low(TCSSAtRuleID) to High(TCSSAtRuleID) do
       if EqualIgnoringAsciiCase(Name, kNames[Result]) then Exit;
+    { The boxes in the margins of a printed page. They are known here, but nothing is done with them. }
     for Margin in kMargins do
       if EqualIgnoringAsciiCase(Name, Margin) then Exit(TCSSAtRuleID.kPageMargin);
   end;

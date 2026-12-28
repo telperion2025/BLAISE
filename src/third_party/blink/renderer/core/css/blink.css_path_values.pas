@@ -99,6 +99,7 @@ begin
   Result := (FIsEvenOdd = TCSSPathValue(Other).FIsEvenOdd) and SameSegments(FSegments, TCSSPathValue(Other).FSegments);
 end;
 
+{ A computed value is written with all its points absolute. }
 function TCSSPathValue.CssText: UnicodeString;
 begin
   Result := 'path(';
@@ -112,6 +113,7 @@ end;
 
 { TCSSShapeCommand }
 
+{ The parts are kept in one list, so that comparing, mapping and tracing are done once by the base class. }
 constructor TCSSShapeCommand.Create(Command: TSVGPathSegType; EndPoint: TCSSValue);
 begin
   CreateOf([EndPoint, nil, nil, nil, nil]);
@@ -136,6 +138,7 @@ begin
   FIsClockwise := IsClockwise;
 end;
 
+{ What is not itself a value. }
 procedure TCSSShapeCommand.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
 var
   Other: TCSSShapeCommand;
@@ -162,6 +165,7 @@ begin
     and (FOrigins[1] = O.FOrigins[1]) and (FIsLarge = O.FIsLarge) and (FIsClockwise = O.FIsClockwise);
 end;
 
+{ Such as "line to 10px 20px" or "arc by 1em 1em of 5px cw". }
 function TCSSShapeCommand.CssText: UnicodeString;
 const
   kNames: array[T.kMoveToAbs..T.kCurveToQuadraticSmoothRel] of string[6] = ('move', 'move', 'line', 'line', 'curve',
@@ -171,6 +175,7 @@ const
 
   function ControlText(Point: TCSSValue; Origin: TCSSValueID): UnicodeString;
   const
+    { What a control point is measured from if nothing is said. The odd commands are the relative ones. }
     kUsual: array[Boolean] of TCSSValueID = (TCSSValueID.kOrigin, TCSSValueID.kStart);
   begin
     Result := Point.CssText;
@@ -207,6 +212,7 @@ begin
   FCommands := Commands;
 end;
 
+{ The same object if nothing changed. }
 function TCSSShapeValue.Mapped(Map: TCSSValueMap): TCSSValue;
 var
   Commands: TArray<TCSSShapeCommand>;
@@ -253,6 +259,7 @@ begin
   Result := True;
 end;
 
+{ All commands, separated by commas. }
 function TCSSShapeValue.CssText: UnicodeString;
 var
   Command: TCSSShapeCommand;

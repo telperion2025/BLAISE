@@ -29,12 +29,14 @@ var
   { kInvalid if there is none }
   Physical: array[TLogicalPropertyGroup, TLogicalPropertySide] of TCSSPropertyID;
 
+{ Does it name a side of the screen, and not one that depends on the direction of the text? }
 function IsPhysical(Value: Side): Boolean;
 begin
   Result := Value in [Side.kBottom, Side.kBottomLeft, Side.kBottomRight, Side.kHorizontal, Side.kLeft, Side.kRight,
     Side.kTop, Side.kTopLeft, Side.kTopRight, Side.kVertical];
 end;
 
+{ Does the property stand for another one, as margin-inline-start does for margin-left? }
 function IsSurrogate(ID: TCSSPropertyID): Boolean;
 var Data: PCSSPropertyData;
 begin
@@ -78,6 +80,7 @@ begin
   end;
 end;
 
+{ The one between two sides. }
 function Corner(A, B: Side): Side;
 begin
   if (A = Side.kTop) or (B = Side.kTop) then
@@ -86,6 +89,7 @@ begin
   else Result := Side.kBottomRight;
 end;
 
+{ Which side of the screen it is with this writing mode and direction. }
 function PhysicalSide(Value: Side; WritingMode, Direction: TCSSValueID): Side;
 var
   Block, Line: Side;
@@ -109,6 +113,7 @@ begin
   end;
 end;
 
+{ The property that is really set. }
 function ResolveSurrogateProperty(ID: TCSSPropertyID; WritingMode, Direction: TCSSValueID): TCSSPropertyID;
 var Data: PCSSPropertyData;
 begin
@@ -119,6 +124,7 @@ begin
   Assert(Result <> TCSSPropertyID.kInvalid);
 end;
 
+{ Done once at the start, from the list of all properties. }
 procedure FillTable;
 var
   ID: TCSSPropertyID;

@@ -55,6 +55,7 @@ begin
   if ATag <> kUnknownTag then LocalName := HTMLTags[ATag].LocalName else LocalName := NullAtom;
 end;
 
+{ Also finds out whether it is one of HTML's own names, so that comparing them later is comparing numbers. }
 constructor THTMLTokenName.FromLocalName(const Name: TAtomicString);
 begin
   Tag := LookupHTMLTag(Name);
@@ -93,6 +94,7 @@ begin
   TokenName := AName;
 end;
 
+{ Copies a token from the tokenizer, which uses its own again for the next one. }
 constructor TAtomicHTMLToken.FromToken(Token: THTMLToken);
 begin
   Start(Token.TokenType);
@@ -121,6 +123,7 @@ begin
   end;
 end;
 
+{ Of two attributes with the same name the first one counts. }
 procedure TAtomicHTMLToken.InitializeAttributes(Token: THTMLToken);
 const
   { from so many on a hash finds doubles sooner than a look at each }

@@ -37,6 +37,7 @@ implementation
 
 uses blink.vector;
 
+{ A value that may be missing. It begins as missing. }
 class operator TOptional<T>.Initialize(var O: TOptional<T>);
 begin
   O.FHasValue := False;
@@ -83,11 +84,13 @@ begin
   FHasValue := False;
 end;
 
+{ The value, or Other if there is none. }
 function TOptional<T>.ValueOr(const Other: T): T;
 begin
   if FHasValue then Result := FValue else Result := Other;
 end;
 
+{ For changing a part of it in place. }
 function TOptional<T>.Ptr: PT;
 begin
   Assert(FHasValue, 'TOptional');

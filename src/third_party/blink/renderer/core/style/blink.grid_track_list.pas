@@ -240,6 +240,7 @@ end;
 
 { --- TGridTrackSize --- }
 
+{ Does the size depend on what is in the track? }
 function IsIntrinsic(const Length: TLength): Boolean;
 begin
   Result := Length.IsAuto or Length.IsMinContent or Length.IsMaxContent;
@@ -292,6 +293,7 @@ begin
   FFitContent.Trace(Visitor);
 end;
 
+{ Then the size has to be computed again when that of the grid is known. }
 function TGridTrackSize.HasPercentage: Boolean;
 begin
   if IsFitContent then
@@ -386,6 +388,8 @@ begin
     FSizes[I].Trace(Visitor);
 end;
 
+{ Adds tracks that are repeated so and so many times. Several tracks without repeat() count as one repeater that is
+  there once. False if it does not fit. }
 function TGridTrackList.AddRepeater(const Sizes: TGridTrackSizes; RepeatType: TGridRepeatType;
   RepeatCount, LineCount: LongInt): Boolean;
 var
@@ -403,6 +407,7 @@ begin
   else
     Repeater.RepeatSize := Length(Sizes);
   Available := kNoIndex - 1 - FTrackCount;
+  { How often repeat(auto-fill, ...) goes into the grid is not known before its layout. There can only be one. }
   if RepeatType in [TGridRepeatType.kNoRepeat, TGridRepeatType.kInteger] then
   begin
     if Repeater.RepeatSize > Available div Max(RepeatCount, 1) then
@@ -435,6 +440,7 @@ begin
   Result := Length(FRepeaters);
 end;
 
+{ Automatic is how often the automatic one is there, which only the layout knows. }
 function TGridTrackList.RepeatCount(Index, Automatic: LongInt): LongInt;
 begin
   if Index = FAutoRepeater then
@@ -474,6 +480,7 @@ begin
   Result := FLines.Size;
 end;
 
+{ A name can belong to several lines. }
 procedure TNamedGridLines.Add(const Name: UnicodeString; Line: LongInt);
 var
   Lines: TGridLines;
@@ -546,6 +553,7 @@ begin
   Visitor.Trace(RowLines);
 end;
 
+{ An area called "main" also gives names to the lines around it: main-start and main-end. }
 function ImplicitNamedLinesOfAreas(const Areas: TNamedGridAreas; Direction: TGridTrackDirection): TNamedGridLines;
 
   procedure AddLine(const Name: UnicodeString; Line: LongInt);
@@ -587,6 +595,7 @@ begin
     Result := ComputedLength(Value);
 end;
 
+{ One size, fit-content(...) or minmax(a, b). }
 function ConvertGridTrackSize(Value: TCSSValue): TGridTrackSize;
 var
   Arguments: TCSSFunctionValue;
@@ -600,6 +609,7 @@ begin
     Result := TGridTrackSize.Create(ConvertGridTrackBreadth(Arguments[0]), ConvertGridTrackBreadth(Arguments[1]));
 end;
 
+{ grid-auto-columns or grid-auto-rows: the sizes of tracks that the page did not name. }
 function ConvertGridAutoTracks(Value: TCSSValue): TGridTrackList;
 var
   Sizes: TGridTrackSizes;
@@ -616,6 +626,8 @@ begin
   Result.AddRepeater(Sizes);
 end;
 
+{ grid-template-columns or grid-template-rows. Line counts the lines while the list is read, so that names find their
+  number. }
 function ConvertGridTrackList(Value: TCSSValue): TComputedGridTrackList;
 var
   List: TComputedGridTrackList;
@@ -647,6 +659,7 @@ var
       Inc(Line);
   end;
 
+  { repeat(auto-fill, ...). The names in it are kept apart, since how often they come is not known yet. }
   procedure AddAutoRepeat(Item: TCSSGridAutoRepeatValue);
   var
     Sizes: TGridTrackSizes;
@@ -677,6 +690,7 @@ var
     Inc(Line);
   end;
 
+  { repeat(3, ...). The names are added for each repetition, the sizes only once. }
   procedure AddIntegerRepeat(Item: TCSSGridIntegerRepeatValue);
   var
     Sizes: TGridTrackSizes;
@@ -755,6 +769,7 @@ begin
     AddItem(Items[I]);
 end;
 
+{ grid-template-areas, or nil if there are none. }
 function ConvertGridAreas(Value: TCSSValue): TGridTemplateAreas;
 var
   Areas: TCSSGridTemplateAreasValue;
@@ -831,11 +846,13 @@ begin
   LineName := Name;
 end;
 
+{ Whether the other side has to be known first. }
 function TGridPosition.DependsOnOpposite: Boolean;
 begin
   Result := IsAuto or IsSpan;
 end;
 
+{ One of grid-column-start and its like: auto, a name, a number with or without a name, or a span. }
 function ConvertGridPosition(Value: TCSSValue): TGridPosition;
 var
   Items: TCSSValueList;

@@ -67,6 +67,8 @@ var
   { the addresses of the pages around the one that is being drawn }
   Around: array of RawByteString;
 
+{ Styles, lays out and paints the inner page, all in one go. What comes out is a record of drawing steps that the outer
+  page can play in the place of its frame. }
 function RecordPage(Document: TDocument; Engine: TStyleEngine; Prepare: TPrepareView): IPaintRecord;
 var
   Builder: TLayoutTreeBuilder;
@@ -98,6 +100,7 @@ begin
       Engine.RecalcStyle;
       Lay;
     end;
+    { The controls of a video depend on how large it came out, and the size of the page can depend on the controls. }
     while UpdateMediaControls(Document) do
     begin
       Engine.RecalcStyle;
@@ -114,6 +117,7 @@ begin
   end;
 end;
 
+{ A page that shows nothing but a picture. }
 function DocumentOfImage(const Url: TGURL): TDocument;
 var
   Image: TElement;
@@ -126,6 +130,7 @@ begin
   Image.SetAttribute(TQualifiedName(kSrcAttr), TAtomicString.Create(UnicodeString(Url.Spec)));
 end;
 
+{ A page that shows plain text as it is, the way that Chromium wraps it in a <pre>. }
 function DocumentOfText(const Text: UnicodeString): TDocument;
 var
   Pre: TElement;
@@ -191,6 +196,7 @@ begin
       Body.SetAttribute(TQualifiedName(Name), TAtomicString.Create(UnicodeString(IntToStr(Value))));
 end;
 
+{ Fetches the page and parses it according to its type. False if there is nothing that could be shown. }
 function TEmbeddedPage.Load: Boolean;
 var
   Url: TGURL;
@@ -206,6 +212,7 @@ var
 
 begin
   Result := False;
+  { srcdoc holds the page itself and goes before src. }
   if FOwner.HasTagName(kIframeTag) and FOwner.HasAttribute(TQualifiedName(kSrcdocAttr)) then
   begin
     FDocument := ParseHTMLDocument(UnicodeString(FOwner.GetAttribute(TQualifiedName(kSrcdocAttr))));
@@ -241,12 +248,14 @@ begin
       FDocument := DocumentOfText(Decoded(TResourceContentType.kPlainText, Latin1Encoding))
     else
       Exit;
+    { What the :target selector will find. }
     if Url.HasRef then
       FDocument.CSSTarget := FDocument.GetElementById(TAtomicString.Create(UnicodeString(Url.Ref)));
   end;
   SetMargins;
   FEngine := TStyleEngine.Create(FDocument, Url, TMediaValuesData.Create(FSize.Width, FSize.Height));
   FEngine.OnLoadStyleSheet := FOuter.OnLoadStyleSheet;
+  { The inner page gets everything from where the outer one gets it. }
   FEngine.MayHaveFocus := False;
   FEngine.Images.OnLoadImage := FOuter.Images.OnLoadImage;
   FEngine.FontSelector.Loader.OnLoadFont := FOuter.FontSelector.Loader.OnLoadFont;
@@ -255,11 +264,14 @@ begin
   Result := True;
 end;
 
+{ Without a background of its own the outer page shows through. }
 procedure TEmbeddedPage.Prepare(View: TLayoutView);
 begin
   View.IsTransparent := True;
 end;
 
+{ Does it come from another origin, that is another host, scheme or port? Then nobody outside may find out what it
+  shows. }
 function TEmbeddedPage.IsFromElsewhere: Boolean;
 var
   Url, Base: TGURL;
@@ -273,8 +285,10 @@ begin
     or (Url.Port <> Base.Port));
 end;
 
+{ The drawing steps for a frame of this size. They are kept until another size is asked for. }
 function TEmbeddedPage.GetRecord(const Size: TSize): IPaintRecord;
 begin
+  { With scripts running, the frame has a living page of its own, which is drawn instead. }
   if Assigned(RecordFrame) and RecordFrame(FOwner, Result) then
     Exit;
   if (FRecord <> nil) and (FSize = Size) then

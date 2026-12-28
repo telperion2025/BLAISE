@@ -62,9 +62,11 @@ uses
   blink.css_primitive_value, blink.layout_style, blink.html_parser_idioms;
 
 const
+  { These cannot change a counter. }
   kForbidden = [kPseudoIdFirstLine, kPseudoIdFirstLetter, kPseudoIdBackdrop, kPseudoIdSelection,
     kPseudoIdFirstLineInherited];
 
+{ Kept within what a LongInt can hold. }
 function Clamped(Value: Int64): LongInt;
 begin
   if Value > High(LongInt) then Result := High(LongInt)
@@ -74,6 +76,7 @@ end;
 
 { TCounterDirectives }
 
+{ What a counter is after reset, increment and set, in this order. A set makes the other two meaningless. }
 function TCounterDirectives.CombinedValue: LongInt;
 var Sum: Int64;
 begin
@@ -87,7 +90,7 @@ end;
 type
   TFoundCounter = procedure(const Name: TAtomicString; Number: LongInt) is nested;
 
-{ Default_ is for one that has no number }
+{ Calls Found for each counter in the value of counter-reset, counter-increment or counter-set. }
 procedure ForEachCounter(Value: TCSSValue; Default_: LongInt; Found: TFoundCounter);
 var
   I: SizeInt;
@@ -103,6 +106,7 @@ begin
   end;
 end;
 
+{ What a style does to one counter. If a counter is named twice, the last reset counts, but increments add up. }
 class function TCounterDirectives.Of_(Style: TComputedStyle; const Counter: TAtomicString): TCounterDirectives;
 var Found: TCounterDirectives;
 
@@ -171,6 +175,7 @@ begin
     (TComputedStyle(Result.Style).Display = TDisplay.kContents) do Result := FlatParentElement(Result);
 end;
 
+{ Is Box within this element? }
 function IsAncestorOf(Ancestor: TElement; Box: TLayoutObject): Boolean;
 var Current: TElement;
 begin
@@ -181,6 +186,7 @@ end;
 
 { --- lists --- }
 
+{ May a list item belong to this element? }
 function IsListOwner(Element: TElement): Boolean;
 begin
   if Element.LayoutObject = nil then Exit(False);
@@ -226,6 +232,7 @@ function CountItems(List: TElement): LongInt;
       if Child.IsElementNode and (TElement(Child).Style <> nil) then
       begin
         Style := TComputedStyle(TElement(Child).Style);
+        { Lists within count for themselves. One with display: contents is as if it were not there. }
         if (Style.Display <> TDisplay.kNone) and not Style.ContainsStyle and
           (not (TElement(Child).HTMLTag in [kUlTag, kOlTag, kMenuTag]) or (Style.Display = TDisplay.kContents)) then
         begin
@@ -241,7 +248,7 @@ begin
   Result := CountIn(List);
 end;
 
-{ of an ol }
+{ The number of the first item. A reversed list without a start begins with the number of its items. }
 function InitialCounter(List: TElement): LongInt;
 begin
   if List.HasAttribute(TQualifiedName(kStartAttr)) and
@@ -271,6 +278,8 @@ begin
   while (Result >= 0) and (FNames[Result] <> Name) do Dec(Result);
 end;
 
+{ Starts a new counter. Counters of the same name lie on top of each other, the innermost last, and that is what
+  counters() lists. }
 procedure TCountersAttachmentContext.CreateCounter(Box: TLayoutObject; const Name: TAtomicString; Value: LongInt);
 var
   Index: SizeInt;
@@ -318,6 +327,8 @@ begin
   end;
 end;
 
+{ On leaving an element, its counter ends if there is one further out that goes on. Without one it stays, for the
+  elements that follow can still see it. }
 procedure TCountersAttachmentContext.RemoveCounterIfAncestorExists(Box: TLayoutObject; const Name: TAtomicString);
 var
   Index, Top: SizeInt;
@@ -336,6 +347,7 @@ begin
     SetLength(FStacks[Index], Top);
 end;
 
+{ Changes the innermost counter. If there is none, or none within the last boundary, it is made. }
 procedure TCountersAttachmentContext.UpdateCounterValue(Box: TLayoutObject; const Name: TAtomicString; IsSet: Boolean;
   Value: LongInt);
 var
@@ -376,6 +388,7 @@ begin
     end;
     Exit;
   end;
+  { A list begins one step before its first number, since the first item takes that step. }
   List := Box.Element;
   if List.HTMLTag = kOlTag then
   begin
@@ -385,12 +398,14 @@ begin
   else if List.HTMLTag in [kUlTag, kMenuTag, kDirTag] then CreateCounter(Box, FListItem, 0);
 end;
 
+{ Elements of lists count with "list-item" even if their style does not mention it. }
 function GeneratesListItemCounter(Box: TLayoutObject): Boolean;
 begin
   Result := not Box.IsPseudoElement and (Box.Element <> nil) and
     (Box.Element.HTMLTag in [kOlTag, kUlTag, kLiTag, kMenuTag, kDirTag]);
 end;
 
+{ Is called for each box in the order of the page, before its children. }
 procedure TCountersAttachmentContext.EnterObject(Box: TLayoutObject);
 var
   Names: TArray<TAtomicString>;
@@ -411,6 +426,7 @@ begin
     else UpdateCounterValue(Box, Names[I], Directives.HasSet, Directives.CombinedValue);
   end;
   if not HasListItem and GeneratesListItemCounter(Box) then MaybeCreateListItemCounter(Box);
+  { contain: style. Counters outside cannot be changed from within: an entry without an owner marks the boundary. }
   if Box.Style.ContainsStyle then
   begin
     Boundary := Default(TEntry);
@@ -418,12 +434,14 @@ begin
   end;
 end;
 
+{ Is called after the children of a box. }
 procedure TCountersAttachmentContext.LeaveObject(Box: TLayoutObject);
 var
   Names: TArray<TAtomicString>;
   HasListItem, IsBoundary: Boolean;
   I: SizeInt;
 begin
+  { Everything down to the boundary goes, and the boundary too. }
   if Box.Style.ContainsStyle then
     for I := 0 to High(FStacks) do
       while FStacks[I] <> nil do

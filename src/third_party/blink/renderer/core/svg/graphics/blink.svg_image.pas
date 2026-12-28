@@ -61,6 +61,7 @@ uses
   skia.color, skia.matrix, skia.paint, skia.rect, skia.shader;
 
 type
+  { An SVG picture at one size. An SVG has to be laid out for each size that it is shown at. }
   TSVGContainerImage = class(TImage)
   private
     FSource: TSVGImage;
@@ -87,6 +88,7 @@ begin
   Result := (Element <> nil) and Element.IsSVGElement and (Element.TagQName.Impl.SVGTag = kSVGSvgTag);
 end;
 
+{ An SVG picture is a page of its own, in which no script runs. }
 function DocumentOfSVG(const Data: TBytes): TDocument;
 var
   Text: RawByteString;
@@ -108,6 +110,7 @@ begin
   FDocument := DocumentOfSVG(Data);
   if not IsValid then
     Exit;
+  { What follows the # chooses a part of the picture. }
   if Fragment <> '' then
   begin
     Name := UTF8ToUTF16(SV(DecodeUrlEscapeSequences(SV(Fragment), TDecodeUrlMode.kUtf8)));
@@ -147,6 +150,7 @@ begin
   Result.RecalcStyle;
 end;
 
+{ How large the picture itself wants to be, which can be a width, a height, both, only a ratio or nothing. }
 procedure TSVGImage.FindSizing;
 var
   Style: TComputedStyle;
@@ -169,6 +173,7 @@ begin
     FSizing := Default(TNaturalSizing);
 end;
 
+{ Before the layout: the outermost <svg> takes exactly the size that was asked for. }
 procedure TSVGImage.Prepare(View: TLayoutView);
 var
   Box: TLayoutObject;
@@ -183,6 +188,7 @@ begin
   Box.SVG.View := FView;
 end;
 
+{ The drawing steps for a size. They are kept, since a picture is often shown at the same size again. }
 function TSVGImage.RecordFor(const Size: TSizeF): IPaintRecord;
 var
   I: SizeInt;
@@ -200,6 +206,7 @@ begin
   Result := Drawing.Rec;
 end;
 
+{ Size includes the zoom of the page. }
 function TSVGImage.GetImage(const Size: TSizeF; Zoom: Single): IImage;
 begin
   Result := TSVGContainerImage.Create(Self, TSizeF.Create(Size.Width / Zoom, Size.Height / Zoom), Zoom);
@@ -215,6 +222,7 @@ begin
   FZoom := Zoom;
 end;
 
+{ At least a ratio counts as one. }
 function TSVGContainerImage.HasIntrinsicSize: Boolean;
 begin
   Result := FSource.Sizing.HasWidth or FSource.Sizing.HasHeight or (FSource.Sizing.RatioWidth > 0);
@@ -247,6 +255,7 @@ begin
   if not Result then
     Exit;
   Scale := ResidualScale;
+  { As a pattern, for a picture with round corners and the like. }
   M := Local;
   M.PreScale(Scale.Width * FZoom, Scale.Height * FZoom);
   Flags.Shader := MakeRecordPaintShader(FSource.RecordFor(FContainer),
@@ -269,6 +278,7 @@ begin
     Single(Src.Height / FZoom) * Scale.Height);
   HasLayer := (Flags.Paint.Color.A < 1) or (Flags.Paint.ColorFilter <> nil) or
     (Flags.Paint.BlendMode <> kSkBlendSrcOver);
+  { A picture that lets something through is drawn into a layer first, as its shapes may lie on top of each other. }
   if HasLayer then
   begin
     Bounds := ToSkRect(Dest);
@@ -285,6 +295,7 @@ begin
     Context.Restore;
 end;
 
+{ As a background that repeats. One tile with its gap is recorded and used as a pattern. }
 procedure TSVGContainerImage.DrawTiled(Context: TPaintRecorder; const Dest: TRectF; const Tiling: TImageTiling;
   Blend: TSkBlendMode; Quality: TFilterQuality);
 var

@@ -60,6 +60,8 @@ begin
   end;
 end;
 
+{ The language of an element: that of the nearest one around it with a lang attribute, or else of the page. xml:lang
+  goes before lang. }
 function ComputeInheritedLanguage(Element: TElement; out Language: TAtomicString): Boolean;
 var
   Item: PAttribute;
@@ -76,6 +78,7 @@ begin
       Language := Item.Value;
       Exit(True);
     end;
+    { Out of a shadow tree it goes on with the element that the tree belongs to. }
     if Node.ParentNode is TShadowRoot then Node := TShadowRoot(Node.ParentNode).Host
     else Node := Node.ParentElement;
   end;
@@ -85,6 +88,7 @@ end;
 type
   TDirAttribute = (kNoDir, kDirLtr, kDirRtl, kDirAuto);
 
+{ What the dir attribute says. Anything unknown is as if it were not there. }
 function GetDirAttribute(Element: TElement): TDirAttribute;
 var
   Item: PAttribute;
@@ -110,6 +114,7 @@ begin
   if (Element.HTMLTag = kTextareaTag) or ((Element.HTMLTag = kInputTag) and
     (GetInputType(Element) in [kText, kHidden, kSearch, kTel, kUrl, kEmail, kPassword, kSubmit, kReset, kButton])) then
   begin
+    { In a field for text what the user typed decides. }
     BaseDirectionForString(ControlValue(Element), Result);
     Exit;
   end;
@@ -125,11 +130,14 @@ begin
         Continue;
       end;
     end
+    { The first letter with a direction decides. }
     else if Node.IsTextNode and BaseDirectionForString(Node.NodeValue, Result) then Exit;
     Node := NextNode(Node, Element);
   end;
 end;
 
+{ False if the element says nothing about its direction and so takes that of its parent. A <bdi> always looks at its
+  text. }
 function GetOwnDirection(Element: TElement; out Direction: TTextDirection): Boolean;
 var Dir: TDirAttribute;
 begin
@@ -145,6 +153,7 @@ begin
   end;
 end;
 
+{ What the :dir() selector asks for. }
 function DirectionalityOf(Element: TElement): TTextDirection;
 begin
   while Element <> nil do

@@ -464,6 +464,7 @@ begin
   Result := not (UnitType in kUnitsWithoutDoubleValue);
 end;
 
+{ What kind of quantity a unit measures. }
 function UnitCategory(UnitType: TUnitType): TCalculationResultCategory;
 begin
   case UnitType of
@@ -478,6 +479,7 @@ begin
   end;
 end;
 
+{ The unit to which others of the same kind are converted: pixels, degrees, seconds and so on. }
 function CanonicalUnit(UnitType: TUnitType): TUnitType;
 begin
   Result := CanonicalUnitTypeForCategory(UnitTypeToUnitCategory(UnitType));
@@ -498,6 +500,7 @@ end;
 
 { TCSSPrimitiveValue }
 
+{ A plain number becomes a node, so that it can be part of an expression. }
 function TCSSPrimitiveValue.ToMathExpressionNode: TCSSMathExpressionNode;
 begin
   if Self is TCSSMathFunctionValue then Result := TCSSMathFunctionValue(Self).ExpressionNode
@@ -513,6 +516,7 @@ begin
   else Result := TCSSMathFunctionValue.Create(Node, TCSSValueRange.kAll);
 end;
 
+{ Value - this. }
 function TCSSPrimitiveValue.SubtractFrom(Value: Double; UnitType: TUnitType): TCSSPrimitiveValue;
 begin
   Result := ValueOfNode(TCSSMathExpressionOperation.CreateArithmeticOperationSimplified(
@@ -525,6 +529,7 @@ begin
     TCSSMathExpressionNumericLiteral.Create(Number, TUnitType.kNumber), TCalculationOperator.kMultiply));
 end;
 
+{ Back from the length that the layout uses to what scripts see. The zoom of the page is taken out again. }
 class function TCSSPrimitiveValue.CreateFromLength(const Length: TLength; Zoom: Single): TCSSPrimitiveValue;
 var
   Calculation: TCalculationValue;
@@ -540,6 +545,7 @@ begin
       if Calculation.IsExpression or (Calculation.GetPixelsAndPercent.Pixels <> 0) then
         Exit(TCSSMathFunctionValue.Create(Length, Zoom));
       Percent := Calculation.GetPixelsAndPercent.Percent;
+      { A width of calc(-10%) is 0. }
       if (Percent < 0) and Calculation.IsNonNegative then Percent := 0;
       Result := TCSSNumericLiteralValue.Create(Percent, TUnitType.kPercentage);
     end;
@@ -556,6 +562,7 @@ begin
   Result := Self is TCSSMathFunctionValue;
 end;
 
+{ A length without percentages is known before the layout. }
 function TCSSPrimitiveValue.IsResolvableLength: Boolean;
 begin
   Result := IsLength and not InvolvesLayout;
@@ -589,10 +596,12 @@ begin
   Result := ClampCSSDouble(ComputeLengthDouble(Resolver));
 end;
 
+{  }
 function TCSSPrimitiveValue.ComputeLengthAsInteger(Resolver: TCSSLengthResolver; Lowest, Highest: Int64): LongInt;
 var Value: Double;
 begin
   Value := ComputeLengthDouble(Resolver);
+  { A little is added, as 2.9999999 stands for 3. Too large ones become 0, as in the original. }
   if Value < 0 then Value := Value - 0.01 else Value := Value + 0.01;
   if (Value >= Lowest) and (Value <= Highest) then Result := LongInt(Trunc(Value)) else Result := 0;
 end;
@@ -605,6 +614,7 @@ type TNumberCache = array[0..kMaximumCacheableIntegerValue] of TPersistent<TCSSN
 
 var PixelCache, PercentCache, NumberCache: TNumberCache;
 
+{ Small whole numbers are so frequent that there is one object for each of them. }
 class function TCSSNumericLiteralValue.Create(Number: Double; UnitType: TUnitType): TCSSNumericLiteralValue;
 
   function Cached(var Cache: TNumberCache; I: LongInt; AUnit: TUnitType): TCSSNumericLiteralValue;
@@ -673,6 +683,7 @@ begin
   if Value < 0 then Result := '-' + Result;
 end;
 
+{ Numbers that are none can only come from calc(), and must be written so that it is seen. }
 function TCSSNumericLiteralValue.CssText: UnicodeString;
 begin
   if FUnit = TUnitType.kInteger then Result := NumberToString16(ClampToInteger(FNumber))
@@ -748,6 +759,7 @@ begin
   Result := True;
 end;
 
+{ Does it stay the same, whatever the fonts of the element are? }
 function TCSSNumericLiteralValue.IsComputationallyIndependent: Boolean;
 begin
   Result := not IsLength or UnitIsViewportPercentageLength(FUnit) or not UnitIsRelative(FUnit);
@@ -763,6 +775,7 @@ begin
   Result := FUnit in [TUnitType.kQuirkyEms, TUnitType.kEms, TUnitType.kExs, TUnitType.kRems..TUnitType.kRcaps];
 end;
 
+{ Which units there are in a value. All absolute ones count as pixels. }
 procedure TCSSNumericLiteralValue.AccumulateLengthUnitTypes(var Types: TCSSUnitTypes);
 begin
   if not IsLength then Exit;
@@ -812,6 +825,7 @@ begin
   Result := ClampToInteger(FNumber);
 end;
 
+{ A percentage becomes a part of 1. }
 function TCSSNumericLiteralValue.ComputeNumber(Resolver: TCSSLengthResolver): Double;
 begin
   Assert(IsNumber or IsPercentage);
@@ -831,6 +845,7 @@ begin
   else Result := FNumber * ConversionToCanonicalUnitsScaleFactor(FUnit);
 end;
 
+{ A number that does not depend on anything. }
 function TCSSNumericLiteralValue.GetValueIfKnown(out Value: Double): Boolean;
 begin
   Value := FNumber * ConversionToCanonicalUnitsScaleFactor(FUnit);
@@ -845,6 +860,8 @@ end;
 
 { TCSSMathType }
 
+{ What an expression measures, as powers of the basic quantities: width times height would have a length to the power 2.
+  }
 class function TCSSMathType.Create(Category: TCalculationResultCategory): TCSSMathType;
 begin
   Result := Default(TCSSMathType);
@@ -879,6 +896,7 @@ begin
   Result := Default(TCSSMathType);
 end;
 
+{ The kind of the result if it can stand in a property, or that it is only something in between. }
 function TCSSMathType.Category: TCalculationResultCategory;
 const
   Categories: array[TBaseType] of TCalculationResultCategory = (TCalculationResultCategory.kCalcLength,
@@ -912,6 +930,7 @@ begin
   Result := Category = TCalculationResultCategory.kCalcIntermediate;
 end;
 
+{ Says what percentages stand for: Hint is a length for a width, as 50% + 1px is one then. }
 procedure TCSSMathType.ApplyHint(Hint: TBaseType);
 begin
   if FHasHint then Exit;
@@ -922,6 +941,7 @@ begin
   FPowers[TBaseType.kPercent] := 0;
 end;
 
+{ Two types can only be combined if percentages mean the same in both. }
 class function TCSSMathType.ShareHints(var A, B: TCSSMathType): Boolean;
 begin
   Assert(A.FIsValid and B.FIsValid);
@@ -950,6 +970,7 @@ begin
   Result := True;
 end;
 
+{ A sum: both sides must be of the same type, perhaps after it was found what percentages stand for. }
 class operator TCSSMathType.Add(const A, B: TCSSMathType): TCSSMathType;
 var
   Left, Right, HintedLeft, HintedRight: TCSSMathType;
@@ -973,6 +994,7 @@ begin
   Result := InvalidType;
 end;
 
+{ The powers are added up. }
 class operator TCSSMathType.Multiply(const A, B: TCSSMathType): TCSSMathType;
 var
   Right: TCSSMathType;
@@ -984,6 +1006,7 @@ begin
   for I := Low(TBaseType) to High(TBaseType) do Inc(Result.FPowers[I], Right.FPowers[I]);
 end;
 
+{ Times one over the other. }
 class operator TCSSMathType.Divide(const A, B: TCSSMathType): TCSSMathType;
 begin
   Result := A * -B;
@@ -996,12 +1019,14 @@ begin
   for I := Low(TBaseType) to High(TBaseType) do Result.FPowers[I] := -A.FPowers[I];
 end;
 
+{ Only sums and products keep a full type; for anything else it follows from the kind of quantity. }
 function TypeOf_(Node: TCSSMathExpressionNode): TCSSMathType;
 begin
   if (Node is TOperation) and TOperation(Node).IsArithmeticOperation then Result := TOperation(Node).FType
   else Result := TCSSMathType.Create(Node.FCategory);
 end;
 
+{ The type of Left Op Right. }
 function DetermineType(Left, Right: TCSSMathExpressionNode; Op: TCalculationOperator): TCSSMathType;
 var LeftType, RightType: TCSSMathType;
 begin
@@ -1033,6 +1058,7 @@ begin
   else Result := TCalculationResultCategory.kCalcOther;
 end;
 
+{ For min(), max() and the like: all parts must be of kinds that can be compared. }
 function DetermineComparisonCategory(const Operands: TNodes): TCalculationResultCategory;
 var I: SizeInt;
 begin
@@ -1067,6 +1093,7 @@ begin
   Result := True;
 end;
 
+{ Only for nodes of which it is known that they have a value. }
 function CanonicalValue(Node: TCSSMathExpressionNode): Double;
 var Found: Boolean;
 begin
@@ -1074,6 +1101,7 @@ begin
   Assert(Found);
 end;
 
+{ A number that can be added up with others of its unit. }
 function IsNumericNodeWithDoubleValue(Node: TCSSMathExpressionNode): Boolean;
 begin
   Result := (Node is TNumeric) and HasDoubleValue(Node.ResolvedUnitType);
@@ -1131,6 +1159,7 @@ begin
   AddTerm(Terms, Op, Root);
 end;
 
+{ The first of a sum has no operator before it, so the minus goes into the number. }
 function MaybeNegateFirstNode(const Term: TTerm): TCSSMathExpressionNode;
 begin
   if (Term.Op = TCalculationOperator.kSubtract) and IsNumericNodeWithDoubleValue(Term.Node) then
@@ -1138,7 +1167,7 @@ begin
   else Result := Term.Node;
 end;
 
-{ https://drafts.csswg.org/css-values-4/#calc-simplification }
+{ Puts together what has the same unit: 1px + 2em + 3px becomes 4px + 2em. }
 function SimplifySumOrProduct(Root: TOperation): TCSSMathExpressionNode;
 var
   Terms: TTerms;
@@ -1156,6 +1185,7 @@ begin
   if IsProduct then CollectTerms(Root, TCalculationOperator.kMultiply, False, Terms)
   else CollectTerms(Root, TCalculationOperator.kAdd, False, Terms);
   Found := [];
+  { The first round adds up. The second one, below, builds the expression again with each unit where it first was. }
   for I := 0 to High(Terms) do
     if IsNumericNodeWithDoubleValue(Terms[I].Node) then
     begin
@@ -1195,6 +1225,7 @@ begin
   Result.FIsNestedCalc := True;
 end;
 
+{ Leaves alone what is neither, and what has an unknown unit in it. }
 function MaybeSimplifySumOrProduct(Node: TCSSMathExpressionNode; IsProduct: Boolean): TCSSMathExpressionNode;
 begin
   Result := Node;
@@ -1281,12 +1312,14 @@ begin
   Result := 0;
 end;
 
+{ False if the value is not known without a layout. The classes for which it can be known have their own. }
 function TCSSMathExpressionNode.ComputeValueInCanonicalUnit(Resolver: TCSSLengthResolver; out Value: Double): Boolean;
 begin
   Value := 0;
   Result := False;
 end;
 
+{ The simple form that most expressions have: some pixels and some percent. False if it does not fit. }
 function TCSSMathExpressionNode.ToPixelsAndPercent(Resolver: TCSSLengthResolver;
   out Value: TPixelsAndPercent): Boolean;
 begin
@@ -1334,6 +1367,7 @@ begin
   Result := Self;
 end;
 
+{ What the layout calculates with, once the sizes of fonts are known. }
 function TCSSMathExpressionNode.ToCalcValue(Resolver: TCSSLengthResolver; Range: TLengthValueRange;
   AllowsNegativePercentageReference: Boolean): TCalculationValue;
 
@@ -1365,6 +1399,7 @@ begin
   end;
   Expression := ToCalculationExpression(Resolver);
   { where a channel of a colour is needed, nothing is known yet }
+  { Tried out once, to find what is infinite or no number at all. }
   if not Expression.HasColorChannelKeyword then
   begin
     Value := Expression.Evaluate(1);
@@ -1378,6 +1413,7 @@ begin
   Result := TCalculationValue.CreateSimplified(Expression, Range);
 end;
 
+{ The way back, from the computed value to an expression that can be shown. }
 class function TCSSMathExpressionNode.Create(Calculation: TCalculationValue): TCSSMathExpressionNode;
 begin
   if Calculation.IsExpression then Result := Create(Calculation.GetOrCreateExpression)
@@ -1402,6 +1438,7 @@ begin
     TNumeric.Create(Pixels, TUnitType.kPixels), Op);
 end;
 
+{ The words within calc-size(). }
 function SizingKeywordToCSSValueID(Keyword: TSizingKeyword): TCSSValueID;
 const
   IDs: array[TSizingKeyword] of TCSSValueID = (TCSSValueID.kSize, TCSSValueID.kAny, TCSSValueID.kAuto,
@@ -1412,6 +1449,7 @@ begin
   Result := IDs[Keyword];
 end;
 
+{ The names for the parts of a colour. }
 function ColorChannelKeywordToCSSValueID(Keyword: TColorChannelKeyword): TCSSValueID;
 const
   IDs: array[TColorChannelKeyword] of TCSSValueID = (TCSSValueID.kA, TCSSValueID.kB, TCSSValueID.kC, TCSSValueID.kG,
@@ -1469,6 +1507,7 @@ end;
 
 { TCSSMathExpressionNumericLiteral }
 
+{ A number with a unit. If it can be converted now, it is. }
 constructor TCSSMathExpressionNumericLiteral.Create(Value: TCSSNumericLiteralValue);
 begin
   inherited CreateNode(UnitCategory(Value.FUnit));
@@ -1513,6 +1552,7 @@ begin
   else Value := FValue.FNumber * ConversionToCanonicalUnitsScaleFactor(FValue.FUnit);
 end;
 
+{ The value in the canonical unit of its kind. }
 function TCSSMathExpressionNumericLiteral.ComputeDouble(Resolver: TCSSLengthResolver): Double;
 begin
   case FCategory of
@@ -1589,6 +1629,7 @@ begin
   Result := FValue.FUnit;
 end;
 
+{ For properties where 50% and 0.5 are the same, such as opacity. }
 function TCSSMathExpressionNumericLiteral.ConvertLiteralsFromPercentageToNumber: TCSSMathExpressionNode;
 begin
   if FCategory <> TCalculationResultCategory.kCalcPercent then Result := Self
@@ -1597,6 +1638,7 @@ end;
 
 { TCSSMathExpressionKeywordLiteral }
 
+{ A word that stands for a number: a size, a part of a colour, or none in clamp(). }
 constructor TCSSMathExpressionKeywordLiteral.Create(Keyword: TCSSValueID; Context: TKeywordLiteralContext);
 const
   Categories: array[TKeywordLiteralContext] of TCalculationResultCategory = (
@@ -1661,6 +1703,7 @@ begin
     (TCSSMathExpressionKeywordLiteral(Node).FKeyword = TCSSValueID.kNone);
 end;
 
+{ In clamp(none, 5px, 10px) there is no lower limit. }
 function IsClampKeywordLiteral(Node: TCSSMathExpressionNode): Boolean;
 begin
   Result := IsNoneKeywordLiteral(Node) and
@@ -1669,6 +1712,7 @@ end;
 
 { TCSSMathExpressionSiblingFunction }
 
+{ sibling-index() and sibling-count(). }
 constructor TCSSMathExpressionSiblingFunction.Create(FunctionID: TCSSValueID);
 begin
   inherited CreateNode(TCalculationResultCategory.kCalcNumber);
@@ -1731,6 +1775,7 @@ end;
 
 { TCSSMathExpressionOperation }
 
+{ There is no node for a division: the caller has made a multiplication by an inverse of it. }
 constructor TCSSMathExpressionOperation.CreateNew(Category: TCalculationResultCategory; const Operands: TNodes;
   Op: TCalculationOperator; const AType: TCSSMathType);
 var Operand: TCSSMathExpressionNode;
@@ -1818,6 +1863,7 @@ begin
     TCalculationOperator.kCalcSize];
 end;
 
+{ The node as it stands, without putting anything together. Nil where the types do not fit. }
 class function TCSSMathExpressionOperation.CreateArithmeticOperation(Left, Right: TCSSMathExpressionNode;
   Op: TCalculationOperator): TCSSMathExpressionNode;
 var
@@ -1839,6 +1885,7 @@ begin
   Result := TOperation.CreateNew(Category, TNodes.Create(Left, Right), Op, NewType);
 end;
 
+{ Calculates at once what can be: 1px + 2px is 3px. Used by the parser for each operator it meets. }
 class function TCSSMathExpressionOperation.CreateArithmeticOperationSimplified(Left, Right: TCSSMathExpressionNode;
   Op: TCalculationOperator): TCSSMathExpressionNode;
 var
@@ -1871,6 +1918,7 @@ begin
   end
   else
   begin
+    { One side must be a plain number, the other keeps its unit. }
     { 2px * 2px and 2px / 2px stay }
     if (Left.FCategory <> TCalculationResultCategory.kCalcNumber) and
       (Right.FCategory <> TCalculationResultCategory.kCalcNumber) then
@@ -1886,6 +1934,7 @@ begin
   Result := CreateArithmeticOperation(Left, Right, Op);
 end;
 
+{ min(), max() and clamp(). }
 class function TCSSMathExpressionOperation.CreateComparisonFunction(const Operands: TNodes;
   Op: TCalculationOperator): TCSSMathExpressionNode;
 var
@@ -1915,6 +1964,7 @@ begin
   else Result := TOperation.CreateNew(Category, Operands, Op);
 end;
 
+{ sin(), cos() and tan() take an angle or a number in radians, the others give an angle. }
 class function TCSSMathExpressionOperation.CreateTrigonometricFunction(const Operands: TNodes;
   Op: TCalculationOperator): TCSSMathExpressionNode;
 var
@@ -1947,6 +1997,7 @@ begin
   Result := TNumeric.Create(EvaluateTrigonometricFunction(Op, A, B), TUnitType.kDegrees);
 end;
 
+{ round(), mod() and rem(). }
 class function TCSSMathExpressionOperation.CreateSteppedValueFunction(const Operands: TNodes;
   Op: TCalculationOperator): TCSSMathExpressionNode;
 var Category: TCalculationResultCategory;
@@ -1960,6 +2011,7 @@ begin
   else Result := TOperation.CreateNew(Category, Operands, Op);
 end;
 
+{ pow(), sqrt(), hypot(), log() and exp(). Only hypot() takes and gives values with a unit. }
 class function TCSSMathExpressionOperation.CreateExponentialFunction(const Operands: TNodes;
   Op: TCalculationOperator): TCSSMathExpressionNode;
 var
@@ -1991,6 +2043,7 @@ begin
   Result := TNumeric.Create(EvaluateOperator(Values, Op), UnitType);
 end;
 
+{ abs() keeps the unit, sign() gives a number. }
 class function TCSSMathExpressionOperation.CreateSignRelatedFunction(Operand: TCSSMathExpressionNode;
   Op: TCalculationOperator): TCSSMathExpressionNode;
 begin
@@ -2006,6 +2059,7 @@ begin
   else Result := TOperation.CreateNew(TCalculationResultCategory.kCalcNumber, TNodes.Create(Operand), Op);
 end;
 
+{ progress(value, from, to): how far a value is on the way. All three are of one kind. }
 class function TCSSMathExpressionOperation.CreateProgressFunction(const Operands: TNodes): TCSSMathExpressionNode;
 var
   Category: TCalculationResultCategory;
@@ -2028,6 +2082,7 @@ begin
       (Operands[I].ResolvedUnitTypeForSimplification <> Operands[0].ResolvedUnitTypeForSimplification) then
       AllSameUnit := False;
   end;
+  { Such as three times em: the size of it does not matter for the quotient. }
   if AllSameUnit and not AllCanonical then
     for I := 0 to 2 do Values[I] := TNumeric(Operands[I]).FValue.FNumber;
   if AllCanonical or AllSameUnit then
@@ -2036,6 +2091,7 @@ begin
     TCalculationOperator.kProgress);
 end;
 
+{ One divided by the operand. Twice is the operand itself. }
 class function TCSSMathExpressionOperation.CreateInvertFunction(
   Operand: TCSSMathExpressionNode): TCSSMathExpressionNode;
 var
@@ -2052,6 +2108,7 @@ begin
   Result := TOperation.CreateNew(Category, TNodes.Create(Operand), TCalculationOperator.kInvert, -TypeOf_(Operand));
 end;
 
+{ calc-size(auto, size * 2): the basis, and what is done with it. }
 class function TCSSMathExpressionOperation.CreateCalcSizeOperation(Basis,
   Calculation: TCSSMathExpressionNode): TCSSMathExpressionNode;
 const
@@ -2064,6 +2121,7 @@ begin
     TCalculationOperator.kCalcSize);
 end;
 
+{ The calculation itself, for numbers in one unit. }
 class function TCSSMathExpressionOperation.EvaluateOperator(const Values: array of Double;
   Op: TCalculationOperator): Double;
 
@@ -2124,6 +2182,8 @@ begin
   end;
 end;
 
+{ The same three times: here with the values as written, then in canonical units if possible, and below with a resolver
+  that knows the sizes of fonts and window. }
 function TCSSMathExpressionOperation.DoubleValue: Double;
 var
   Values: array of Double;
@@ -2179,6 +2239,7 @@ begin
   Result := EvaluateOperator(Values, FOperator);
 end;
 
+{ Fits for sums and for products with a number; everything else needs the whole expression. }
 function TCSSMathExpressionOperation.ToPixelsAndPercent(Resolver: TCSSLengthResolver;
   out Value: TPixelsAndPercent): Boolean;
 var
@@ -2230,6 +2291,7 @@ begin
   end;
 end;
 
+{ Lengths with percentages are left for the layout as an expression of its own kind. }
 function TCSSMathExpressionOperation.ToCalculationExpression(Resolver: TCSSLengthResolver): TCalculationExpressionNode;
 var
   Children: TCalculationExpressionNodes;
@@ -2285,6 +2347,7 @@ begin
   for Operand in FOperands do Operand.AccumulateLengthUnitTypes(Types);
 end;
 
+{ Does the value depend on a percentage? }
 function TCSSMathExpressionOperation.HasPercentage: Boolean;
 var Operand: TCSSMathExpressionNode;
 begin
@@ -2307,6 +2370,7 @@ begin
   Result := False;
 end;
 
+{ The unit of the result, kUnknown if there is no single one. }
 function TCSSMathExpressionOperation.ResolvedUnitType: TUnitType;
 var I: SizeInt;
 begin
@@ -2359,6 +2423,7 @@ end;
   https://drafts.csswg.org/css-values-4/#sort-a-calculations-children }
 function SortTerms(const Terms: TTerms): TTerms;
 
+  { A string to compare by, built so that the groups follow each other. }
   function KeyOf(const Term: TTerm): UnicodeString;
   var UnitType: TUnitType;
   begin
@@ -2405,6 +2470,7 @@ begin
   Result := Names[Op];
 end;
 
+{ How a sum or product is written, in the order that the standard demands, with brackets. }
 function TCSSMathExpressionOperation.SumOrProductText: UnicodeString;
 var
   Terms: TTerms;

@@ -25,6 +25,7 @@ type
     TMatrix = array[0..3] of TColumn;
   private
     FIsFull: Boolean;
+    { While FIsFull is False these two are all there is, and FM means nothing. }
     FScale, FTranslation: TVector2dF;
     { by columns }
     FM: TMatrix;
@@ -114,6 +115,7 @@ uses
 const
   kEpsilon = 1.1920928955078125e-07;
 
+{ Its exponent must be neither zero, which is zero or nearly so, nor all ones, which is infinite or no number. }
 function IsNormalSingle(Value: Double): Boolean;
 var
   F: Single;
@@ -124,7 +126,7 @@ begin
   Result := (Exponent <> 0) and (Exponent <> $FF);
 end;
 
-{ exact for each half of a right angle }
+{  }
 procedure SinCosDegrees(Degrees: Double; out Sine, Cosine: Double);
 const
   kHalfRoot2 = 1.4142135623730951 / 2;
@@ -133,10 +135,13 @@ var
   Octants, Angle, S, C: Double;
   Octant: LongInt;
 begin
+  { So that Trunc does not leave its range. }
   if (Degrees <= -90000000.0) or (Degrees >= 90000000.0) then
     Degrees := Degrees - Int(Degrees / 360) * 360;
   Octants := Degrees / 45.0;
   Octant := Trunc(Octants);
+  { Sin and Cos of the computer give 6E-17 instead of 0 for half a turn, and then a picture that is only turned upside
+    down would not lie on whole pixels any more. The table is exact. }
   if Octant = Octants then
   begin
     Sine := kSines[Octant and 7];
@@ -145,6 +150,8 @@ begin
   end;
   if Degrees < 0 then
     Dec(Octant);
+  { Only angles up to 45 degrees are calculated, and the rest follows from that by mirroring, which keeps the results
+    exact for angles that differ by a quarter turn. }
   Angle := Degrees - Octant * 45.0;
   if Odd(Octant) then
     Angle := 45.0 - Angle;
@@ -167,6 +174,7 @@ begin
     Cosine := -Cosine;
 end;
 
+{ A new one changes nothing. }
 class operator TTransform.Initialize(var T: TTransform);
 begin
   T.FIsFull := False;
@@ -198,6 +206,7 @@ begin
   Result := ColMajor([A, B, 0, 0, C, D, 0, 0, 0, 0, 1, 0, E, F, 0, 1]);
 end;
 
+{ The first four numbers are the first column. }
 class function TTransform.ColMajor(const Values: array of Double): TTransform;
 var
   I: LongInt;
@@ -207,6 +216,7 @@ begin
     Result.FM[I shr 2][I and 3] := Values[I];
 end;
 
+{ The sixteen numbers, however it is kept. }
 function TTransform.FullMatrix: TMatrix;
 begin
   if FIsFull then
@@ -220,6 +230,7 @@ begin
   Result[3][3] := 1;
 end;
 
+{ From here on it is kept as sixteen numbers, and it never goes back, as in Chromium. }
 procedure TTransform.MakeFull;
 begin
   if FIsFull then
@@ -228,6 +239,7 @@ begin
   FIsFull := True;
 end;
 
+{ Two may be the same though one is kept short and the other is not. }
 class operator TTransform.Equal(const A, B: TTransform): Boolean;
 var
   I, J: LongInt;
@@ -248,6 +260,7 @@ begin
   Result.PreConcat(B);
 end;
 
+{ Rows and columns are counted from 0. FM is kept by columns, so the order is turned round here. }
 function TTransform.GetRC(Row, Col: LongInt): Double;
 begin
   if FIsFull then
@@ -261,6 +274,7 @@ begin
   FM[Col][Row] := Value;
 end;
 
+{ What moves comes before what scales, so the way is scaled as well. The casts to Single round where C++ rounds. }
 procedure TTransform.Translate(X, Y: Single);
 var
   I: LongInt;
@@ -306,6 +320,7 @@ begin
   end;
 end;
 
+{ Scaling the depth needs the whole matrix; the other two directions do not. }
 procedure TTransform.Scale3d(X, Y, Z: Single);
 var
   I: LongInt;
@@ -319,6 +334,7 @@ begin
   Scale(X, Y);
 end;
 
+{ Turning about an axis mixes the columns of the two others. }
 procedure TTransform.RotateColumns(A, B: LongInt; Sine, Cosine: Double);
 var
   I: LongInt;
@@ -333,6 +349,7 @@ begin
   end;
 end;
 
+{ A whole turn is no turn. }
 procedure TTransform.RotateAboutXAxis(Degrees: Double);
 var
   S, C: Double;
@@ -366,6 +383,7 @@ begin
   RotateColumns(0, 1, S, C);
 end;
 
+{ About any axis, given as a direction of any length. It is brought to the length 1 first. }
 procedure TTransform.RotateAbout(X, Y, Z, Degrees: Double);
 var
   S, C, Rest, SquareLength, Factor: Double;
@@ -385,6 +403,7 @@ begin
     Z := Z * Factor;
   end;
   MakeFull;
+  { The three axes of the page are frequent, and simpler. }
   if Z = 1 then
     RotateColumns(0, 1, S, C)
   else if Y = 1 then
@@ -393,6 +412,7 @@ begin
     RotateColumns(1, 2, S, C)
   else
   begin
+    { The matrix after Rodrigues, as in the CSS standard for rotate3d(). }
     Rest := 1 - C;
     Turn := ColMajor([X * (X * Rest) + C, X * (Y * Rest) + Z * S, Z * (X * Rest) - Y * S, 0,
       X * (Y * Rest) - Z * S, Y * (Y * Rest) + C, Y * (Z * Rest) + X * S, 0,
@@ -401,6 +421,7 @@ begin
   end;
 end;
 
+{ Moves each row sideways by its height times the tangent of the angle, and the columns likewise. }
 procedure TTransform.Skew(DegreesX, DegreesY: Double);
 var
   I: LongInt;
@@ -420,6 +441,7 @@ begin
   end;
 end;
 
+{ What is farther away gets smaller. Depth is how far the eye is from the page; 0 stands for none. }
 procedure TTransform.ApplyPerspectiveDepth(Depth: Double);
 var
   I: LongInt;
@@ -431,6 +453,8 @@ begin
     FM[2][I] := FM[2][I] + FM[3][I] * (-1.0 / Depth);
 end;
 
+{ Two matrices multiplied. If both are only about the plane, six numbers do instead of sixteen, and no error of rounding
+  gets into the others. }
 procedure TTransform.PreConcatMatrix(const Other: TMatrix);
 var
   X, Y: TMatrix;
@@ -454,18 +478,21 @@ begin
       FM[I][J] := X[0][J] * Y[I][0] + X[1][J] * Y[I][1] + X[2][J] * Y[I][2] + X[3][J] * Y[I][3];
 end;
 
+{  }
 procedure TTransform.PreConcat(const Other: TTransform);
 var
   Self2d, Hold: TTransform;
 begin
   if not Other.FIsFull then
   begin
+    { A copy, as Other could be this very one. }
     Hold := Other;
     Translate(Hold.FTranslation.X, Hold.FTranslation.Y);
     Scale(Hold.FScale.X, Hold.FScale.Y);
   end
   else if not FIsFull then
   begin
+    { A short one times a long one is the same as the long one with the short one put after it. }
     Self2d := Self;
     Self := Other;
     PostConcat(Self2d);
@@ -474,6 +501,7 @@ begin
     PreConcatMatrix(Other.FM);
 end;
 
+{ Without perspective the last row is 0, 0, 0, 1, and only the last column changes. }
 procedure TTransform.PostTranslate(X, Y: Single);
 var
   I: LongInt;
@@ -529,6 +557,7 @@ begin
   end;
 end;
 
+{  }
 procedure TTransform.PostConcat(const Other: TTransform);
 var
   Hold: TTransform;
@@ -549,18 +578,21 @@ begin
   end
   else
   begin
+    { The other way round again: what this one does comes before the long one. }
     Hold.Translate(FTranslation.X, FTranslation.Y);
     Hold.Scale(FScale.X, FScale.Y);
     Self := Hold;
   end;
 end;
 
+{ Moves the point to the corner, does what was there, and moves it back. }
 procedure TTransform.ApplyTransformOrigin(X, Y, Z: Single);
 begin
   PostTranslate3d(X, Y, Z);
   Translate3d(-X, -Y, -Z);
 end;
 
+{ Presses all onto the plane of the page: depth is neither read nor written any more. }
 procedure TTransform.Flatten;
 begin
   if not FIsFull then
@@ -626,6 +658,8 @@ begin
   Result := IsFlat and not HasPerspective;
 end;
 
+{ Does a rectangle stay one, with upright sides? It does if of each row and column only one of the two numbers counts:
+  scaling, mirroring and quarter turns. }
 function TTransform.Preserves2dAxisAlignment: Boolean;
 var
   Has00, Has01, Has10, Has11: Boolean;
@@ -640,6 +674,7 @@ begin
     (FM[0][3] = 0) and (FM[1][3] = 0);
 end;
 
+{ Looks at what happens to an arrow that points out of the page: if it points away from the eye now, the back is seen. }
 function TTransform.IsBackFaceVisible: Boolean;
 var
   Det, Cofactor: Double;
@@ -678,6 +713,8 @@ begin
   Result := S0 * C5 - S1 * C4 + S2 * C3 + S3 * C2 - S4 * C1 + S5 * C0;
 end;
 
+{ One that presses everything into a line cannot be undone. The comparison is made with a Single, since a value that is
+  too small for it leads to nothing useful. }
 function TTransform.IsInvertible: Boolean;
 begin
   if not FIsFull then
@@ -685,6 +722,7 @@ begin
   Result := IsNormalSingle(Determinant);
 end;
 
+{  }
 function TTransform.GetInverse(out Inverse: TTransform): Boolean;
 var
   Det, InvDet: Double;
@@ -706,6 +744,7 @@ begin
   M := FM;
   Det := Determinant;
   InvDet := 1.0 / Det;
+  { In the plane there is a short formula. }
   if Is2dTransform then
   begin
     Inverse := ColMajor([M[1][1] * InvDet, -M[0][1] * InvDet, 0, 0, -M[1][0] * InvDet, M[0][0] * InvDet, 0, 0, 0, 0,
@@ -730,6 +769,8 @@ begin
             end;
           Inc(R);
         end;
+      { The determinant of the nine numbers that remain. With the right signs these are the inverse, except for the
+        factor. }
       Cofactor := Minor[0, 0] * (Minor[1, 1] * Minor[2, 2] - Minor[1, 2] * Minor[2, 1]) -
         Minor[0, 1] * (Minor[1, 0] * Minor[2, 2] - Minor[1, 2] * Minor[2, 0]) +
         Minor[0, 2] * (Minor[1, 0] * Minor[2, 1] - Minor[1, 1] * Minor[2, 0]);
@@ -739,6 +780,7 @@ begin
     end;
 end;
 
+{ Numbers too large for the layout are cut off, and what is no number becomes 0. }
 function TTransform.To2dTranslation: TVector2dF;
 begin
   if not FIsFull then
@@ -753,6 +795,7 @@ begin
   Result := TVector2dF.Create(ClampFloatGeometry(FM[0][0]), ClampFloatGeometry(FM[1][1]));
 end;
 
+{ W is not 1 where there is perspective, and all is divided by it. }
 function TTransform.MapInternal(const P: TPointF): TPointF;
 var
   X, Y, W: Double;
@@ -769,6 +812,7 @@ begin
   Result := TPointF.Create(ClampFloatGeometry(X), ClampFloatGeometry(Y));
 end;
 
+{ Rounded to a Single after each step, as in the original. }
 function TTransform.MapPoint(const P: TPointF): TPointF;
 begin
   if FIsFull then
@@ -785,6 +829,7 @@ begin
     Result[I] := MapPoint(Q[I]);
 end;
 
+{  }
 function TTransform.MapRect(const R: TRectF): TRectF;
 var
   Q: TQuadF;
@@ -793,12 +838,14 @@ var
 begin
   if IsIdentity then
     Exit(R);
+  { The width is scaled by itself, and not taken as the difference of two points, which would add an error. }
   if not FIsFull and (FScale.X >= 0) and (FScale.Y >= 0) then
   begin
     Low := MapPoint(R.Origin);
     Exit(TRectF.Create(Low.X, Low.Y, ClampFloatGeometry(Single(R.Width * FScale.X)),
       ClampFloatGeometry(Single(R.Height * FScale.Y))));
   end;
+  { If it is turned, the result is the smallest upright rectangle around it. }
   Q[0] := R.Origin;
   Q[1] := TPointF.Create(R.Right, R.Y);
   Q[2] := TPointF.Create(R.Right, R.Bottom);
@@ -846,6 +893,7 @@ begin
   Result[3] := TPointF.Create(R.X, R.Bottom);
 end;
 
+{ The smallest upright rectangle around the four corners. }
 function BoundsOfQuad(const Q: TQuadF): TRectF;
 var
   Left, Top, Right, Bottom: Single;
@@ -865,6 +913,7 @@ begin
   Result := TRectF.Create(Left, Top, Right - Left, Bottom - Top);
 end;
 
+{ Goes round the four sides. A point inside has all of them on the same hand. }
 function QuadContains(const Q: TQuadF; const P: TPointF): Boolean;
 var
   I: LongInt;

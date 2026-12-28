@@ -40,6 +40,7 @@ function ViewBoxToViewTransform(const ViewBox: TRectF; const Ratio: TSVGPreserve
 
 implementation
 
+{ xMidYMid meet is what holds if nothing is said. }
 class operator TSVGPreserveAspectRatio.Initialize(var Ratio: TSVGPreserveAspectRatio);
 begin
   Ratio.IsNone := False;
@@ -48,6 +49,7 @@ begin
   Ratio.IsSlice := False;
 end;
 
+{ Reads Min, Mid or Max. }
 function SkipAlign(var Cursor: TSVGCursor; out Align: TSVGAlign): Boolean;
 const
   kNames: array[TSVGAlign] of UnicodeString = ('Min', 'Mid', 'Max');
@@ -64,6 +66,7 @@ begin
   Result := False;
 end;
 
+{ Reads it from the cursor, and more may follow. }
 class function TSVGPreserveAspectRatio.Take(var Cursor: TSVGCursor; out Ratio: TSVGPreserveAspectRatio): Boolean;
 var
   Usual: TSVGPreserveAspectRatio;
@@ -83,6 +86,7 @@ begin
   Result := True;
 end;
 
+{ Reads a whole attribute. With an error the usual value holds. }
 class function TSVGPreserveAspectRatio.Parse(const Text: UnicodeString): TSVGPreserveAspectRatio;
 var
   Cursor: TSVGCursor;
@@ -93,6 +97,7 @@ begin
     Result := Usual;
 end;
 
+{ The transform that takes the viewBox into the room there is. }
 function TSVGPreserveAspectRatio.ComputeTransform(const ViewBox: TRectF; const Viewport: TSizeF): TAffineTransform;
 var
   BoxX, BoxY, BoxWidth, BoxHeight, Width, Height, Left: Double;
@@ -104,12 +109,14 @@ begin
   Width := Viewport.Width;
   Height := Viewport.Height;
   Result := TAffineTransform.Identity;
+  { none: it is stretched in each direction as needed. }
   if IsNone then
   begin
     Result.Scale(Width / BoxWidth, Height / BoxHeight);
     Result.Translate(-BoxX, -BoxY);
     Exit;
   end;
+  { The height decides about the scale, and something is left over in the width, or is cut off with slice. }
   if (BoxWidth / BoxHeight < Width / Height) <> IsSlice then
   begin
     Result.Scale(Height / BoxHeight);
@@ -141,6 +148,8 @@ begin
   end;
 end;
 
+{ The same for a picture in an <image>. With meet the place that it takes gets smaller, with slice the part of it that
+  is seen. }
 procedure TSVGPreserveAspectRatio.TransformRect(var Dest, Source: TRectF);
 var
   Width, Height, HeightOfWidth: Single;
@@ -178,6 +187,7 @@ begin
   end;
 end;
 
+{ An empty box changes nothing. }
 function ViewBoxToViewTransform(const ViewBox: TRectF; const Ratio: TSVGPreserveAspectRatio; const Viewport: TSizeF):
   TAffineTransform;
 begin

@@ -92,6 +92,7 @@ begin
   Result := UndefinedValue;
 end;
 
+{ Middle with something before and after it. }
 function TextBetween(First: PAnsiChar; Middle: TTagged; Last: PAnsiChar): TTagged;
 var
   B: TStringBuilder;
@@ -103,6 +104,7 @@ begin
   Result := B.Finish;
 end;
 
+{ Such as Symbol(name). A very long name loses its middle. }
 function DescribeSymbol(V: TTagged): TTagged;
 var
   D: TTagged;
@@ -127,6 +129,7 @@ begin
   Result := B.Finish;
 end;
 
+{ "TypeError: something", or only one of the two if the other is empty. }
 function JoinErrorText(Name, Message: TTagged): TTagged;
 var
   B: TStringBuilder;
@@ -142,6 +145,8 @@ begin
   Result := B.Finish;
 end;
 
+{ How a value is shown in an error. It never calls a function of the script, since that could throw in turn or change
+  something. }
 function NoSideEffectsToString(V: TTagged): TTagged;
 var
   F, Tag: TTagged;
@@ -169,6 +174,7 @@ begin
       Exit(AsciiString('[object Object]'));
     Exit(NoSideEffectsToString(V));
   end;
+  { For a function its source, or the beginning and the end of it. }
   if TypeOf(V) in [TInstanceType.JS_FUNCTION, TInstanceType.JS_BOUND_FUNCTION] then
   begin
     Result := FunctionSource(V);
@@ -197,6 +203,7 @@ begin
       Tag := NoSideEffectsToString(Tag);
     Exit(JoinErrorText(F, Tag));
   end;
+  { If its toString is the usual one, #<Name> says more than [object Object]. }
   if F = Native(TNativeSlot.sObjectToString) then
   begin
     F := DataProperty(V, Str[sConstructor]);
@@ -235,6 +242,7 @@ begin
   Result := kMessages[Template];
 end;
 
+{ Puts the arguments in the places of the % signs. The templates are those of V8. }
 function FormatMessage(Template: TMessageTemplate; A, B, C: TTagged): TTagged;
 var
   P: PAnsiChar;
@@ -271,6 +279,7 @@ begin
   Result := Text.Finish;
 end;
 
+{ Such as: string "abc", number 5, object. }
 function DescribeValue(V: TTagged): TTagged;
 var
   B: TStringBuilder;
@@ -299,6 +308,7 @@ end;
 
 { --- error objects --- }
 
+{ For Reflect.apply and the like, when the first argument is no function. }
 procedure ThrowTargetNonFunction(Method: PAnsiChar; V: TTagged);
 var
   Kind: TTagged;
@@ -331,11 +341,13 @@ begin
   Result := Native(kSlots[Kind]);
 end;
 
+{ Notes in the error which functions are being called right now. It becomes text only when somebody reads error.stack. }
 procedure CaptureErrorStack(Error, SkipUntil: TTagged);
 var
   Limit: TTagged;
   Count: Double;
 begin
+  { A page can say with Error.stackTraceLimit how many it wants. }
   Limit := DataProperty(Native(TNativeSlot.sErrorFunction), Str[sStackTraceLimit]);
   if not IsNumber(Limit) then
   begin
@@ -350,6 +362,7 @@ begin
   SetOwnProperty(Error, KeyOfName(Sym[yErrorStack]), CaptureStack(SkipUntil, Trunc(Count)), kDontEnum);
 end;
 
+{ What all constructors of errors have in common: the message and the "cause" of the options. }
 function ConstructError(Constructor_, NewTarget, Message, Options: TTagged): TTagged;
 begin
   if NewTarget = UndefinedValue then
@@ -380,6 +393,7 @@ begin
   Throw(NewError(Kind, Template, A, B, C));
 end;
 
+{ An error at a certain place in a script, which is not one that was being executed. }
 procedure ThrowSyntaxErrorAt(Script: TTagged; Start, Stop: LongInt; Template: TMessageTemplate; A, B, C: TTagged);
 var
   Error: TTagged;
@@ -407,6 +421,7 @@ begin
   Result := (Position >= 0) and FindCallSite(Shared_, Position, IsAboutSpread, Site);
 end;
 
+{ The source of what was called, such as "a.b", or if there is none the value. }
 function SiteText(const Site: TCallSite; V: TTagged): TTagged;
 begin
   if (Site.Text = 0) or (Site.Text = EmptyString) then
@@ -415,6 +430,8 @@ begin
     Result := Site.Text;
 end;
 
+{ "x is not a function". The bytecode does not know what x was called in the script, so the script is parsed once more
+  to find that out. }
 procedure ThrowCalledNonCallable(V: TTagged);
 const
   kTemplates: array[TErrorHint] of TMessageTemplate = (TMessageTemplate.kCalledNonCallable,
@@ -439,6 +456,7 @@ begin
   ThrowTypeError(TMessageTemplate.kNotConstructor, SiteText(Site, V));
 end;
 
+{ "x is not iterable", for a loop or a spread. }
 procedure ThrowNotIterable(V: TTagged);
 const
   kTemplates: array[TErrorHint] of TMessageTemplate = (TMessageTemplate.kNotIterableNoSymbolLoad,
@@ -466,6 +484,7 @@ begin
   Throw(Error);
 end;
 
+{ For f(...x) when x cannot be spread out. }
 procedure ThrowSpreadArgError(Template: TMessageTemplate; V: TTagged);
 var
   Site: TCallSite;
@@ -476,6 +495,7 @@ begin
   ThrowTypeErrorAt(Shared_, Site.ErrorPosition, Template, SiteText(Site, V), V, kNoArgument);
 end;
 
+{ "Cannot read properties of undefined". Destructuring has messages of its own, which name the property. }
 procedure ThrowLoadFromNullish(V, Name: TTagged);
 var
   Site: TCallSite;
@@ -503,6 +523,8 @@ begin
   ThrowTypeError(TMessageTemplate.kNonObjectPropertyLoadWithProperty, V, Name);
 end;
 
+{ What Error.prototype.toString returns. With PrefersOriginal the message that the error was made with counts, even if
+  the script changed it since. }
 function ErrorToString(V: TTagged; PrefersOriginal: Boolean): TTagged;
 var
   Name, Message: TTagged;
@@ -526,6 +548,7 @@ begin
   Result := JoinErrorText(Name, Message);
 end;
 
+{ The text of error.stack. It is made with the first reading. }
 function GetErrorStack(Error: TTagged): TTagged;
 var
   P: TOwnProperty;
@@ -541,6 +564,7 @@ end;
 
 { --- places in scripts --- }
 
+{ Where each line of a script ends. This is found out once and kept. The first pass counts, the second one writes. }
 function LineEndsOf(Script: TTagged): PFixedArray;
 var
   P: PScript;
@@ -578,6 +602,7 @@ begin
   end;
 end;
 
+{ The line and the column, both from 0. }
 procedure PositionInScript(Script: TTagged; Position: LongInt; out Line, Column: LongInt);
 var
   Ends: PFixedArray;
@@ -600,6 +625,7 @@ begin
     Dec(Column, SmiValue(Ends.Items[Line - 1]) + 1);
 end;
 
+{ The text of a line, without its end. }
 function SourceLine(Script: TTagged; Line: LongInt): TTagged;
 var
   Ends: PFixedArray;
@@ -619,6 +645,7 @@ begin
   Result := SubString(Source, First, Last);
 end;
 
+{ Which place in the source a bytecode belongs to, or -1. }
 function PositionOfOffset(Shared_: TTagged; Offset: LongInt): LongInt;
 var
   Data: TTagged;
@@ -638,6 +665,7 @@ begin
   end;
 end;
 
+{ Where an error came from: the place that was noted in it, or else the first function of its stack. }
 function ErrorLocation(Error: TTagged; out Script: TTagged; out Position, Stop: LongInt): Boolean;
 var
   P: TOwnProperty;
@@ -680,6 +708,7 @@ begin
   end;
 end;
 
+{ What toString() of a function returns: its source to the letter, or a line that says it is native. }
 function FunctionSource(Function_: TTagged): TTagged;
 var
   P: PSharedFunctionInfo;

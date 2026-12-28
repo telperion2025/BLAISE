@@ -118,6 +118,7 @@ var
   Names: THashMap<TKey, PQualifiedNameImpl>;
   HTMLTagsByName: THashMap<TAtomicString, THTMLTag>;
 
+{ A number for each of the known namespaces, for quick comparing. }
 function NamespaceKindOf(const URI: TAtomicString): TNamespaceKind;
 begin
   if URI.IsEmpty then Result := kNoNamespace
@@ -130,11 +131,14 @@ begin
   else Result := kOtherNamespace;
 end;
 
+{ kUnknownTag if HTML has no such element. }
 function LookupHTMLTag(const LocalName: TAtomicString): THTMLTag;
 begin
   Result := HTMLTagsByName.At(LocalName);
 end;
 
+{ Each combination of the three parts is there once and stays to the end. So two names are the same if they are the same
+  pointer. }
 function FindImpl(const Prefix, LocalName, NamespaceURI: TAtomicString): PQualifiedNameImpl;
 var Key: TKey; Found: THashMap<TKey, PQualifiedNameImpl>.PEntry; Plain: PQualifiedNameImpl;
 begin
@@ -186,6 +190,7 @@ begin
   Result := FImpl^.NamespaceURI;
 end;
 
+{ Without looking at the prefix. }
 function TQualifiedName.Matches(const Other: TQualifiedName): Boolean;
 begin
   Result := (FImpl = Other.FImpl) or
@@ -197,6 +202,7 @@ begin
   Result := not FImpl^.Prefix.IsEmpty;
 end;
 
+{ In capitals, as tagName returns it. It is made when first asked for. }
 function TQualifiedName.LocalNameUpper: TAtomicString;
 begin
   if FImpl^.LocalNameUpper.IsEmpty then FImpl^.LocalNameUpper := FImpl^.LocalName.ToAsciiUpper;
@@ -276,6 +282,7 @@ end;
 
 { --- the names that are known --- }
 
+{ One of the names that the program itself knows. }
 function StaticName(Local: PWideChar; const URI: TAtomicString): TQualifiedName;
 begin
   if Local^ = #0 then Result.FImpl := nil

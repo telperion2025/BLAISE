@@ -51,6 +51,7 @@ uses blink.css_parser_mode, blink.css_parsing_utils, blink.css_selector_parser, 
 type
   Kw = TCSSValueID;
 
+{ All the words that are good in font-tech(). }
 function ConsumeFontTechIdent(var Stream: TCSSParserTokenStream): TCSSIdentifierValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kFeaturesOpentype, Kw.kFeaturesAat, Kw.kFeaturesGraphite, Kw.kColorCOLRv0,
@@ -63,6 +64,7 @@ begin
     Kw.kWoff, Kw.kWoff2]);
 end;
 
+{ Those that this port can really do. SVG glyphs and Graphite are not among them, as in Chromium. }
 function IsSupportedKeywordTech(ID: TCSSValueID): Boolean;
 begin
   Result := IdentMatches(ID, [Kw.kFeaturesOpentype, Kw.kFeaturesAat, Kw.kColorCOLRv0, Kw.kColorCOLRv1, Kw.kColorSbix,
@@ -79,6 +81,8 @@ begin
   FContext := Context;
 end;
 
+{ The condition of @supports. Something that is not known is unsupported, which is different from a mistake in how it is
+  written. }
 function TCSSSupportsParser.ConsumeSupportsCondition(var Stream: TCSSParserTokenStream): TSupportsResult;
 var Next: TSupportsResult;
 begin
@@ -93,6 +97,7 @@ begin
     Exit;
   end;
   Result := ConsumeInParens(Stream);
+  { and and or cannot be mixed without parentheses. All parts are read even if the answer is known, to find mistakes. }
   if AtIdent(Stream.Peek^, 'and') then
     while ConsumeIfIdent(Stream, 'and') do
     begin
@@ -107,6 +112,7 @@ begin
     end;
 end;
 
+{ A condition in parentheses, a function, or a declaration as in (display: grid). }
 function TCSSSupportsParser.ConsumeInParens(var Stream: TCSSParserTokenStream): TSupportsResult;
 var Guard, Enclosed: TCSSParserTokenStream.TRestoringBlockGuard;
 begin
@@ -189,6 +195,7 @@ begin
   if Result then Stream.ConsumeWhitespace;
 end;
 
+{ A declaration is supported if it can be read as one. }
 function TCSSSupportsParser.ConsumeDeclarationInParens(var Stream: TCSSParserTokenStream): Boolean;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard;
 begin

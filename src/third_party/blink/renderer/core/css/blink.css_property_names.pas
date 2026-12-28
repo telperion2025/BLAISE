@@ -82,6 +82,7 @@ type
 
 {$I blink.css_property_data.inc}
 
+{ Finds the property with this name in the table. It may be an alias, that is an old name of another property. }
 function UnresolvedCSSPropertyID(const Name: TStringView; Mode: TCSSParserMode): TCSSPropertyID;
 var
   First, Last, Middle, C: LongInt;
@@ -113,11 +114,13 @@ begin
   Result := ResolveCSSPropertyID(UnresolvedCSSPropertyID(TStringView.Create(Name)));
 end;
 
+{ The aliases have the numbers after all others. }
 function IsPropertyAlias(ID: TCSSPropertyID): Boolean;
 begin
   Result := ID >= kFirstAlias;
 end;
 
+{ The property itself instead of an alias of it. }
 function ResolveCSSPropertyID(ID: TCSSPropertyID): TCSSPropertyID;
 begin
   if ID >= kFirstAlias then
@@ -126,6 +129,7 @@ begin
     Result := ID;
 end;
 
+{ These are computed first since others depend on them, as em does on the size of the font. }
 function IsHighPriority(ID: TCSSPropertyID): Boolean;
 begin
   Result := (ID >= kFirstHighPriorityCSSProperty) and (ID <= kLastHighPriorityCSSProperty);
@@ -146,6 +150,7 @@ begin
   Result := kCSSProperties[ID].Name;
 end;
 
+{ For how many properties a shorthand stands. }
 function LonghandCount(ID: TCSSPropertyID): LongInt;
 var
   I: LongInt;
@@ -155,6 +160,7 @@ begin
   Result := kLonghandPlaces[I + 1] - kLonghandPlaces[I];
 end;
 
+{ The property with this place in the shorthand. }
 function LonghandOf(ID: TCSSPropertyID; Index: LongInt): TCSSPropertyID;
 begin
   Result := kLonghands[kLonghandPlaces[Ord(ID) - Ord(kFirstShorthand)] + Index];

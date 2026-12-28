@@ -34,7 +34,7 @@ implementation
 
 uses Math, blink.string_functions;
 
-{ the sign is among the digits }
+{ Reads a number after the rules of HTML: spaces before it and anything after it do not matter. }
 function ReadInteger(const Text: UnicodeString; Lowest, Highest: Int64; out Value: Int64): Boolean;
 var
   I, First: SizeInt;
@@ -72,6 +72,7 @@ begin
   if Result then Value := Found;
 end;
 
+{ The same for one with a fraction and an exponent. Fallback is for when there is none. }
 function ParseHTMLFloatingPointNumber(const Text: UnicodeString; const Fallback: Double): Double;
 var
   I, First, Digits: SizeInt;
@@ -114,6 +115,7 @@ begin
   if (Code <> 0) or IsInfinite(Result) or IsNan(Result) then Result := Fallback;
 end;
 
+{ Of width="50", "50%" or "50*". False if it does not begin with a digit. }
 function ParseDimensionValue(const Text: UnicodeString; out Dimension: THTMLDimension): Boolean;
 var
   I, First: SizeInt;

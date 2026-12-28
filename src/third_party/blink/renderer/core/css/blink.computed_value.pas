@@ -40,6 +40,7 @@ uses
   blink.length, blink.css_unit_type, blink.css_value_keywords, blink.css_color_value,
   blink.css_image_values;
 
+{ The same in the unit that computed values have. }
 function ComputePrimitive(Value: TCSSPrimitiveValue; Resolver: TCSSLengthResolver): TCSSPrimitiveValue;
 
   function New(Number: Double; UnitType: TUnitType): TCSSPrimitiveValue;
@@ -92,6 +93,7 @@ begin
   Result := TURIClass(Value.ClassType).Create(Data);
 end;
 
+{ A place in a picture, as a percentage or a length from the left or top. }
 function TValueComputer.ComputePosition(Value: TCSSValue): TCSSValue;
 type Kw = TCSSValueID;
 
@@ -112,6 +114,7 @@ begin
     Side := Kw.kInvalid;
     if Pair.First is TCSSIdentifierValue then Side := TCSSIdentifierValue(Pair.First).ValueID;
     if (Side <> Kw.kRight) and (Side <> Kw.kBottom) then Exit(OfPrimitive(TCSSPrimitiveValue(Pair.Second)));
+    { "right 10px" is all of it less 10px. }
     Length := TCSSPrimitiveValue(Pair.Second).ConvertToLength(Context.Resolver);
     Exit(TCSSPrimitiveValue.CreateFromLength(Length.SubtractFromOneHundredPercent, 1));
   end;
@@ -125,6 +128,7 @@ begin
   Result := Value;
 end;
 
+{ What a value within the value becomes; called for all of them by the value that holds them. }
 function TValueComputer.Map(Value: TCSSValue): TCSSValue;
 begin
   if Value = nil then Exit(nil);
@@ -158,6 +162,7 @@ begin
   Result := Value.Mapped(Self);
 end;
 
+{ HasColors: words that may be the names of colours are meant as such. }
 function TValueComputer.Compute(Value: TCSSValue; HasColors: Boolean): TCSSValue;
 begin
   FHasColors := HasColors;

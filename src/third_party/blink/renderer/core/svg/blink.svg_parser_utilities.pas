@@ -51,6 +51,7 @@ end;
 
 { TSVGCursor }
 
+{ The cursor points into Text, which must stay as long as the cursor is used. }
 procedure TSVGCursor.Init(const Text: UnicodeString);
 begin
   Current := PWideChar(Text);
@@ -62,12 +63,14 @@ begin
   Result := Current = Stop;
 end;
 
+{ True if there is something left. }
 function TSVGCursor.SkipSpaces: Boolean;
 begin
   while (Current < Stop) and IsSVGSpace(Current^) do Inc(Current);
   Result := Current < Stop;
 end;
 
+{ Skips spaces with at most one comma among them. }
 function TSVGCursor.SkipSpacesOrDelimiter(Delimiter: WideChar): Boolean;
 begin
   if (Current < Stop) and not IsSVGSpace(Current^) and (Current^ <> Delimiter) then Exit(False);
@@ -79,6 +82,7 @@ begin
   Result := Current < Stop;
 end;
 
+{ True if the text goes on with Token, and then goes behind it. }
 function TSVGCursor.SkipToken(const Token: UnicodeString): Boolean;
 var I: SizeInt;
 begin
@@ -89,6 +93,7 @@ begin
   Result := True;
 end;
 
+{ Reads a number. False if there is none, and then the cursor stays where it is. }
 function TSVGCursor.ParseNumber(out Number: Single; Mode: TSVGWhitespaceMode): Boolean;
 const
   { of ten }
@@ -160,6 +165,7 @@ begin
   Result := True;
 end;
 
+{ One number, or two. One is for both. }
 function ParseNumberOptionalNumber(const Text: UnicodeString; out X, Y: Single): Boolean;
 var Cursor: TSVGCursor;
 begin

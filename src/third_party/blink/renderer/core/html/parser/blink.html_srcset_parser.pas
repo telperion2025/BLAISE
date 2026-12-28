@@ -144,13 +144,16 @@ var
       Value := Copy(Descriptors[I], 1, Length(Descriptors[I]) - 1);
       { and not two that say the same }
       case Descriptors[I][Length(Descriptors[I])] of
+        { The picture is so many pixels wide, as in 640w. }
         'w':
           if (Candidate.Density >= 0) or (Candidate.ResourceWidth >= 0) or
             not ReadSize(Value, Candidate.ResourceWidth) then
             Exit;
+        { So many high. This is allowed only together with a width, and does nothing. }
         'h':
           if (Candidate.Density >= 0) or (Height >= 0) or not ReadSize(Value, Height) then
             Exit;
+        { For a screen with so many pixels to one of CSS, as in 2x. }
         'x':
           if (Candidate.Density >= 0) or (Height >= 0) or (Candidate.ResourceWidth >= 0) or
             not ReadDensity(Value, Candidate.Density) or (Candidate.Density < 0) then
@@ -173,6 +176,7 @@ begin
       Inc(At);
     if At > Length(Text) then
       Exit;
+    { First comes an address, up to a space, and then what is said about it. }
     First := At;
     while (At <= Length(Text)) and not IsHTMLSpace(Text[At]) do
       Inc(At);
@@ -193,6 +197,8 @@ begin
   end;
 end;
 
+{ The first one that is dense enough for the screen, or else the densest there is. A width divided by the size that the
+  picture will have on the page is a density too. }
 function PickBest(const DevicePixelRatio, SourceSize: Single; Candidates: TImageCandidates): TImageCandidate;
 var
   HasWidths: Boolean;
@@ -241,6 +247,7 @@ begin
   Result := Chosen[I];
 end;
 
+{ For a <source> in a <picture>. }
 function BestFitSourceForSrcset(const DevicePixelRatio, SourceSize: Single; const Srcset: UnicodeString):
   TImageCandidate;
 var
@@ -251,6 +258,7 @@ begin
   Result := PickBest(DevicePixelRatio, SourceSize, Candidates);
 end;
 
+{ For an <img>, whose src counts as one with 1x. }
 function BestFitSourceForImageAttributes(const DevicePixelRatio, SourceSize: Single; const Src, Srcset: UnicodeString;
   HasSrcset: Boolean): TImageCandidate;
 var

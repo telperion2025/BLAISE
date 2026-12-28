@@ -57,6 +57,7 @@ var
   Used: SizeInt;
 
 {$push}{$R-}{$Q-}
+{ Overflow is wanted here. }
 function HashOf(Data: PWideChar; Len: SizeInt): LongWord;
 var I: SizeInt;
 begin
@@ -99,6 +100,8 @@ begin
       Table[PlaceOf(Pointer(Old[I].Text), System.Length(Old[I].Text), Old[I].Hash)] := Old[I];
 end;
 
+{ Each text is in the table once. So two atomic strings are the same if they are the same pointer, which makes comparing
+  the names of elements and attributes quick. }
 function Find(Data: PWideChar; Len: SizeInt; const Whole: UnicodeString): UnicodeString;
 var Hash: LongWord; I: SizeInt;
 begin
@@ -127,6 +130,7 @@ begin
   FText := Find(Data, Len, '');
 end;
 
+{ The empty text is never in the table, it is nil. }
 function TAtomicString.IsEmpty: Boolean;
 begin
   Result := Pointer(FText) = nil;

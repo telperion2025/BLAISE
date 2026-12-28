@@ -107,6 +107,7 @@ const
 
   kWithSymbols = [S.kCyclic, S.kFixed, S.kSymbolic, S.kAlphabetic, S.kNumeric, S.kAdditive];
 
+{ Those that begin with -internal- are for the style sheet of the browser. }
 function SystemOf(Value: TCSSValue): TCounterStyleSystem;
 begin
   if Value = nil then Exit(S.kSymbolic);
@@ -134,6 +135,7 @@ begin
   end;
 end;
 
+{ A string or a name; both are used as text. }
 function SymbolText(Value: TCSSValue): UnicodeString;
 begin
   if Value is TCSSStringValue then Result := TCSSStringValue(Value).Value
@@ -145,6 +147,7 @@ end;
 type
   TIndexes = array of LongInt;
 
+{ The same symbol several times. }
 function Repeated(Index, Count: LongInt): TIndexes;
 var I: LongInt;
 begin
@@ -152,6 +155,7 @@ begin
   for I := 0 to Count - 1 do Result[I] := Index;
 end;
 
+{ Begins again after the last symbol; bullets are like that. }
 function CyclicAlgorithm(Value, Count: LongInt): TIndexes;
 begin
   Value := Value mod Count - 1;
@@ -159,12 +163,14 @@ begin
   Result := Repeated(Value, 1);
 end;
 
+{ Each symbol once. }
 function FixedAlgorithm(Value, First, Count: LongInt): TIndexes;
 begin
   if (Value < First) or (Int64(Value) - First >= Count) then Exit(nil);
   Result := Repeated(Value - First, 1);
 end;
 
+{ a, b, c, aa, bb, cc, aaa and so on. }
 function SymbolicAlgorithm(Value: LongWord; Count: LongInt): TIndexes;
 var Repetitions: Int64;
 begin
@@ -174,7 +180,7 @@ begin
   Result := Repeated((Value - 1) mod LongWord(Count), Repetitions);
 end;
 
-{ IsNumeric: with a zero }
+{ Digits, or letters as for the columns of a spreadsheet: a to z, then aa, ab. }
 function PositionalAlgorithm(Value: LongWord; Count: LongInt; IsNumeric: Boolean): TIndexes;
 begin
   Result := nil;
@@ -191,6 +197,7 @@ begin
   end;
 end;
 
+{ As with Roman numbers: the largest weight as often as it fits, then the next. }
 function AdditiveAlgorithm(Value: LongWord; const Weights: array of LongWord): TIndexes;
 var I: LongInt; Repetitions: LongWord;
 begin
@@ -238,6 +245,8 @@ const
   kKoreanHanjaFormalTable: TCJKTable = ($842C, 0, $5104, 0, $5146, 0, $62FE, $767E, $4EDF, $96F6, $58F9, $8CB3,
     $53C3, $56DB, $4E94, $516D, $4E03, $516B, $4E5D);
 
+{ In groups of four digits, each digit with a character for ten, hundred or thousand after it, and each group with one
+  for ten thousand and so on. }
 function CJKIdeographicAlgorithm(Number: LongWord; const Table: TCJKTable; Language: TCJKLanguage; IsInformal:
   Boolean): UnicodeString;
 const
@@ -250,7 +259,7 @@ var
   GroupValue: LongWord;
   TrailingZero, DropOne: Boolean;
 
-  { Place is that of the digit in the group }
+  { A digit with its marker. Several zeros next to each other are written once, and none at the end. }
   procedure PutDigit(Place, Marker: LongInt);
   begin
     DropOne := (Language = Lang.kKorean) and IsInformal and (Digit = 1);
@@ -325,6 +334,7 @@ begin
     SetLength(Result, Length(Result) - 1);
 end;
 
+{ https://drafts.csswg.org/css-counter-styles-3/#hebrew: letters for hundreds, tens and ones. }
 function HebrewAlgorithmUnder1000(Number: LongWord): UnicodeString;
 const kTens: array[1..9] of Word = (1497, 1499, 1500, 1502, 1504, 1505, 1506, 1508, 1510);
 begin
@@ -346,6 +356,7 @@ begin
   Result := HebrewAlgorithmUnder1000(Number div 1000) + #$05F3 + HebrewAlgorithmUnder1000(Number mod 1000);
 end;
 
+{ AddCircumflex: ten thousand times as much is written with a mark above the letter. }
 function ArmenianAlgorithmUnder10000(Number: LongWord; IsUpper, AddCircumflex: Boolean): UnicodeString;
 var Lower: LongWord; Text: UnicodeString;
 
@@ -373,6 +384,7 @@ begin
     ArmenianAlgorithmUnder10000(Number mod 10000, IsUpper, False);
 end;
 
+{ https://drafts.csswg.org/css-counter-styles-3/#ethiopic-numeric-counter-style: in groups of two digits. }
 function EthiopicNumericAlgorithm(Value: LongWord): UnicodeString;
 var OddGroup: Boolean; GroupValue: LongWord;
 begin
@@ -399,6 +411,7 @@ end;
 
 { --- TCounterStyle --- }
 
+{ Reads the @counter-style rule. Nil if it says nothing usable. }
 class function TCounterStyle.FromRule(Rule: TStyleRuleCounterStyle; Resolver: TMediaValues): TCounterStyle;
 var
   Value: TCSSValue;
@@ -421,6 +434,7 @@ begin
   Result.FRule := Rule;
   Result.FName := Rule.Name;
   Result.FSystem := SystemOf(Value);
+  { How it is if the rule does not say anything else. }
   Result.FFallbackName := TAtomicString.Create('decimal');
   Result.FSuffix := '. ';
   Result.FNegativePrefix := '-';
@@ -493,6 +507,7 @@ begin
   Visitor.Trace(FFallback);
 end;
 
+{ Takes from the other style whatever this one does not say itself. }
 procedure TCounterStyle.ResolveExtends(Extended: TCounterStyle);
 
   function Has(ID: TCSSPropertyID): Boolean;
@@ -522,6 +537,7 @@ begin
   if not Has(P.kSuffix) then FSuffix := Extended.FSuffix;
 end;
 
+{ Which numbers it can write. }
 function TCounterStyle.RangeContains(Value: LongInt): Boolean;
 var Range: TRange;
 begin
@@ -546,6 +562,7 @@ begin
   Result := (Value < 0) and not (FSystem in [S.kCyclic, S.kFixed]);
 end;
 
+{ Without sign and filling. False if it cannot write this number. }
 function TCounterStyle.InitialRepresentation(Value: LongInt; out Text: UnicodeString): Boolean;
 var
   AbsValue: LongWord;
@@ -587,6 +604,7 @@ begin
   Result := Text <> '';
 end;
 
+{ By the style that is to be used instead. }
 function TCounterStyle.FallbackRepresentation(Value: LongInt): UnicodeString;
 begin
   { it may be that they ask each other }
@@ -596,6 +614,7 @@ begin
   FIsInFallback := False;
 end;
 
+{ https://drafts.csswg.org/css-counter-styles-3/#generate-a-counter }
 function TCounterStyle.GenerateRepresentation(Value: LongInt): UnicodeString;
 var
   Initial: UnicodeString;
@@ -618,6 +637,7 @@ begin
   Result := FPrefix + GenerateRepresentation(Value) + FSuffix;
 end;
 
+{ These are drawn as shapes and not written with a font. }
 function TCounterStyle.IsPredefinedSymbolMarker: Boolean;
 begin
   Result := FIsPredefined and ((FName.Text = 'disc') or (FName.Text = 'square') or (FName.Text = 'circle') or
@@ -626,6 +646,7 @@ end;
 
 { --- TCounterStyleMap --- }
 
+{ Parent is the one to look in next, that of the document or of the browser. }
 constructor TCounterStyleMap.Create(Parent: TCounterStyleMap);
 begin
   FParent := Parent;
@@ -646,6 +667,7 @@ begin
   if Style <> nil then FStyles.Set_(Rule.Name, Style);
 end;
 
+{ In this scope, then outward, at last among those of the browser. }
 function TCounterStyleMap.Find(const Name: TAtomicString): TCounterStyle;
 var
   Entry: TStyles.PEntry;
@@ -672,6 +694,7 @@ begin
   Resolve(Result);
 end;
 
+{ Finds the styles that this one names. }
 procedure TCounterStyleMap.Resolve(Style: TCounterStyle);
 var
   Chain: array of TCounterStyle;
@@ -729,6 +752,7 @@ end;
 var
   UAMap: TPersistent<TCounterStyleMap>;
 
+{ The outermost, common to all pages. }
 function GetUACounterStyleMap: TCounterStyleMap;
 begin
   if UAMap.Obj = nil then UAMap.Obj := TCounterStyleMap.Create(nil);

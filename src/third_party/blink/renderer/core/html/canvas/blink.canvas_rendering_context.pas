@@ -31,6 +31,8 @@ type
 var
   Kinds: array of TContextKind;
 
+{ The units of the kinds of context make themselves known here: "2d" and "bitmaprenderer". WebGL and WebGPU are not
+  there, so getContext gives null for them, which pages know how to deal with. }
 procedure RegisterContextKind(const Name: UnicodeString; Factory: TContextFactory);
 begin
   SetLength(Kinds, Length(Kinds) + 1);
@@ -38,6 +40,8 @@ begin
   Kinds[High(Kinds)].Factory := Factory;
 end;
 
+{ A canvas has one context for all its life. Asking for the same kind again gives the same object, and asking for
+  another kind null. }
 procedure GetContextOf(C: TCall; Host: TCanvasHost);
 var
   I: LongInt;

@@ -335,6 +335,7 @@ begin
   Result := inherited Equals_(Other) and (FIsRect = TCSSQuadValue(Other).FIsRect);
 end;
 
+{ As short as it can be: a side that is the same as the one opposite is left out. }
 function TCSSQuadValue.CssText: UnicodeString;
 var T, R, B, L: UnicodeString;
 begin
@@ -380,6 +381,7 @@ begin
   Result := inherited Equals_(Other) and (FIsReversed = TCSSCounterValue(Other).FIsReversed);
 end;
 
+{ For counter-increment, counter-set and counter-reset. }
 function TCSSCounterValue.CssText: UnicodeString;
 begin
   Result := SerializeIdentifier(Identifier.Value);
@@ -409,6 +411,7 @@ begin
   Result := TCSSStringValue(GetPart(2)).Value;
 end;
 
+{ For content. With a separator it is counters(), which shows all levels. }
 function TCSSCounterContentValue.CssText: UnicodeString;
 begin
   Result := SerializeIdentifier(Identifier);
@@ -435,8 +438,10 @@ begin
   Result := (FDistribution = C.FDistribution) and (FPosition = C.FPosition) and (FOverflow = C.FOverflow);
 end;
 
+{ For align-content and justify-content. }
 function TCSSContentDistributionValue.CssText: UnicodeString;
 
+  { Adds a word, if there is one. }
   procedure Add(ID: TCSSValueID);
   begin
     if ID = TCSSValueID.kInvalid then Exit;
@@ -461,6 +466,7 @@ end;
 
 { TCSSRepeatStyleValue }
 
+{ repeat-x and repeat-y are short for two words. }
 constructor TCSSRepeatStyleValue.Create(ID: TCSSValueID);
 begin
   inherited Create;
@@ -527,6 +533,7 @@ begin
   Result := inherited Equals_(Other) and (FFill = TCSSBorderImageSliceValue(Other).FFill);
 end;
 
+{ Four distances and perhaps the word fill. }
 function TCSSBorderImageSliceValue.CssText: UnicodeString;
 begin
   Result := Slices.CssText;
@@ -591,6 +598,7 @@ begin
   Result := TCSSIdentifierValue(GetPart(4));
 end;
 
+{ The colour comes first in the computed value, although pages mostly write it last. }
 function TCSSShadowValue.CssText: UnicodeString;
 begin
   Result := X.CssText + ' ' + Y.CssText;
@@ -632,6 +640,7 @@ begin
   end;
 end;
 
+{ A name that is an ordinary word needs no quotes, unless it would then mean something else. }
 function SerializeFontFamily(const Name: UnicodeString): UnicodeString;
 begin
   if FontFamilyNeedsQuoting(Name) then Result := SerializeString(Name) else Result := Name;
@@ -675,6 +684,7 @@ begin
   Result := inherited Equals_(Other) and (FTag = TCSSFontFeatureValue(Other).FTag);
 end;
 
+{ "liga" alone is the same as "liga" 1. }
 function TCSSFontFeatureValue.CssText: UnicodeString;
 begin
   Result := '"' + UnicodeString(FTag) + '"';
@@ -689,6 +699,7 @@ end;
 
 { TCSSFontStyleRangeValue }
 
+{ oblique with one or two angles. }
 constructor TCSSFontStyleRangeValue.Create(Start, Finish: TCSSPrimitiveValue);
 begin
   inherited Create(TCSSValueListSeparator.kSpace);
@@ -725,6 +736,7 @@ begin
     (FMethod = TCSSPaletteMixValue(Other).FMethod);
 end;
 
+{ A percentage that follows from the other one is not written. }
 function TCSSPaletteMixValue.CssText: UnicodeString;
 var Percentages: TCSSPercentagePair;
 begin
@@ -738,6 +750,7 @@ end;
 
 { TCSSAxisValue }
 
+{ The axis of rotate3d(). One along x, y or z has a name, which is how it is shown. }
 constructor TCSSAxisValue.Create(AxisName: TCSSValueID);
 
   procedure Add(ID: TCSSValueID);
@@ -819,6 +832,7 @@ end;
 
 { --- how an animation goes on }
 
+{ linear(): the points between which an animation goes on evenly. }
 constructor TCSSLinearTimingFunctionValue.Create(const Points: array of TLinearEasingPoint);
 var I: SizeInt;
 begin

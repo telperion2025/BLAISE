@@ -46,6 +46,7 @@ uses blink.css_value_keywords, blink.css_unparsed_values, blink.css_parsing_util
   blink.css_shorthands,
   blink.css_variable_parser;
 
+{ True if !important was there. Otherwise the stream stays where it is. }
 function MaybeConsumeImportant(var Stream: TCSSParserTokenStream; IsAllowed: Boolean): Boolean;
 var State: TCSSParserTokenStream.TState;
 begin
@@ -59,6 +60,7 @@ begin
   Stream.Restore(State);
 end;
 
+{ inherit, initial, unset, revert or revert-layer, but only if it is all of the value. }
 function ConsumeCSSWideKeywordOnly(var Stream: TCSSParserTokenStream; AllowImportant: Boolean; out IsImportant:
   Boolean): TCSSValue;
 var State: TCSSParserTokenStream.TState;
@@ -75,6 +77,7 @@ begin
   Result := nil;
 end;
 
+{ One value of a longhand, without anything else. }
 function ParseSingleValue(Prop: TCSSPropertyID; var Stream: TCSSParserTokenStream; Context: TCSSParserContext):
   TCSSValue;
 begin
@@ -86,6 +89,7 @@ begin
   if not Stream.AtEnd then Result := nil;
 end;
 
+{ Reads the value of a declaration into Properties. A shorthand becomes one entry for each of its longhands. }
 function ParsePropertyValue(Prop: TCSSPropertyID; AllowImportant: Boolean; var Stream: TCSSParserTokenStream;
   Context: TCSSParserContext; var Properties: TCSSPropertyValues;
   Place: TPropertyPlace): Boolean;
@@ -99,12 +103,14 @@ var
   Data: TCSSVariableData;
   Unparsed: TCSSUnparsedDeclarationValue;
 
+  { One value for all longhands of a shorthand. }
   procedure AddForAll(NewValue: TCSSValue);
   begin
     if IsShorthand(Resolved) then Properties.AddExpanded(Resolved, NewValue) else Properties.Add(Resolved, NewValue);
     if IsImportant then Properties.SetImportant(First);
   end;
 
+  { Is the property allowed here? Most cannot be used in @position-try for example. }
   function InPlace: Boolean;
   begin
     case Place of
@@ -145,6 +151,7 @@ begin
       if IsImportant then Properties.SetImportant(First);
       Exit;
     end;
+    { It may have added some before it failed. }
     Properties.Shrink(First);
   end
   else

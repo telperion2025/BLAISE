@@ -58,6 +58,8 @@ begin
     Result := B;
 end;
 
+{ A typed array only says how a part of an ArrayBuffer is to be read. The bytes are in the buffer, and several can share
+  one. }
 function View(V: TTagged): PJSTypedArray; inline;
 begin
   Result := At(V);
@@ -75,6 +77,8 @@ begin
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(Method), V);
 end;
 
+{ Its buffer may have been given away with postMessage(), or have become too small. Then it has no elements any more.
+  The result is how many it has. }
 function ValidateTypedArray(V: TTagged; Method: PAnsiChar): LongWord;
 begin
   CheckTypedArray(V);
@@ -90,6 +94,7 @@ begin
   Result := ValidateTypedArray(V, Method);
 end;
 
+{ -1 if it cannot be an index. }
 function TryIndex(V: TTagged): Double;
 begin
   Result := ToInteger(V);
@@ -107,6 +112,7 @@ end;
 
 { --- new ones --- }
 
+{ The one of the page itself, and not one that a script has put into its place. }
 function DefaultConstructor(V: TTagged): TTagged;
 begin
   Result := Native(TNativeSlot(Ord(TNativeSlot.sUint8Array) + Ord(KindOf(V)) - Ord(TElementsKind.UINT8_ELEMENTS)));
@@ -122,7 +128,7 @@ begin
   View(Result).Length := Length;
 end;
 
-{ Shown is the length for the message }
+{ Everything in it is 0. }
 function NewWithLength(Map: TTagged; Length: Double; Shown: TTagged): TTagged;
 var
   Size: Double;
@@ -143,13 +149,14 @@ begin
   Result := NewWithLengthOf(InitialMap(DefaultConstructor(V)), Length);
 end;
 
+{ Numbers and BigInts cannot be turned into each other without being asked to. }
 procedure CheckSameContent(A, B: TElementsKind);
 begin
   if IsBigIntKind(A) <> IsBigIntKind(B) then
     ThrowTypeError(TMessageTemplate.kBigIntMixedTypes);
 end;
 
-{ from one with as many. They may share their memory }
+{  }
 procedure CopyFromTypedArray(Target, Source: TTagged; Count, Offset: LongWord);
 var
   From, To_: PByte;
@@ -164,6 +171,7 @@ begin
   From := TypedArrayData(Source);
   To_ := TypedArrayData(Target) + PtrUInt(Offset) * ElementSize(TargetKind);
   Bytes := PtrUInt(Count) * ElementSize(Kind);
+  { Move copes with parts that overlap. }
   if Kind = TargetKind then
   begin
     Move(From^, To_^, Bytes);
@@ -179,7 +187,7 @@ begin
   CopyNumbers(From, Kind, To_, TargetKind, Count);
 end;
 
-{ from anything with elements, which may run functions }
+{  }
 procedure CopyFromObject(Target, Source: TTagged; Count, Offset: LongWord);
 var
   I: LongWord;
@@ -196,6 +204,7 @@ begin
     end;
   end;
   for I := 0 to Count - 1 do
+    { A getter may make the target smaller on the way; TypedArraySet does nothing then. }
     TypedArraySet(Target, Offset + I, GetElement(Source, I));
 end;
 
@@ -215,6 +224,7 @@ begin
     Smi(ElementSize(Kind)));
 end;
 
+{  }
 function ConstructByArrayBuffer(const A: TArguments): TTagged;
 var
   Map, Buffer: TTagged;
@@ -236,6 +246,7 @@ begin
   if IsDetached(Buffer) then
     ThrowTypeError(TMessageTemplate.kTypedArrayDetachedErrorOperation, AsciiString('Construct'));
   Available := BufferLength(Buffer);
+  { Without a length it goes to the end of the buffer. If the buffer can grow, so does the array. }
   if A[2] = UndefinedValue then
   begin
     if not IsResizable(Buffer) and (Frac(Available / Size) <> 0) then
@@ -251,6 +262,7 @@ begin
   Result := NewView(Map, Buffer, Offset, Length * Size, NewNumber(Length));
 end;
 
+{ There are four ways: a length, a buffer, another typed array, and anything else with elements. }
 function TypedArrayConstructor(const A: TArguments): TTagged;
 var
   Method, List: TTagged;
@@ -295,6 +307,7 @@ begin
   CopyFromObject(Result, A[0], Trunc(Length), 0);
 end;
 
+{ %TypedArray% is only there for others to descend from it. }
 function AbstractConstructor(const A: TArguments): TTagged;
 begin
   Result := 0;
@@ -315,6 +328,7 @@ begin
   CheckLongEnough(Result, Length);
 end;
 
+{ A class that descends from a typed array gets one of its own kind from slice() and map(). }
 function SpeciesCreate(V: TTagged; Length: LongWord; Method: PAnsiChar): TTagged;
 begin
   Result := Construct(SpeciesConstructor(V, DefaultConstructor(V)), [NewNumber(Length)]);
@@ -332,6 +346,7 @@ begin
     ThrowTypeError(TMessageTemplate.kNotConstructor, V);
 end;
 
+{  }
 function TypedArrayFrom(const A: TArguments): TTagged;
 const
   kMethod = '%TypedArray%.from';
@@ -369,6 +384,7 @@ begin
       CopyFromObject(Result, Source, Trunc(Length), 0);
     Exit;
   end;
+  { With a function that changes each value on its way. }
   I := 0;
   while I < Length do
   begin
@@ -466,6 +482,7 @@ begin
   Result := ElementAt(A.Receiver, Trunc(K));
 end;
 
+{  }
 function TypedArrayWith(const A: TArguments): TTagged;
 var
   Length, Current, K: LongWord;
@@ -486,6 +503,7 @@ begin
   CopyFromTypedArray(Result, A.Receiver, Current, 0);
   if Index < Length then
     TypedArraySet(Result, Trunc(Index), Value);
+  { The conversion of the value may have made the array shorter, and what is missing is undefined by now. }
   for K := Current + 1 to Length do
     TypedArraySet(Result, K - 1, UndefinedValue);
 end;
@@ -546,6 +564,7 @@ begin
   Move(Data[PtrUInt(From) * Size], Data[PtrUInt(To_) * Size], PtrUInt(Count) * Size);
 end;
 
+{  }
 function TypedArrayFill(const A: TArguments): TTagged;
 const
   kMethod = '%TypedArray%.prototype.fill';
@@ -570,6 +589,7 @@ begin
   Size := ElementSize(Kind);
   First := TypedArrayData(A.Receiver) + PtrUInt(Start) * Size;
   Last := TypedArrayData(A.Receiver) + PtrUInt(Stop) * Size;
+  { The value is turned into bytes once, and then only bytes are copied. }
   StoreNumber(First, Kind, Value);
   if Size = 1 then
   begin
@@ -656,6 +676,7 @@ end;
 
 { --- the prototype: parts --- }
 
+{ A copy of a part. }
 function TypedArraySlice(const A: TArguments): TTagged;
 const
   kMethod = '%TypedArray%.prototype.slice';
@@ -684,6 +705,7 @@ begin
   CopyNumbers(Source, KindOf(A.Receiver), TypedArrayData(Result), KindOf(Result), Stop - Start);
 end;
 
+{ Another view of the same bytes: a change in one is seen in the other. }
 function TypedArraySubarray(const A: TArguments): TTagged;
 const
   kMethod = '%TypedArray%.prototype.subarray';
@@ -744,7 +766,7 @@ begin
   Bits := QWord(Signed);
 end;
 
-{ from Start on, in steps of 1 or -1. -1 if it is not there }
+{ includes() finds NaN, and indexOf() does not. That is the only difference between them. }
 function FindValue(V, Value: TTagged; Start, Stop, Step: LongInt; FindsNaN: Boolean): LongInt;
 var
   Kind: TElementsKind;
@@ -836,6 +858,7 @@ end;
 type
   TVisit = (kForEach, kEvery, kSome, kFilter, kMap);
 
+{  }
 function Visit(const A: TArguments; Kind: TVisit; Method: PAnsiChar): TTagged;
 var
   V, Value, R, Kept: TTagged;
@@ -857,6 +880,7 @@ begin
     Kept := NewArray([]);
     Result := Kept;
   end;
+  { Whatever the function does to the array, it is called as often as there were elements at first. }
   K := 0;
   while K < Length do
   begin
@@ -918,6 +942,7 @@ begin
   Result := Visit(A, TVisit.kMap, '%TypedArray%.prototype.map');
 end;
 
+{ All four of find, findIndex, findLast and findLastIndex. }
 function Find(const A: TArguments; IsForward, WantsIndex: Boolean; Method: PAnsiChar): TTagged;
 var
   Value: TTagged;
@@ -965,6 +990,7 @@ begin
   Result := Find(A, False, True, '%TypedArray%.prototype.findIndexLast');
 end;
 
+{  }
 function Reduce(const A: TArguments; IsForward: Boolean; Method: PAnsiChar): TTagged;
 var
   Value: TTagged;
@@ -972,6 +998,7 @@ var
 begin
   Length := ValidateTypedArray(A.Receiver, Method);
   CheckCallable(A[0]);
+  { The hole stands for "nothing yet": undefined would be a value that somebody can give. }
   Result := TheHoleValue;
   if A.Count > 1 then
     Result := A[1];
@@ -1009,8 +1036,7 @@ end;
 
 { --- the prototype: sorting --- }
 
-{ Every number becomes one without a sign that has the same place among the others. Turned back, a NaN is the usual
-  one }
+{ With such keys it is enough to sort plain numbers, and a radix sort can do that without comparing any two. }
 function SortKey(Bits: QWord; Kind: TElementsKind; IsBack: Boolean): QWord;
 var
   Sign, Infinite: QWord;
@@ -1424,6 +1450,7 @@ begin
     Ord(TElementsKind.UINT8_ELEMENTS)))), Buffer, Offset, Double(Length) * ElementSize(Kind), Smi(Length));
 end;
 
+{  }
 function FromBase64(const A: TArguments): TTagged;
 var
   IsUrl: Boolean;
@@ -1437,12 +1464,14 @@ begin
   IsUrl := IsUrlOption(A[1]);
   LastChunk := LastChunkOption(A[1]);
   C := Chars(A[0]);
+  { As many bytes as there can be at most. Spaces do not count, so it is only known at the end how many there are. }
   All := NewPlainArrayBuffer(C.Length div 4 * 3 + 3);
   ThrowTextError(DecodeBase64(C, IsUrl, LastChunk, BufferData(All), BufferLength(All), ReadCount, Written));
   Result := NewUint8Array(Written);
   Move(BufferData(All)^, TypedArrayData(Result)^, Written);
 end;
 
+{ How much was read and written, as the array may be too short for all of it. }
 function NewSetResult(ReadCount, Written: LongInt): TTagged;
 begin
   Result := NewPlainObject;
@@ -1476,6 +1505,7 @@ begin
   CheckBytes(V, Method);
 end;
 
+{  }
 function ToBase64(const A: TArguments): TTagged;
 const
   kMethod = 'Uint8Array.prototype.toBase64';
@@ -1519,6 +1549,7 @@ begin
   while Length >= 3 do
   begin
     Bits := LongWord(Source[0]) shl 16 or LongWord(Source[1]) shl 8 or Source[2];
+    { Three bytes become four characters of six bits each. }
     Put(Bits shr 18);
     Put(Bits shr 12);
     Put(Bits shr 6);
@@ -1543,6 +1574,7 @@ begin
     end;
 end;
 
+{ -1 for anything that is no hexadecimal digit. }
 function HexValue(C: LongWord): LongInt; inline;
 begin
   case C of
@@ -1625,6 +1657,7 @@ end;
 
 { --- installing --- }
 
+{ Only Uint8Array has the methods for base64 and hexadecimal text. }
 procedure InstallKind(Kind: TElementsKind);
 var
   P, F: TTagged;

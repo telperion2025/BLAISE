@@ -22,11 +22,13 @@ function IsUASheetBehavior(Mode: TCSSParserMode): Boolean; inline;
 
 implementation
 
+{ Pages without a proper doctype are treated as browsers did long ago. }
 function IsQuirksModeBehavior(Mode: TCSSParserMode): Boolean;
 begin
   Result := Mode = kHTMLQuirksMode;
 end;
 
+{ The browser's own style sheet may use more than those of pages. }
 function IsUASheetBehavior(Mode: TCSSParserMode): Boolean;
 begin
   Result := Mode = kUASheetMode;

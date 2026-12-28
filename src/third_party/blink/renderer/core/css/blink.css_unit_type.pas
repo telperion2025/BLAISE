@@ -44,6 +44,7 @@ type
 
 {$I blink.css_unit_type_names.inc}
 
+{ The units are sorted by their names, so this halves the list until it is found. }
 function StringToUnitType(const Name: TStringView): TUnitType;
 var
   First, Last, Middle, C: LongInt;

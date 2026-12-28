@@ -47,6 +47,7 @@ const
     (Name: 'rotate'; ID: Kw.kRotate; Required: 1; Optional: 2),
     (Name: 'matrix'; ID: Kw.kMatrix; Required: 6; Optional: 0));
 
+{ Makes a function of CSS from one of the attribute, so that both go the same way from here. }
 function FunctionValue(ID: TCSSValueID; const Arguments: TArguments; Count: LongInt): TCSSFunctionValue;
 var
   Value: TCSSFunctionValue;
@@ -66,6 +67,7 @@ begin
     Kw.kScale:
       begin
         Add(Arguments[0], TUnitType.kNumber);
+        { One number is for both directions. }
         Add(Arguments[Count - 1], TUnitType.kNumber);
       end;
     Kw.kTranslate:
@@ -90,6 +92,7 @@ begin
   Result := Value;
 end;
 
+{ Numbers, with a space, a comma or both between them. A comma at the end is an error. }
 function ParseArguments(var Cursor: TSVGCursor; const Sort: TFunctionSort; out Arguments: TArguments;
   out Count: LongInt): Boolean;
 var
@@ -115,6 +118,7 @@ begin
   Result := ((Count = Sort.Required) or (Count = Most)) and not CommaIsLast;
 end;
 
+{ The value of a "transform" attribute. With any error there is no transform at all. }
 function ParseSVGTransformList(const Text: UnicodeString): TCSSValue;
 var
   Cursor: TSVGCursor;

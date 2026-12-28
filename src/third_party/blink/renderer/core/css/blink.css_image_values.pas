@@ -255,6 +255,7 @@ begin
   Integrity := '';
 end;
 
+{ What may stand after the address in url(): how to ask for it. }
 function TCSSUrlRequestModifiers.CssText: UnicodeString;
 begin
   Result := '';
@@ -276,6 +277,7 @@ begin
   Result := 'url(' + SerializeString(UnresolvedUrl) + Modifiers.CssText + ')';
 end;
 
+{ #name means an element of this page, wherever the style sheet came from, so there the text is compared. }
 class operator TCSSUrlData.Equal(const A, B: TCSSUrlData): Boolean;
 begin
   if A.IsLocal <> B.IsLocal then Exit(False);
@@ -308,6 +310,7 @@ end;
 
 { TCSSCursorImageValue }
 
+{ The hot spot is the point of the picture that points. }
 constructor TCSSCursorImageValue.Create(Image: TCSSValue; HotSpotSpecified: Boolean; HotSpotX, HotSpotY: LongInt);
 begin
   CreateOf([Image]);
@@ -345,6 +348,7 @@ begin
   Result := 'type(' + SerializeString(Value) + ')';
 end;
 
+{ https://mimesniff.spec.whatwg.org/#image-mime-type, those that the browser has. }
 function TCSSImageSetTypeValue.IsSupported: Boolean;
 var Name: UnicodeString;
 begin
@@ -355,6 +359,7 @@ begin
     (Name = 'image/x-xbitmap') or (Name = 'image/x-png') or (Name = 'image/svg+xml');
 end;
 
+{ Without a resolution it is meant for 1x. }
 constructor TCSSImageSetOptionValue.Create(Image: TCSSValue; Resolution: TCSSPrimitiveValue;
   MimeType: TCSSImageSetTypeValue);
 begin
@@ -388,6 +393,7 @@ begin
   Result := 'image-set(' + inherited CssText + ')';
 end;
 
+{ Nil if there is none that can be shown. }
 function TCSSImageSetValue.GetBestOption(DeviceScaleFactor: Double;
   Resolver: TCSSLengthResolver): TCSSImageSetOptionValue;
 var I: SizeInt; Option: TCSSImageSetOptionValue; Resolution, Best: Double;
@@ -429,6 +435,7 @@ end;
 
 { --- gradients }
 
+{ A length alone between two colours says where the middle between them is. }
 function TCSSGradientColorStop.IsHint: Boolean;
 begin
   Result := Color = nil;
@@ -454,6 +461,7 @@ begin
   end;
 end;
 
+{ The stops are not among the parts that the base class knows. }
 function TCSSGradientValue.HasRandomFunctions: Boolean;
 var Stop: TCSSGradientColorStop;
 begin
@@ -519,6 +527,7 @@ begin
   FMethod := Method;
 end;
 
+{ Only written if it differs from what would be taken anyway. }
 function TCSSGradientValue.ShouldSerializeColorSpace: Boolean;
 var Stop: TCSSGradientColorStop; OnlyLegacy: Boolean;
 begin
@@ -547,6 +556,7 @@ begin
   if Value = nil then Result := '' else Result := Value.CssText;
 end;
 
+{ Before: the direction or shape, which stands before the first colour. }
 function TCSSGradientValue.StopsText(const Before: UnicodeString): UnicodeString;
 var Stop: TCSSGradientColorStop;
 begin
@@ -558,6 +568,7 @@ begin
   end;
 end;
 
+{ As in -webkit-gradient(), the form of 2008. }
 function TCSSGradientValue.DeprecatedStopsText: UnicodeString;
 var Stop: TCSSGradientColorStop; Offset: Double;
 begin
@@ -589,6 +600,8 @@ begin
   Result := (Value is TCSSIdentifierValue) and (TCSSIdentifierValue(Value).ValueID = ID);
 end;
 
+{ Three forms: the one of 2008, the one with -webkit- before it, and the one of the standard. They differ in what the
+  direction means: with the prefix it is where the gradient begins, in the standard where it goes to. }
 function TCSSLinearGradientValue.CssText: UnicodeString;
 var Name, Where: UnicodeString;
 begin
@@ -617,6 +630,7 @@ end;
 
 { TCSSRadialGradientValue }
 
+{ From one circle to another. }
 constructor TCSSRadialGradientValue.CreateDeprecated(FirstX, FirstY: TCSSValue; FirstRadius: TCSSPrimitiveValue;
   SecondX, SecondY: TCSSValue; SecondRadius: TCSSPrimitiveValue);
 begin
@@ -624,6 +638,7 @@ begin
     TCSSGradientType.kDeprecatedRadial, False);
 end;
 
+{ From a point to an ellipse or circle around it. The first and the second point are the same. }
 constructor TCSSRadialGradientValue.Create(CenterX, CenterY: TCSSValue; Shape, SizingBehavior: TCSSIdentifierValue;
   HorizontalSize, VerticalSize: TCSSPrimitiveValue; IsRepeating: Boolean; GradientType: TCSSGradientType);
 begin

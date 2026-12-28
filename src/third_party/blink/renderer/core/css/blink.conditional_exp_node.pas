@@ -109,6 +109,8 @@ type
     function Serialize: UnicodeString; override;
   end;
 
+{ The three values are in the order false, unknown, true, so that these are the opposite, the smallest and the largest.
+  }
 function KleeneNot(A: TKleeneValue): TKleeneValue;
 begin
   Result := TKleeneValue(Ord(High(TKleeneValue)) - Ord(A));
@@ -126,6 +128,7 @@ end;
 
 { --- TConditionalExpNodeVisitor --- }
 
+{ Those that know something about the feature have their own. }
 function TConditionalExpNodeVisitor.EvaluateFeature(Node: TConditionalExpNode): TKleeneValue;
 begin
   Result := TKleeneValue.kUnknown;
@@ -137,6 +140,7 @@ end;
 
 { --- TConditionalExpNode --- }
 
+{ All of these pass on nil, so that the parser needs to look only at the end. }
 class function TConditionalExpNode.MakeNot(Operand: TConditionalExpNode): TConditionalExpNode;
 begin
   if Operand = nil then Result := nil else Result := TNotNode.Create(Operand);
@@ -206,6 +210,7 @@ begin
   FName := Name;
 end;
 
+{ The visitor may treat what is within style() differently from what is outside of it. }
 function TFunctionNode.Evaluate(Visitor: TConditionalExpNodeVisitor): TKleeneValue;
 begin
   Visitor.EnterFunction(FName);
@@ -229,6 +234,7 @@ begin
   Visitor.Trace(FRight);
 end;
 
+{ Asks the second only if the first leaves the answer open. }
 function TAndNode.Evaluate(Visitor: TConditionalExpNodeVisitor): TKleeneValue;
 begin
   Result := FLeft.Evaluate(Visitor);
@@ -256,6 +262,7 @@ begin
   FText := Text;
 end;
 
+{ Something that a future browser may understand. It is kept as text. }
 function TUnknownNode.Evaluate(Visitor: TConditionalExpNodeVisitor): TKleeneValue;
 begin
   Result := TKleeneValue.kUnknown;

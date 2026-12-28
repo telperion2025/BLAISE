@@ -29,6 +29,7 @@ begin
   Result := Element.GetAttribute(TQualifiedName(Attr)).Text;
 end;
 
+{ How much to load before anybody presses play. autoplay asks for all. }
 function PreloadOf(Media: TElement): TMediaPreload;
 var
   Text: UnicodeString;
@@ -44,11 +45,13 @@ begin
     Result := TMediaPreload.kMetaData;
 end;
 
+{ Can this kind be played? If the page does not say what it is, it is tried. }
 function IsSupported(const MimeType: UnicodeString): Boolean;
 begin
   Result := (MimeType = '') or (MimeType = 'audio/mpeg') or (MimeType = 'audio/mp3') or (MimeType = 'audio/x-mp3');
 end;
 
+{ The files to try, in this order: src alone, or else each <source> that fits. }
 function AddressesOfMedia(Media: TElement; Evaluator: TMediaQueryEvaluator): TVector<UnicodeString>;
 var
   Child: TNode;

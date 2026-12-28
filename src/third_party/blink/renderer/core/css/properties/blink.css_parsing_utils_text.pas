@@ -119,6 +119,8 @@ begin
     ((TCSSNumericLiteralValue(Value).DoubleValue < Lowest) or (TCSSNumericLiteralValue(Value).DoubleValue > Highest));
 end;
 
+{ Within @font-face a property describes a font file. There it may have two values, which say from where to where a
+  variable font can go. }
 function IsFontFace(Context: TCSSParserContext): Boolean;
 begin
   Result := Context.Mode = kCSSFontFaceRuleMode;
@@ -126,6 +128,7 @@ end;
 
 { --- fonts }
 
+{ A name in quotes, or several words without, such as Times New Roman, which are joined with single spaces. }
 function ConsumeFamilyName(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Name: UnicodeString; First: TCSSValueID; Count: LongInt;
 begin
@@ -144,6 +147,7 @@ begin
   Result := TCSSFontFamilyValue.Create(TAtomicString.Create(Name));
 end;
 
+{ A generic family such as serif, or a name. }
 function ConsumeFamily(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdentRange(Stream, Kw.kSerif, Kw.kMath);
@@ -155,6 +159,7 @@ begin
   Result := ConsumeCommaSeparatedList(@ConsumeFamily, Stream, Context);
 end;
 
+{ A step such as large, math for formulas, or a length. In quirks mode a number without a unit is taken as pixels. }
 function ConsumeFontSize(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Unitless: TUnitlessQuirk):
   TCSSValue;
 begin
@@ -163,6 +168,7 @@ begin
   if Result = nil then Result := ConsumeLengthOrPercent(Stream, Context, kNonNegative, Unitless);
 end;
 
+{ The measure ex-height is the usual one, so it is not kept. }
 function ConsumeFontSizeAdjust(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Metric: TCSSIdentifierValue;
 begin
@@ -175,9 +181,11 @@ begin
     Result := TCSSValuePair.Create(Metric, Result, TIdenticalValuesPolicy.kKeepIdenticalValues);
 end;
 
+{ oblique may have an angle after it. A calc() cannot be checked here and is cut later. }
 function ConsumeFontStyle(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Start, Finish: TCSSPrimitiveValue;
 
+  { oblique 0deg is the same as normal. }
   function IsZero(Angle: TCSSPrimitiveValue): Boolean;
   begin
     Result := (Angle = nil) or (Angle is TCSSNumericLiteralValue) and (TCSSNumericLiteralValue(
@@ -203,6 +211,7 @@ begin
   else Result := TCSSFontStyleRangeValue.Create(Start, Finish);
 end;
 
+{ The shorthand font takes only the words, because a percentage there would be the size. }
 function ConsumeFontStretchKeywordOnly(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kNormal]);
@@ -221,6 +230,7 @@ begin
   if Finish = nil then Result := nil else Result := TCSSValueList.SpaceSeparatedOf([Result, Finish]);
 end;
 
+{ bold, bolder and so on, or a number from 1 to 1000. }
 function ConsumeFontWeight(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Finish: TCSSValue;
 
@@ -243,6 +253,7 @@ begin
   if Finish = nil then Result := nil else Result := TCSSValueList.SpaceSeparatedOf([Result, Finish]);
 end;
 
+{ palette-mix(in oklch, normal 30%, --mine), much as color-mix() does it with two colours. }
 function ConsumePaletteMix(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var
   Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -266,6 +277,7 @@ begin
   begin
     if not ConsumeCommaIncludingWhitespace(Stream) then Exit;
     Palettes[I] := ConsumeFontPalette(Stream, Context);
+    { The percentage may stand before or after the palette. }
     Percentages[I] := ConsumePercent(Stream, Context, kAll);
     if Palettes[I] = nil then Palettes[I] := ConsumeFontPalette(Stream, Context);
     if (Palettes[I] = nil) or IsLiteralOutside(Percentages[I], 0, 100) then Exit;
@@ -276,6 +288,7 @@ begin
   Result := TCSSPaletteMixValue.Create(Palettes[0], Palettes[1], Percentages[0], Percentages[1], Space, Method);
 end;
 
+{ Which of the palettes in a font with colours is taken. }
 function ConsumeFontPalette(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kNormal, Kw.kLight, Kw.kDark]);
@@ -284,7 +297,7 @@ begin
   else Result := ConsumeDashedIdent(Stream);
 end;
 
-{ "liga" on }
+{ A tag has four letters. Without a value, or with on, a feature has the value 1. An axis needs a number. }
 function ConsumeTagAndValue(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; IsVariation: Boolean):
   TCSSValue;
 var Tag: TAtomicString; Text: UnicodeString; C: WideChar; Value: TCSSPrimitiveValue; Switch: TCSSIdentifierValue;
@@ -305,6 +318,7 @@ begin
   else Result := TCSSFontFeatureValue.Create(Tag, Value);
 end;
 
+{ Without the third parameter, as the reader of lists wants it. }
 function ConsumeFeatureTag(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeTagAndValue(Stream, Context, False);
@@ -327,6 +341,7 @@ begin
   if Result = nil then Result := ConsumeCommaSeparatedList(@ConsumeVariationTag, Stream, Context);
 end;
 
+{ A language system of OpenType, for example "SRB" for Serbian forms of letters. }
 function ConsumeFontLanguageOverride(var Stream: TCSSParserTokenStream): TCSSValue;
 const kMaxLength = 4;
 var Language: TCSSStringValue; Text: UnicodeString; C: WideChar;
@@ -344,6 +359,8 @@ end;
 
 { TFontVariantWords }
 
+{ Groups: of the words in one group only one may be there. AsWritten: do they keep the order of the page, or that of the
+  groups? }
 procedure TFontVariantWords.Init(const Groups: TWordGroups; AsWritten: Boolean);
 begin
   FGroups := Groups;
@@ -353,6 +370,7 @@ begin
   FList := TCSSValueList.CreateSpaceSeparated;
 end;
 
+{ Reads one word that belongs to a group not used so far. }
 function TFontVariantWords.ConsumeOne(var Stream: TCSSParserTokenStream): Boolean;
 var I: SizeInt;
 begin
@@ -367,12 +385,14 @@ begin
   Result := False;
 end;
 
+{ nil if there was none. }
 function TFontVariantWords.Value: TCSSValueList;
 begin
   if FList.Count = 0 then Exit(nil);
   if FAsWritten then Result := FList else Result := TCSSValueList.SpaceSeparatedOf(FFound);
 end;
 
+{ The groups of words for each of the properties. }
 function FontVariantLigatureWords: TWordGroups;
 begin
   Result := [
@@ -400,6 +420,7 @@ begin
     [Kw.kRuby]];
 end;
 
+{ All words of one of these properties. }
 function ConsumeFontVariantWords(var Stream: TCSSParserTokenStream; const Groups: TWordGroups; AsWritten: Boolean):
   TCSSValue;
 var Words: TFontVariantWords;
@@ -414,7 +435,7 @@ begin
   Result := ConsumeCustomIdent(Stream);
 end;
 
-{ "stylistic(name)" }
+{  }
 function ConsumeAlternate(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSFunctionValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; ID: TCSSValueID; Names: TCSSValueList; I: SizeInt;
 begin
@@ -424,6 +445,7 @@ begin
   Stream.ConsumeWhitespace;
   Names := ConsumeCommaSeparatedList(@ConsumeAlternateName, Stream, Context);
   if (Names = nil) or not Stream.AtEnd then Exit;
+  { Only these two can take several names. }
   if (Names.Count > 1) and (ID <> Kw.kStyleset) and (ID <> Kw.kCharacterVariant) then Exit;
   Guard.Release;
   Guard.Leave;
@@ -439,6 +461,7 @@ begin
   FillChar(FFound, SizeOf(FFound), 0);
 end;
 
+{ Reads one word or function. False if nothing fits. }
 function TFontVariantAlternates.ConsumeOne(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): Boolean;
 const
   { in the order in which they are written }
@@ -469,6 +492,7 @@ begin
   if Result.Count = 0 then Result := nil;
 end;
 
+{ All of them, in any order. }
 function ConsumeFontVariantAlternates(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Alternates: TFontVariantAlternates;
 begin
@@ -477,6 +501,7 @@ begin
   Result := Alternates.Value;
 end;
 
+{ A plain number counts times the size of the font, and is inherited as that number. }
 function ConsumeLineHeight(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kNormal]);
@@ -484,6 +509,7 @@ begin
   if Result = nil then Result := ConsumeLengthOrPercent(Stream, Context, kNonNegative);
 end;
 
+{ auto-add, a number, or add(n). }
 function ConsumeMathDepth(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Guard: TCSSParserTokenStream.TBlockGuard; Value: TCSSValue; Sum: TCSSFunctionValue;
 begin
@@ -504,12 +530,14 @@ end;
 
 { --- text }
 
+{ For letter-spacing and word-spacing. }
 function ConsumeSpacing(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kNormal]);
   if Result = nil then Result := ConsumeLengthOrPercent(Stream, Context, kAll, TUnitlessQuirk.kAllow);
 end;
 
+{ Which height of the letters counts as the upper and which as the lower edge. }
 function ConsumeTextBoxEdge(var Stream: TCSSParserTokenStream): TCSSValue;
 var State: TCSSParserTokenStream.TState; Over, Under: TCSSIdentifierValue;
 begin
@@ -533,6 +561,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Over, Under]);
 end;
 
+{ none, one of the two words for errors, or any of the four kinds of lines together. }
 function ConsumeTextDecorationLine(var Stream: TCSSParserTokenStream): TCSSValue;
 begin
   if Stream.Peek.Id = Kw.kNone then Exit(ConsumeIdent(Stream));
@@ -549,6 +578,7 @@ begin
   if Result <> nil then Result := TCSSValueList.SpaceSeparatedOf([Result]);
 end;
 
+{ A length, and before or after it hanging and each-line in any order. }
 function ConsumeTextIndent(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Length, Hanging, EachLine: TCSSValue;
 
@@ -570,6 +600,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Length, Hanging, EachLine]);
 end;
 
+{ One word of each group at most. }
 function ConsumeTextUnderlinePosition(var Stream: TCSSParserTokenStream): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kAuto]);
@@ -587,6 +618,7 @@ begin
     Result := nil;
 end;
 
+{ The marks beside East Asian text: a string, or a form that is filled or open. }
 function ConsumeTextEmphasisStyle(var Stream: TCSSParserTokenStream): TCSSValue;
 var Words: TCSSValueList;
 begin
@@ -598,6 +630,7 @@ begin
   if (Words <> nil) and (Words.Count = 1) then Result := Words[0] else Result := Words;
 end;
 
+{ Whether text is made larger or smaller to fill its lines, and how far that may go. }
 function ConsumeTextFit(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Kind, Target, Limit: TCSSValue;
 begin
@@ -608,6 +641,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Kind, Target, Limit]);
 end;
 
+{ Up to three numbers: letters of the word, before the hyphen and after it. }
 function ConsumeHyphenateLimitChars(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var List: TCSSValueList; Value: TCSSValue;
 begin
@@ -622,6 +656,7 @@ begin
   if List.Count = 0 then Result := nil else Result := List;
 end;
 
+{ How many lines high a first letter is, and how far down it sinks. }
 function ConsumeInitialLetter(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Size: TCSSPrimitiveValue; Sink: TCSSValue; WordIsFirst: Boolean;
 begin
@@ -639,6 +674,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Size, Sink]);
 end;
 
+{ Pairs of quotation marks, the outer pair first. }
 function ConsumeQuotes(var Stream: TCSSParserTokenStream): TCSSValue;
 var List: TCSSValueList; Mark: TCSSValue;
 begin
@@ -655,6 +691,7 @@ end;
 
 { --- counters and content }
 
+{ The name of a counter style, which need not exist yet. }
 function ConsumeCounterStyleName(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSCustomIdentValue;
 var Lower: UnicodeString;
 begin
@@ -666,6 +703,8 @@ begin
     Result := TCSSCustomIdentValue.Create(TAtomicString.Create(Lower));
 end;
 
+{ Names of counters with a number each. DefaultValue is taken where there is none: 1 for counter-increment, 0 for
+  counter-reset. }
 function ConsumeCounters(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; DefaultValue: LongInt):
   TCSSValue;
 var List: TCSSValueList; Name: TCSSCustomIdentValue; Value: TCSSPrimitiveValue;
@@ -683,7 +722,7 @@ begin
   if List.Count > 0 then Result := List;
 end;
 
-{ counter() and counters() }
+{ counter(name, style) or counters(name, "separator", style), as it stands in content. }
 function ConsumeCounterContent(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; IsCounters: Boolean; Name, Style: TCSSCustomIdentValue;
   Separator: TCSSStringValue;
@@ -714,6 +753,9 @@ begin
   Result := TCSSCounterContentValue.Create(Name, Style, Separator);
 end;
 
+{ What ::before and its like show: strings, pictures, counters and quotation marks, one after the other. Behind a slash
+  follows what is read aloud in the place of all that. The value always is a list with a slash, whose second part may be
+  missing. }
 function ConsumeContent(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Values, AltValues, Both: TCSSValueList; Value: TCSSValue; HasAltText: Boolean;
 begin

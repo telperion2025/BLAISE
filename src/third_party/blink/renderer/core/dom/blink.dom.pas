@@ -473,10 +473,16 @@ type
     FTemplateDocument, FTemplateDocumentHost: TDocument;
     FParsing, FIsXML: Boolean;
     FCSSTarget, FFocusedElement, FHoverElement, FActiveElement: TElement;
-    FIsDesignMode: Boolean;
+    FIsDesignMode, FHidesFocus: Boolean;
     FInterface: LongInt;
     FBaseVersion: QWord;
     FBase: TElement;
+    procedure Mark(var Field: TElement; Value: TElement);
+    procedure SetCSSTarget(Value: TElement);
+    procedure SetFocusedElement(Value: TElement);
+    procedure SetHoverElement(Value: TElement);
+    procedure SetActiveElement(Value: TElement);
+    procedure SetHidesFocus(Value: Boolean);
   protected
     function CanAcceptChild(NewChild, NextChild: TNode): Boolean; override;
   public
@@ -484,8 +490,6 @@ type
     ReadsShadowRoots: Boolean;
     { more than 0 while the parser makes a custom element: then nobody may write into it }
     WriteBans: LongInt;
-    { the focus came with the mouse, and is not to be seen }
-    HidesFocus: Boolean;
     { where its scripts run. nil if it has none }
     Realm: TRealm;
     { that shows it, or nil }
@@ -533,12 +537,14 @@ type
     { and not HTML: then capital and small letters are not the same }
     property IsXML: Boolean read FIsXML write FIsXML;
     { which the address names after its #, or nil }
-    property CSSTarget: TElement read FCSSTarget write FCSSTarget;
+    property CSSTarget: TElement read FCSSTarget write SetCSSTarget;
     { what is typed goes there. nil if to none }
-    property FocusedElement: TElement read FFocusedElement write FFocusedElement;
+    property FocusedElement: TElement read FFocusedElement write SetFocusedElement;
     { the innermost element that the mouse is over, and the one where it went down. nil if none }
-    property HoverElement: TElement read FHoverElement write FHoverElement;
-    property ActiveElement: TElement read FActiveElement write FActiveElement;
+    property HoverElement: TElement read FHoverElement write SetHoverElement;
+    property ActiveElement: TElement read FActiveElement write SetActiveElement;
+    { the focus came with the mouse, and is not to be seen }
+    property HidesFocus: Boolean read FHidesFocus write SetHidesFocus;
     { all of it can be written into }
     property IsDesignMode: Boolean read FIsDesignMode write FIsDesignMode;
   end;
@@ -2626,6 +2632,44 @@ begin
 end;
 
 { --- TDocument --- }
+
+{ Selectors such as :focus and :hover ask which element it is. So the styles have to be looked at again. }
+procedure TDocument.Mark(var Field: TElement; Value: TElement);
+begin
+  if Field = Value then
+    Exit;
+  Field := Value;
+  Inc(DOMVersion);
+end;
+
+procedure TDocument.SetCSSTarget(Value: TElement);
+begin
+  Mark(FCSSTarget, Value);
+end;
+
+procedure TDocument.SetFocusedElement(Value: TElement);
+begin
+  Mark(FFocusedElement, Value);
+end;
+
+procedure TDocument.SetHoverElement(Value: TElement);
+begin
+  Mark(FHoverElement, Value);
+end;
+
+procedure TDocument.SetActiveElement(Value: TElement);
+begin
+  Mark(FActiveElement, Value);
+end;
+
+{ This decides about :focus-visible, which draws the ring around the element. }
+procedure TDocument.SetHidesFocus(Value: Boolean);
+begin
+  if FHidesFocus = Value then
+    Exit;
+  FHidesFocus := Value;
+  Inc(DOMVersion);
+end;
 
 { As about:blank. Whoever loads something sets the rest. }
 constructor TDocument.Create;

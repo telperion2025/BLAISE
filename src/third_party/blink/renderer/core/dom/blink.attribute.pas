@@ -58,6 +58,7 @@ begin
   Result := Name.Matches(QualifiedName);
 end;
 
+{ Elements have few attributes, so looking at each is quick enough. }
 function FindAttributeIndex(const Attributes: TAttributes; const Name: TQualifiedName): SizeInt;
 var I: SizeInt;
 begin
@@ -66,6 +67,7 @@ begin
   Result := kNotFound;
 end;
 
+{ The pointer is good until the list changes. }
 function FindAttribute(const Attributes: TAttributes; const Name: TQualifiedName): PAttribute;
 var I: SizeInt;
 begin

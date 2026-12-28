@@ -188,6 +188,8 @@ function IsDisplayListItem(Display: TDisplay): Boolean;
 
 implementation
 
+{ A table made by a tool from Chromium's list of properties. For each it tells in which group and where the value lies,
+  and of what kind it is. }
 {$I blink.computed_style_fields.inc}
 
 function FieldOf(ID: TCSSPropertyID): PStyleField;
@@ -195,6 +197,7 @@ begin
   Result := @kStyleFields[ID];
 end;
 
+{ Does it stand in a line? }
 function IsDisplayInlineType(Display: TDisplay): Boolean;
 begin
   Result := Display in [TDisplay.kInline, TDisplay.kInlineBlock, TDisplay.kInlineTable, TDisplay.kWebkitInlineBox,
@@ -202,6 +205,7 @@ begin
     TDisplay.kInlineFlowRootListItem, TDisplay.kRuby];
 end;
 
+{ Can it hold blocks or lines, rather than arrange its children in some other way? }
 function IsDisplayBlockContainer(Display: TDisplay): Boolean;
 begin
   Result := Display in [TDisplay.kBlock, TDisplay.kListItem, TDisplay.kInlineBlock, TDisplay.kFlowRoot,
@@ -244,6 +248,7 @@ end;
 
 { --- TStyleGroup }
 
+{ Properties that are often set together lie in one group. Styles share a group until one of them changes it. }
 constructor TStyleGroup.Create(Group: TStyleGroupID);
 begin
   FGroup := Group;
@@ -262,6 +267,7 @@ begin
   Move(Data^, Result.Data^, kGroupSizes[FGroup]);
 end;
 
+{ In each group the lengths come first and the pointers after them, so the collector finds them without a list. }
 procedure TStyleGroup.Trace(Visitor: TVisitor);
 var
   Lengths: PLength;
@@ -299,6 +305,7 @@ begin
   end;
 end;
 
+{ Those of the root element are looked up last. Most pages set their variables there. }
 function TStyleVariables.Find(const Name: TAtomicString; out Variable: TStyleVariable): Boolean;
 var Entry: TMap.PEntry;
 begin
@@ -317,6 +324,8 @@ begin
   FOwned := [Low(TStyleGroupID)..High(TStyleGroupID)];
 end;
 
+{ What is inherited comes from the parent, everything else is as at the beginning. Nothing is copied: from now on the
+  other two must copy too before they write. }
 constructor TComputedStyle.CreateInheriting(Parent, Initial: TComputedStyle);
 var Group: TStyleGroupID;
 begin
@@ -349,6 +358,7 @@ begin
   Visitor.Trace(FFont);
 end;
 
+{ Makes a copy of a group for itself. }
 procedure TComputedStyle.Own(Group: TStyleGroupID);
 begin
   FGroups[Group] := FGroups[Group].Clone;
@@ -361,6 +371,7 @@ begin
   Result := FGroups[Group].Data;
 end;
 
+{ z-index counts only for elements that are positioned, or lie in a flex or grid container. }
 function TComputedStyle.EffectiveZIndex: LongInt;
 begin
   Result := 0;
@@ -368,12 +379,14 @@ begin
     Result := ZIndex;
 end;
 
+{ Are the values in this group the same in both? }
 function TComputedStyle.SharesGroup(Group: TStyleGroupID; Other: TComputedStyle): Boolean;
 begin
   Result := (FGroups[Group] = Other.FGroups[Group]) or
     (CompareByte(FGroups[Group].Data^, Other.FGroups[Group].Data^, kGroupSizes[Group]) = 0);
 end;
 
+{ These five read a property. There is one for each kind of value. }
 function TComputedStyle.Keyword(ID: TCSSPropertyID): TCSSValueID;
 begin
   Assert(kStyleFields[ID].Kind = TStyleFieldKind.kKeyword);
@@ -404,6 +417,7 @@ begin
   with kStyleFields[ID] do Result := TCSSValue(PPointer(FGroups[Group].Data + Offset)^);
 end;
 
+{ These five write one. }
 procedure TComputedStyle.SetKeyword(ID: TCSSPropertyID; Word: TCSSValueID);
 begin
   Assert(kStyleFields[ID].Kind = TStyleFieldKind.kKeyword);
@@ -438,6 +452,7 @@ const
   kFieldSizes: array[TStyleFieldKind] of LongInt = (0, SizeOf(TCSSValueID), SizeOf(TLength), SizeOf(Single),
     SizeOf(LongInt), SizeOf(Pointer));
 
+{ For "inherit", "initial" and the like: takes a property from another style. }
 procedure TComputedStyle.CopyField(ID: TCSSPropertyID; Source: TComputedStyle);
 var Field: PStyleField;
 begin
@@ -460,6 +475,7 @@ begin
   end;
 end;
 
+{ Sets a custom property such as --color. }
 procedure TComputedStyle.SetVariable(const Name: TAtomicString; const Variable: TStyleVariable; IsInherited:
   Boolean);
 begin
@@ -499,6 +515,7 @@ begin
   Result := Direction = TCSSValueID.kLtr;
 end;
 
+{ Do the lines go from right to left? }
 function TComputedStyle.IsFlippedBlocksWritingMode: Boolean;
 begin
   case WritingMode of
@@ -512,6 +529,7 @@ begin
   Result := WritingMode = TCSSValueID.kVerticalLr;
 end;
 
+{ Then the other boxes are laid out as if it were not there. }
 function TComputedStyle.HasOutOfFlowPosition: Boolean;
 begin
   Result := (Position = TCSSValueID.kAbsolute) or (Position = TCSSValueID.kFixed);

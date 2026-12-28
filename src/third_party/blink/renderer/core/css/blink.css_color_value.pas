@@ -142,6 +142,7 @@ implementation
 
 uses Math, blink.string_functions, blink.math_functions, blink.css_unit_type;
 
+{ The names of the three parts, for rgb(from ...), and what 100% of each means. A hue takes no percentages. }
 function MetadataForColorSpace(Space: TColorSpace): TColorFunctionMetadata;
 
   procedure Put(Channel0, Channel1, Channel2: TCSSValueID; Percentage0, Percentage1, Percentage2: Double);
@@ -172,6 +173,7 @@ begin
   end;
 end;
 
+{ An angle, that is, which begins anew after 360. }
 function ColorChannelIsHue(Space: TColorSpace; Channel: LongInt): Boolean;
 begin
   case Space of
@@ -194,6 +196,7 @@ begin
   else Result := Value;
 end;
 
+{ Brings the parts into the range that TColor expects. }
 procedure MakePerColorSpaceAdjustments(IsRelativeColor, IsLegacySyntax: Boolean; Space: TColorSpace;
   var Channels: TColorChannels; var Alpha: TOptional<Double>);
 var I: LongInt; Value: Double;
@@ -229,6 +232,7 @@ begin
     Alpha := Int(Alpha.Value * 255 + 0.5) / 255;
 end;
 
+{ A part without a value is "none". }
 function ColorFromChannels(Space: TColorSpace; const Channels: TColorChannels; const Alpha: TOptional<Double>): TColor;
 
   function Param(const Value: TOptional<Double>): TColorParam;
@@ -260,6 +264,7 @@ end;
 
 { TCSSInitialColorValue }
 
+{ There is only one of them. It stands for a colour that was not set. }
 function TCSSInitialColorValue.Equals_(Other: TCSSValue): Boolean;
 begin
   Result := True;
@@ -284,6 +289,7 @@ end;
 
 { TCSSUnresolvedColorValue }
 
+{ A colour with something in it that is not known yet, such as sibling-index(). }
 constructor TCSSUnresolvedColorValue.Create(Space: TColorSpace; Channel0, Channel1, Channel2: TCSSPrimitiveValue;
   const Types: TColorChannelTypes; Alpha: TCSSPrimitiveValue; AlphaType: TColorChannelType);
 begin
@@ -351,6 +357,7 @@ begin
   else Result := Value.CssText;
 end;
 
+{ Not written if it is opaque. }
 function TCSSUnresolvedColorValue.AlphaText: UnicodeString;
 var Alpha: TCSSPrimitiveValue; Value: Double;
 begin
@@ -371,6 +378,7 @@ begin
   Result := Result + ChannelText(0) + ' ' + ChannelText(1) + ' ' + ChannelText(2) + AlphaText + ')';
 end;
 
+{ PercentageBase is what 100% means. }
 function ResolveColorChannel(Value: TCSSPrimitiveValue; ChannelType: TColorChannelType; PercentageBase: Double;
   Resolver: TCSSLengthResolver): Double;
 begin
@@ -381,6 +389,7 @@ begin
   else Result := Value.ComputeNumber(Resolver);
 end;
 
+{ The colour itself, once an element is there. }
 function TCSSUnresolvedColorValue.Resolve(Resolver: TCSSLengthResolver): TColor;
 var Metadata: TColorFunctionMetadata; Channels: TColorChannels; Alpha: TOptional<Double>; I: LongInt;
 begin
@@ -397,6 +406,7 @@ end;
 
 { TCSSRelativeColorValue }
 
+{ rgb(from red r g calc(b + 10)): its parts are calculated from those of another colour. }
 constructor TCSSRelativeColorValue.Create(Origin: TCSSValue; Space: TColorSpace;
   Channel0, Channel1, Channel2, Alpha: TCSSValue);
 begin
@@ -440,6 +450,7 @@ begin
     (FMethod = TCSSColorMixValue(Other).FMethod);
 end;
 
+{ https://drafts.csswg.org/css-color-5/#color-mix-percent-norm. False if nothing at all is to be mixed. }
 class function TCSSColorMixValue.NormalizePercentages(Percentage1, Percentage2: TCSSPrimitiveValue; out MixAmount,
   AlphaMultiplier: Double; Resolver: TCSSLengthResolver): Boolean;
 var P1, P2, Sum: Double;
@@ -454,6 +465,7 @@ begin
   else if (Percentage2 <> nil) and (Percentage1 = nil) then P1 := 1 - P2;
   if (P1 = 0) and (P2 = 0) then Exit(False);
   Sum := P1 + P2;
+  { Less than 100% together makes the colour partly transparent. }
   if Sum <= 1 then AlphaMultiplier := Sum;
   if P1 = 0 then MixAmount := 1 else MixAmount := P2 / Sum;
   Result := True;
@@ -467,6 +479,7 @@ begin
   Result := TColor.FromColorMix(FSpace, FMethod, First, Second, MixAmount, AlphaMultiplier);
 end;
 
+{ Leaves out what follows from the rest. }
 class function TCSSColorMixValue.PercentageValuesForSerialization(P1, P2: TCSSPrimitiveValue): TCSSPercentagePair;
 
   function IsLiteral(P: TCSSPrimitiveValue): Boolean;

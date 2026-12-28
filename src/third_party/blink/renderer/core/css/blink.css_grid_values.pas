@@ -77,6 +77,7 @@ begin
   inherited Create(TCSSValueListSeparator.kSpace);
 end;
 
+{ The names of a line of the grid. }
 function TCSSBracketedValueList.CssText: UnicodeString;
 begin
   Result := '[' + inherited CssText + ']';
@@ -101,6 +102,7 @@ begin
   Result := inherited Equals_(Other) and (FAutoRepeatID = TCSSGridAutoRepeatValue(Other).FAutoRepeatID);
 end;
 
+{ repeat(auto-fill, ...) or repeat(auto-fit, ...): as often as fits. }
 function TCSSGridAutoRepeatValue.CssText: UnicodeString;
 begin
   Result := 'repeat(' + UnicodeString(kCSSValueNames[FAutoRepeatID]) + ', ' + inherited CssText + ')';
@@ -108,6 +110,7 @@ end;
 
 { TCSSGridIntegerRepeatValue }
 
+{ Limit guards against repeat(1000000000, 1px). }
 constructor TCSSGridIntegerRepeatValue.Create(Repetitions: TCSSPrimitiveValue; Limit: LongInt);
 begin
   inherited Create(TCSSValueListSeparator.kSpace);
@@ -145,6 +148,7 @@ begin
   else Result := 0;
 end;
 
+{ Minus one if it depends on something, as sibling-count() does. }
 function TCSSGridIntegerRepeatValue.GetRepetitionsIfKnown: LongInt;
 var Value: Double;
 begin
@@ -173,6 +177,7 @@ begin
   Result := CssText = Other.CssText;
 end;
 
+{ One string for each row, with a point where there is no area. }
 function TCSSGridTemplateAreasValue.CssText: UnicodeString;
 
   function NameAt(Row, Column: LongInt): UnicodeString;

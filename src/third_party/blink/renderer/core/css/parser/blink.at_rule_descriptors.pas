@@ -28,6 +28,7 @@ type
 
 {$I blink.at_rule_descriptors_sorted.inc}
 
+{ Descriptors are what @font-face and the like have instead of properties. }
 function AsAtRuleDescriptorID(const Name: TStringView): TAtRuleDescriptorID;
 var
   I: LongInt;
@@ -38,11 +39,13 @@ begin
   Result := TAtRuleDescriptorID.kInvalid;
 end;
 
+{ They are kept in the same lists as properties, so each has a property that stands for it. }
 function AtRuleDescriptorIDAsCSSPropertyID(ID: TAtRuleDescriptorID): TCSSPropertyID;
 begin
   Result := kDescriptorProperties[ID];
 end;
 
+{ The other way round. }
 function CSSPropertyIDAsAtRuleDescriptor(ID: TCSSPropertyID): TAtRuleDescriptorID;
 begin
   for Result := TAtRuleDescriptorID.kVariable to High(TAtRuleDescriptorID) do

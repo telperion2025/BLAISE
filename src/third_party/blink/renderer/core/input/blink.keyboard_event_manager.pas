@@ -590,7 +590,6 @@ begin
     Document.ActiveElement := nil
   else
     Document.ActiveElement := E;
-  Inc(DOMVersion);
 end;
 
 { Those keys that a field uses itself, but that write nothing. True if it did something. }

@@ -79,6 +79,7 @@ begin
   else Result := Kw.kInvalid;
 end;
 
+{ A word, percentage or length along a side that is Whole long. A number is one of the old -webkit-gradient(). }
 function TMaker.PositionOf(Value: TCSSValue; Whole: Single): Single;
 var P: TCSSPrimitiveValue;
 begin
@@ -96,6 +97,7 @@ begin
   else Result := P.ComputeLength(FResolver);
 end;
 
+{ What is not given stays 0; the callers put in the middle where that is meant. }
 function TMaker.PointOf(X, Y: TCSSValue): TPointF;
 begin
   Result := TPointF.Create(0, 0);
@@ -103,6 +105,7 @@ begin
   if Y <> nil then Result.Y := PositionOf(Y, FSize.Height);
 end;
 
+{ The colour between two, in the space that the author chose. }
 function TMaker.Interpolate(const A, B: TColor; Percentage: Single): TColor;
 var Space: TColorSpace;
 begin
@@ -118,7 +121,7 @@ begin
   FFinal[High(FFinal)].Color := Color;
 end;
 
-{ a hint is where the middle colour is to be. Nine stops make a curve through it }
+{ https://drafts.csswg.org/css-images-4/#color-stop-fixup }
 procedure TMaker.ReplaceHints;
 var
   I, J, X, Moved: LongInt; Left, Right, Offset, LeftDist, RightDist, Total, Hint, Weight: Single;
@@ -128,6 +131,7 @@ begin
   for I := 1 to FValue.StopCount - 2 do
   begin
     if not FValue.Stops[I].IsHint then Continue;
+    { Every hint that was replaced has moved those after it. }
     X := I + Moved;
     Left := FStops[X - 1].Offset;
     Right := FStops[X + 1].Offset;
@@ -171,6 +175,7 @@ begin
     Hint := LeftDist / Total;
     for J := 0 to 8 do
     begin
+      { A power that gives one half exactly at the hint. }
       Weight := PowF(Single(Added[J].Offset - Left) / Total, LogF(0.5) / LogF(Hint));
       if IsNan(Weight) or IsInfinite(Weight) then Continue;
       Added[J].Color := Interpolate(LeftColor, RightColor, Weight);
@@ -251,6 +256,7 @@ begin
   end;
 end;
 
+{ From and to where on the ray the colours go. }
 procedure TMaker.AdjustRadii(First, Last: Single);
 var A, B, Span, Shift: Single;
 begin
@@ -268,7 +274,8 @@ begin
   R1 := B;
 end;
 
-{ Length: how long the way is for a stop at so many pixels }
+{ Every stop gets an offset between 0 and 1. Where stops lie outside of it, or the gradient repeats, the gradient itself
+  is made shorter or longer instead, since Skia only takes stops from 0 to 1. }
 procedure TMaker.AddStops(Length: Single);
 var
   I, J, Start, Count: LongInt; S: TCSSGradientColorStop; HasHints: Boolean; Pixels, Before, Delta, First, Last: Single;
@@ -364,6 +371,7 @@ begin
   end;
 end;
 
+{ What all kinds have in common. }
 function TMaker.Finish(Gradient: TGradient): TGradient;
 var I: LongInt;
 begin
@@ -375,7 +383,8 @@ begin
   for I := 0 to High(FFinal) do Result.AddColorStop(FFinal[I].Offset, FFinal[I].Color);
 end;
 
-{ from one side of the box to another, so that the corners just have the first and the last colour }
+{ With -webkit- before it 0 degrees points to the right and goes against the clock, in the standard it points up and
+  goes with the clock. }
 procedure EndPointsFromAngle(Angle: Single; const Size: TSizeF; IsPrefixed: Boolean; out First, Second: TPointF);
 var Slope, Perpendicular, HalfWidth, HalfHeight, C, X, Y: Single; Corner: TPointF;
 begin
@@ -406,6 +415,7 @@ begin
   end;
 end;
 
+{ From what the author wrote to two points. }
 function TMaker.MakeLinear(V: TCSSLinearGradientValue): TGradient;
 var IsPrefixed: Boolean; Rise, Run, Angle: Single;
 begin
@@ -444,6 +454,7 @@ begin
   Result := Finish(TGradient.CreateLinear(P0, P1));
 end;
 
+{ These two are for closest and farthest. }
 function IsLess(A, B: Single): Boolean;
 begin
   Result := A < B;
@@ -454,6 +465,7 @@ begin
   Result := A > B;
 end;
 
+{ How far the nearest, or farthest, side is. For an ellipse once across and once down. }
 function RadiusToSide(const Point: TPointF; const Size: TSizeF; IsCircle: Boolean; Nearer: TNearer): TSizeF;
 var DX, DY, Other: Single;
 begin
@@ -468,6 +480,7 @@ begin
   Result := TSizeF.Create(DX, DX);
 end;
 
+{ The same for the corners. }
 function RadiusToCorner(const Point: TPointF; const Size: TSizeF; IsCircle: Boolean; Nearer: TNearer): TSizeF;
 var
   Corners: array[0..3] of TPointF; I, Best: LongInt; Distance, New, Ratio, A: Single; D: TPointF;
@@ -502,6 +515,7 @@ begin
   Result := TSizeF.Create(ClampToFloat(A), ClampToFloat(A / Ratio));
 end;
 
+{  }
 function TMaker.MakeRadial(V: TCSSRadialGradientValue): TGradient;
 var Radius: TSizeF; IsCircle, IsDegenerate: Boolean; Aspect: Single;
 
@@ -546,6 +560,7 @@ begin
       Radius := RadiusToCorner(P1, FSize, IsCircle, IsMore);
     end;
   end;
+  { Without a size only the last colour is seen. }
   IsDegenerate := (Radius.Width = 0) or (Radius.Height = 0);
   Aspect := 1;
   R1 := 0;
@@ -558,6 +573,7 @@ begin
   Result := Finish(TGradient.CreateRadial(P0, R0, P1, R1, Aspect));
 end;
 
+{ Around a point, like the hand of a clock. }
 function TMaker.MakeConic(V: TCSSConicGradientValue): TGradient;
 var Angle: Single;
 begin
@@ -570,6 +586,7 @@ begin
   Result := Finish(TGradient.CreateConic(P0, Angle, StartAngle, EndAngle));
 end;
 
+{ One colour everywhere, from image(red). }
 function TMaker.MakeConstant(V: TCSSConstantGradientValue): TGradient;
 var Color: TColor;
 begin
@@ -584,7 +601,7 @@ function CreateCSSGradient(Value: TCSSGradientValue; const Size: TSizeF; const C
 var M: TMaker;
 begin
   M := TMaker.Create;
-  M.FResolver := NewPixelResolver(Zoom);
+  M.FResolver := PixelResolver(Zoom);
   try
     M.FValue := Value;
     M.FSize := Size;
@@ -595,7 +612,6 @@ begin
     else if Value is TCSSConicGradientValue then Result := M.MakeConic(TCSSConicGradientValue(Value))
     else Result := M.MakeConstant(TCSSConstantGradientValue(Value));
   finally
-    M.FResolver.Free;
     M.Free;
   end;
 end;

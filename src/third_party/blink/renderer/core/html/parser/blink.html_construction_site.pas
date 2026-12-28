@@ -6,8 +6,7 @@
 
   What is different here:
 
-  - No elements that scripts define, no shadow trees that the page declares, no
-    templates that patch other elements, and no sanitizer yet.
+  - No templates that patch other elements, and no sanitizer yet.
   - It is an object of the heap, and not a part of the tree builder. }
 unit blink.html_construction_site;
 
@@ -146,6 +145,7 @@ uses blink.v8_binding, blink.string_functions, blink.dom_methods, blink.html_ele
   base.strings.string_view,
   icu.brkiter;
 
+{ Records on the stack are not empty by themselves, and the lists of tasks are traced. }
 function NewTask(Operation: TConstructionOperation): TConstructionTask;
 begin
   Result.Operation := Operation;
@@ -169,6 +169,7 @@ begin
   else Task.Parent.ParserAppendChild(Task.Child);
 end;
 
+{ Elements whose end tag may be left out, as in <li>one<li>two. }
 function HasImpliedEndTag(Item: THTMLStackItem): Boolean;
 begin
   case Item.GetHTMLTag of
@@ -179,6 +180,8 @@ begin
   end;
 end;
 
+{ Puts an element or a comment into the tree. If it is one that a script has defined, the script hears about it at once.
+  }
 procedure ExecuteInsertTask(var Task: TConstructionTask);
 var IsCustom: Boolean;
 begin
@@ -194,11 +197,13 @@ begin
   end;
 end;
 
+{ Very long texts are cut into several nodes, as in Chromium, since some work grows with the length of a node. }
 function TextFitsInContainer(Node: TContainerNode; Length: SizeInt): Boolean;
 begin
   Result := (Length < TText.kDefaultLengthLimit) or not ShouldUseLengthLimit(Node);
 end;
 
+{ Text next to a text that is there already is added to that one: the parser never leaves two of them side by side. }
 procedure ExecuteInsertTextTask(var Task: TConstructionTask);
 var NewText: TText; PreviousChild: TNode;
 begin
@@ -214,6 +219,7 @@ begin
   Insert(Task);
 end;
 
+{ Only here the tree changes. }
 procedure THTMLConstructionSite.ExecuteTask(var Task: TConstructionTask);
 begin
   case Task.Operation of
@@ -225,6 +231,8 @@ begin
   end;
 end;
 
+{ The queue is taken away first, because putting in an element can run a script, and that may write more into the page.
+  }
 procedure THTMLConstructionSite.ExecuteQueuedTasks;
 var I: SizeInt; Queue: TVector<TConstructionTask>;
 begin
@@ -233,6 +241,7 @@ begin
   for I := 0 to Queue.Size - 1 do ExecuteTask(Queue.At(I)^);
 end;
 
+{ Text that came before must be put in before. }
 procedure THTMLConstructionSite.QueueTask(const Task: TConstructionTask; ShouldFlushPendingText: Boolean);
 begin
   if ShouldFlushPendingText then FlushPendingText;
@@ -258,6 +267,7 @@ begin
   Iterator.Free;
 end;
 
+{ Makes nodes from the text that was gathered. }
 procedure THTMLConstructionSite.FlushPendingText;
 var Text: UnicodeString; Position, BreakIndex: SizeInt; Task: TConstructionTask;
 begin
@@ -286,10 +296,12 @@ begin
   Text.Clear;
 end;
 
+{ Everything goes into the tree by way of the queue. It stays in the order in which it was read. }
 procedure THTMLConstructionSite.AttachLater(const Location: TInsertionLocation; Child: TNode;
   SelfClosing: Boolean = False);
 var Task: TConstructionTask;
 begin
+  { We are in a table where this may not be, as with <table><b>. It is placed in front of the table. }
   if ShouldFosterParent then
   begin
     FosterParent(Child);
@@ -300,6 +312,7 @@ begin
   Task.NextChild := Location.NextChild;
   Task.Child := Child;
   Task.SelfClosing := SelfClosing;
+  { Trees that are far too deep would use up the stack wherever somebody goes through them. }
   if (FOpenElements.StackDepth > kMaximumHTMLParserDOMTreeDepth) and (Task.Parent.ParentNode <> nil) then
     Task.Parent := Task.Parent.ParentNode;
   QueueTask(Task, True);
@@ -313,7 +326,7 @@ begin
   AttachLater(Location, Child);
 end;
 
-{ FragmentTarget and ContextElement are nil for a whole document }
+{  }
 constructor THTMLConstructionSite.Create(Document: TDocument; FragmentTarget: TContainerNode;
   ContextElement: TElement);
 var Node: TNode;
@@ -325,6 +338,7 @@ begin
   FOpenElements.Init;
   if (FragmentTarget <> nil) and not ContextElement.GetDocument.IsTemplateDocument then
   begin
+    { With innerHTML in a form, controls that are read belong to that form. }
     Node := ContextElement;
     while (Node <> nil) and not Node.HasTagName(kFormTag) do Node := Node.ParentNode;
     FForm := TElement(Node);
@@ -351,6 +365,7 @@ begin
   Visitor.Trace(FPendingText.NextChild);
 end;
 
+{ At the end tag of a form: from here on controls belong to none. }
 function THTMLConstructionSite.TakeForm: TElement;
 begin
   Result := FForm;
@@ -369,6 +384,7 @@ begin
   if Token.HasDuplicateAttribute then Element.SetFlag(kHasDuplicateAttributesFlag);
 end;
 
+{ The first element of a document. }
 procedure THTMLConstructionSite.InsertHTMLHtmlStartTagBeforeHTML(Token: PAtomicHTMLToken);
 var Element: TElement;
 begin
@@ -379,11 +395,13 @@ begin
   ExecuteQueuedTasks;
 end;
 
+{ A second <body> makes no element, but its attributes are added to the first one. }
 procedure THTMLConstructionSite.InsertHTMLBodyStartTagInBody(Token: PAtomicHTMLToken);
 begin
   MergeAttributesFromTokenIntoElement(Token, FOpenElements.BodyElement);
 end;
 
+{ Besides its node, the document type decides how old the rules are by which the page is laid out. }
 procedure THTMLConstructionSite.InsertDoctype(Token: PAtomicHTMLToken);
 begin
   AttachLater(FAttachmentRoot, TDocumentType.Create(FDocument, Token.Name, Token.PublicIdentifier,
@@ -393,6 +411,9 @@ begin
   else SetCompatibilityModeFromDoctype(Token.HTMLTag, Token.PublicIdentifier, Token.SystemIdentifier);
 end;
 
+{ The list of the HTML standard. Pages with one of these, or with none at all, were written for browsers of the
+  nineties, and are laid out with their mistakes: quirks mode. A few others only get the one about pictures in table
+  cells: limited quirks mode. }
 procedure THTMLConstructionSite.SetCompatibilityModeFromDoctype(Tag: THTMLTag; const PublicId,
   SystemId: UnicodeString);
 const
@@ -511,6 +532,7 @@ begin
   Result.NextChild := nil;
 end;
 
+{ Works out where the text goes now, but only gathers it. }
 procedure THTMLConstructionSite.InsertTextNode(const Text: UnicodeString);
 var Task: TConstructionTask;
 begin
@@ -526,12 +548,15 @@ begin
   FPendingText.Text.Append(Text);
 end;
 
+{ What is in a template belongs to a document of its own, in which no scripts run and no pictures load. }
 function THTMLConstructionSite.OwnerDocumentForCurrentNode: TDocument;
 begin
   if CurrentNode is THTMLTemplateElement then Result := THTMLTemplateElement(CurrentNode).InsertionTarget.GetDocument
   else Result := CurrentNode.GetDocument;
 end;
 
+{ Only these need to be looked up among the elements that scripts have defined: names with a -, and those with the
+  attribute "is". }
 function MayBeCustom(const Name: TQualifiedName; Token: PAtomicHTMLToken): Boolean;
 var A: TAttribute;
 begin
@@ -541,6 +566,8 @@ begin
   Result := False;
 end;
 
+{ Makes the element with its attributes. Those of custom elements must be there before the constructor is called, or
+  come after it with callbacks; CreateParsedElement knows about that. }
 function THTMLConstructionSite.CreateElement(Token: PAtomicHTMLToken; const NamespaceUri: TAtomicString): TElement;
 var TagName: TQualifiedName;
 begin
@@ -560,15 +587,19 @@ begin
   end;
   Result := OwnerDocumentForCurrentNode.CreateElement(TagName);
   Result.SetFlag(kCreatedByParserFlag);
+  { The form that was opened last counts, even if the control is not inside it in the tree, as happens with forms in
+    tables. }
   if Result.IsFormAssociated and (FForm <> nil) then Result.AssociateWithForm(FForm);
   SetAttributes(Result, Token);
 end;
 
+{ New in 2025: HTML has them as well. }
 function CreateProcessingInstructionFromToken(Token: PAtomicHTMLToken; Document: TDocument): TProcessingInstruction;
 begin
   Result := TProcessingInstruction.Create(Document, Token.ProcessingInstructionTarget, Token.Data);
 end;
 
+{ Those that are there already stay as they are. }
 procedure THTMLConstructionSite.MergeAttributesFromTokenIntoElement(Token: PAtomicHTMLToken; Element: TElement);
 var TokenAttribute: TAttribute;
 begin
@@ -586,6 +617,7 @@ begin
   MergeAttributesFromTokenIntoElement(Token, FOpenElements.HtmlElement);
 end;
 
+{ Without a document type a page is an old one. }
 procedure THTMLConstructionSite.SetDefaultCompatibilityMode;
 begin
   if FIsParsingFragment then Exit;
@@ -651,6 +683,7 @@ begin
   FOpenElements.PushHTMLBodyElement(THTMLStackItem.Create(Body, Token));
 end;
 
+{ Forms cannot be nested, so the one that is open is remembered. In a template there may be several. }
 procedure THTMLConstructionSite.InsertHTMLFormElement(Token: PAtomicHTMLToken; IsDemoted,
   IsParsingTemplateContents: Boolean);
 var FormElement: TElement;
@@ -661,6 +694,7 @@ begin
   FOpenElements.Push(THTMLStackItem.Create(FormElement, Token));
 end;
 
+{ The usual case: a new element in the current one, which is the current one from now on. }
 procedure THTMLConstructionSite.InsertHTMLElement(Token: PAtomicHTMLToken);
 var Element: TElement;
 begin
@@ -669,11 +703,14 @@ begin
   FOpenElements.Push(THTMLStackItem.Create(Element, Token));
 end;
 
+{ br, img and others that never have an end tag. Nothing can be in them, so they are not put on the stack. }
 procedure THTMLConstructionSite.InsertSelfClosingHTMLElementDestroyingToken(Token: PAtomicHTMLToken);
 begin
   AttachLater(CurrentInsertionLocation, CreateElement(Token, kXHTMLNamespaceURI), True);
 end;
 
+{ b, i, a, font and so on. They are remembered, because old pages close them in the wrong place: after <p><b>x</p>y the
+  y is bold too. }
 procedure THTMLConstructionSite.InsertFormattingElement(Token: PAtomicHTMLToken);
 begin
   InsertHTMLElement(Token);
@@ -681,6 +718,7 @@ begin
   FActiveFormattingElements.Append(CurrentStackItem);
 end;
 
+{ Elements of SVG and MathML. Only there does the / of <path/> mean something. }
 procedure THTMLConstructionSite.InsertForeignElement(Token: PAtomicHTMLToken; const NamespaceUri: TAtomicString);
 var Element: TElement;
 begin
@@ -689,6 +727,7 @@ begin
   if not Token.SelfClosing then FOpenElements.Push(THTMLStackItem.Create(Element, Token, NamespaceUri));
 end;
 
+{ For the "adoption agency", the rules by which </b> in the wrong place is sorted out. }
 procedure THTMLConstructionSite.Reparent(NewParent, Child: THTMLStackItem);
 var Task: TConstructionTask;
 begin
@@ -721,6 +760,7 @@ begin
   QueueTask(Task, True);
 end;
 
+{ One more like the one that was made before, with the same attributes. }
 function THTMLConstructionSite.CreateElementFromSavedToken(Item: THTMLStackItem): THTMLStackItem;
 var Element: TElement; FakeToken: TAtomicHTMLToken;
 begin
@@ -730,6 +770,8 @@ begin
   Result := THTMLStackItem.Create(Element, @FakeToken, Item.NamespaceURI);
 end;
 
+{ Which of the remembered b, i and so on are no longer open? All after the last one that is still open, or after a
+  marker, which is set at cells of tables and the like. }
 function THTMLConstructionSite.IndexOfFirstUnopenFormattingElement(var FirstUnopenElementIndex: LongInt): Boolean;
 var Index: LongInt; Entry: THTMLStackItem;
 begin
@@ -748,6 +790,7 @@ begin
   Result := True;
 end;
 
+{ Opens these once more. This is what keeps the y bold in the example above. }
 procedure THTMLConstructionSite.ReconstructTheActiveFormattingElements;
 var
   FirstUnopenElementIndex, UnopenEntryIndex: LongInt;
@@ -765,6 +808,7 @@ begin
   end;
 end;
 
+{ Closes elements whose end tag was left out, but not one of this name, whose end tag has just come. }
 procedure THTMLConstructionSite.GenerateImpliedEndTagsWithExclusion(const Name: THTMLTokenName);
 begin
   while HasImpliedEndTag(CurrentStackItem) and not CurrentStackItem.MatchesHTMLTag(Name) do
@@ -781,6 +825,8 @@ begin
   Result := FInQuirksMode;
 end;
 
+{ In front of the last table that is open. If a script has taken the table out of the page, then into the element around
+  it on the stack. }
 procedure THTMLConstructionSite.FindFosterSite(var Task: TConstructionTask);
 var LastTemplate, LastTable: THTMLStackItem; Parent: TContainerNode;
 begin
@@ -888,6 +934,8 @@ begin
   Result := FForm <> nil;
 end;
 
+{ The tokenizer gives text in pieces, for example before and after an entity. They are gathered until something other
+  than text comes. }
 function TPendingText.IsEmpty: Boolean;
 begin
   Result := Text.IsEmpty;

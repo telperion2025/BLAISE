@@ -61,6 +61,7 @@ begin
   inherited;
 end;
 
+{ Faces with the same weight, width and slope belong together: they are usually for different characters. }
 procedure TFontFaces.Add(Face: TFontFace);
 var Segmented: TCSSSegmentedFontFace;
 begin
@@ -84,6 +85,7 @@ begin
   inherited;
 end;
 
+{ One rule @font-face. }
 procedure TFontFaceCache.Add(Face: TFontFace);
 var Key: UnicodeString;
 begin
@@ -104,6 +106,7 @@ begin
   for Entry in FFamilies do Inc(Result, Length(Entry.Value.FFaces));
 end;
 
+{ The faces of a family that fit best what is wanted. nil if the page has not defined this family. }
 function TFontFaceCache.Get(const Description: TFontDescription; const Family: TAtomicString): TCSSSegmentedFontFace;
 var Key: UnicodeString; Faces: TFontFaces; Bounds: TFontSelectionCapabilities; Algorithm: TFontSelectionAlgorithm;
   Face: TCSSSegmentedFontFace;
@@ -113,6 +116,7 @@ begin
   if not FFamilies.Contains(Key) then Exit(nil);
   Faces := FFamilies.At(Key);
   Bounds := Faces.FFaces[0].Capabilities;
+  { Which one is best depends also on what there is in the family at all. }
   for Face in Faces.FFaces do Bounds.Expand(Face.Capabilities);
   Algorithm := TFontSelectionAlgorithm.Create(Description.SelectionRequest, Bounds);
   Result := nil;

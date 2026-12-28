@@ -125,6 +125,8 @@ type
 var
   SVGTagCases, SVGAttributeCases, MathMLAttributeCases, ForeignAttributes: TNameMap;
 
+{ Notes how a name is really written, under the way the tokenizer gives it: "lineargradient" stands for linearGradient.
+  }
 procedure AddLoweredName(var Map: TNameMap; const Name: TQualifiedName);
 var Lowered: TAtomicString;
 begin
@@ -137,12 +139,14 @@ begin
   AddLoweredName(Map, TQualifiedName.Create(TAtomicString.Create(Name)));
 end;
 
+{ "xlink:href" is one name for the tokenizer, but a prefix and a name for SVG. }
 procedure AddNameWithPrefix(const Prefix: TAtomicString; const Name: TQualifiedName);
 begin
   ForeignAttributes.Insert(TAtomicString.Create(Prefix.Text + ':' + Name.LocalName.Text),
     TQualifiedName.Create(Prefix, Name.LocalName, Name.NamespaceURI));
 end;
 
+{ Made once, when the first page is read. }
 procedure MakeNameMaps;
 var SVGTag: TSVGTag; SVGAttr: TSVGAttr; MathMLAttr: TMathMLAttr; XLinkAttr: TXLinkAttr;
 begin
@@ -165,6 +169,7 @@ begin
     TQualifiedName.Create(XMLNSAtom, XLinkAtom, kXMLNSNamespaceURI));
 end;
 
+{ Gives an element of SVG its right name back. }
 procedure AdjustSVGTagNameCase(Token: PAtomicHTMLToken);
 var Found: TNameMap.PEntry;
 begin
@@ -172,6 +177,7 @@ begin
   if Found <> nil then Token.TokenName := THTMLTokenName.FromLocalName(Found.Value.LocalName);
 end;
 
+{ The same for all attributes of a tag. }
 procedure AdjustAttributes(Token: PAtomicHTMLToken; var Map: TNameMap);
 var I: SizeInt; Found: TNameMap.PEntry;
 begin
@@ -197,6 +203,7 @@ begin
   AdjustAttributes(Token, ForeignAttributes);
 end;
 
+{ Within SVG a NUL has become U+FFFD, and does not count as text. }
 function IsAllWhitespaceOrReplacementCharacters(const Text: UnicodeString): Boolean;
 var C: WideChar;
 begin
@@ -207,7 +214,9 @@ end;
 
 { --- THTMLTreeBuilder --- }
 
-{ FragmentTarget and ContextElement are nil for a whole document }
+{ Makes a tree out of what the tokenizer finds, exactly as the standard lays down in its part on tree construction. That
+  part names 23 insertion modes, and FInsertionMode is the one it is in now. Every page can be read, however wrong it is
+  written, and all browsers make the same tree of it. }
 constructor THTMLTreeBuilder.Create(Tokenizer: THTMLTokenizer; Document: TDocument;
   const Options: THTMLParserOptions; FragmentTarget: TDocumentFragment; ContextElement: TElement);
 begin
@@ -217,6 +226,7 @@ begin
   FInsertionMode := kInitialMode;
   FOriginalInsertionMode := kInitialMode;
   FTree := THTMLConstructionSite.Create(Document, FragmentTarget, ContextElement);
+  { For innerHTML the tree does not begin with <html>, but as though it were already within the context element. }
   if FragmentTarget = nil then Exit;
   FFragmentTarget := FragmentTarget;
   FContextElementStackItem := THTMLStackItem.CreateForContextElement(ContextElement);
@@ -234,6 +244,7 @@ begin
   Visitor.Trace(FContextElementStackItem);
 end;
 
+{ A script that has just come to its end. The parser stops until it has run. }
 function THTMLTreeBuilder.TakeScript: TElement;
 begin
   Result := FScriptToProcess;
@@ -250,11 +261,13 @@ begin
   Result := FFragmentTarget <> nil;
 end;
 
+{ Takes one tag, one comment or one piece of text. }
 procedure THTMLTreeBuilder.ConstructTree(Token: PAtomicHTMLToken);
 var InForeignContent: Boolean; Current: THTMLStackItem;
 begin
   if ShouldProcessTokenInForeignContent(Token) then ProcessTokenInForeignContent(Token)
   else ProcessToken(Token);
+  { The tokenizer has to know whether it is in SVG or MathML, since <![CDATA[ is only allowed there. }
   InForeignContent := False;
   if not FTree.IsEmpty then
   begin
@@ -273,7 +286,7 @@ begin
   FTree.Flush;
 end;
 
-{ for elements such as li, which end the last one of their kind }
+{  }
 procedure THTMLTreeBuilder.ProcessCloseWhenNestedTag(Token: PAtomicHTMLToken; const ShouldClose: THTMLTags);
 var Item: THTMLStackItem;
 begin
@@ -286,6 +299,7 @@ begin
       ProcessFakeEndTag(Item);
       Break;
     end;
+    { A list within the item keeps its items to itself, so the search ends there. }
     if Item.IsSpecialNode and not Item.MatchesHTMLTag(kAddressTag) and not Item.MatchesHTMLTag(kDivTag) and
        not Item.MatchesHTMLTag(kPTag) then Break;
     Item := Item.NextItemInStack;
@@ -294,6 +308,7 @@ begin
   FTree.InsertHTMLElement(Token);
 end;
 
+{ With shadowrootmode it is no template, but the shadow tree of the element that it stands in. }
 procedure THTMLTreeBuilder.ProcessTemplateStartTag(Token: PAtomicHTMLToken);
 var Mode: PAttribute;
 begin
@@ -306,10 +321,12 @@ begin
   else
     FTree.InsertHTMLTemplateElement(Token, '');
   FFramesetOk := False;
+  { Templates can stand in one another, and each has a mode of its own. }
   FTemplateInsertionModes.PushBack(kTemplateContentsMode);
   FInsertionMode := kTemplateContentsMode;
 end;
 
+{ False if no template is open. }
 function THTMLTreeBuilder.ProcessTemplateEndTag(Token: PAtomicHTMLToken): Boolean;
 begin
   if not OpenElements.HasTemplateInHTMLScope then Exit(False);
@@ -321,8 +338,7 @@ begin
   Result := True;
 end;
 
-{ for the end tags of elements that format text: they may end within others, as
-  in <b><i></b></i>, which then are cut into two }
+{  }
 procedure THTMLTreeBuilder.CallTheAdoptionAgency(Token: PAtomicHTMLToken);
 const
   { as the rules for HTML have them }
@@ -333,6 +349,8 @@ var
   FormattingElementItem, FurthestBlock, CommonAncestor, Node, NextNode, LastNode, NewItem: THTMLStackItem;
   Bookmark: THTMLFormattingBookmark; InList: Boolean;
 begin
+  { The standard numbers these steps, and calls all this by the same funny name. The limits keep a page from making it
+    slow on purpose. }
   List := FTree.ActiveFormattingElements;
   if not FTree.IsEmpty and FTree.CurrentStackItem.IsElementNode and
      FTree.CurrentElement.HasLocalName(Token.Name) and not List.Contains(FTree.CurrentElement) then
@@ -355,6 +373,7 @@ begin
       Exit;
     end;
     if not OpenElements.InScope(FormattingElement) then Exit;
+    { The easy case: nothing in it but text and other such elements, so it simply ends. }
     FurthestBlock := OpenElements.FurthestBlockForFormattingElement(FormattingElement);
     if FurthestBlock = nil then
     begin
@@ -367,6 +386,8 @@ begin
     NextNode := FurthestBlock.NextItemInStack;
     LastNode := FurthestBlock;
     InnerLoopCounter := 0;
+    { Now upwards from that block to the element that ends: each formatting element between them gets a copy of itself.
+      }
     while True do
     begin
       Inc(InnerLoopCounter);
@@ -399,6 +420,7 @@ begin
       LastNode := NewItem;
     end;
     FTree.InsertAlreadyParsedChild(CommonAncestor, LastNode);
+    { And at last the element itself: a copy goes into the block, and takes all that was in there. }
     NewItem := FTree.CreateElementFromSavedToken(FormattingElementItem);
     FTree.TakeAllChildren(NewItem, FurthestBlock);
     FTree.Reparent(FurthestBlock, NewItem);
@@ -438,6 +460,7 @@ begin
   Result := IsParsingFragment or IsParsingTemplateContents;
 end;
 
+{  }
 procedure THTMLTreeBuilder.ProcessToken(Token: PAtomicHTMLToken);
 begin
   if Token.TokenType = kCharacter then
@@ -445,6 +468,7 @@ begin
     ProcessCharacterBuffer(Token.Data);
     Exit;
   end;
+  { Text comes in pieces, and is only put into the tree when something else follows it. }
   FTree.Flush;
   FShouldSkipLeadingNewline := False;
   case Token.TokenType of
@@ -458,6 +482,7 @@ begin
   end;
 end;
 
+{ Where it goes depends on how much of the document is already closed, as with a comment. }
 procedure THTMLTreeBuilder.ProcessProcessingInstruction(Token: PAtomicHTMLToken);
 begin
   if (FInsertionMode = kInitialMode) or (FInsertionMode = kBeforeHTMLMode) or
@@ -480,6 +505,7 @@ begin
   FTree.InsertProcessingInstruction(Token);
 end;
 
+{ Only at the very beginning; anywhere else it means nothing. }
 procedure THTMLTreeBuilder.ProcessDoctypeToken(Token: PAtomicHTMLToken);
 begin
   if FInsertionMode = kInitialMode then
@@ -496,6 +522,7 @@ begin
   end;
 end;
 
+{ As though the page had this tag here. The standard speaks of acting as if it had been seen. }
 procedure THTMLTreeBuilder.ProcessFakeStartTag(Tag: THTMLTag);
 var FakeToken: TAtomicHTMLToken;
 begin
@@ -517,6 +544,7 @@ begin
   ProcessEndTag(@FakeToken);
 end;
 
+{ A block ends a paragraph that is still open, which is why many pages never write </p>. }
 procedure THTMLTreeBuilder.ProcessFakePEndTagIfPInButtonScope;
 var EndP: TAtomicHTMLToken;
 begin
@@ -525,12 +553,15 @@ begin
   ProcessEndTag(@EndP);
 end;
 
+{ This is where nearly all of a page goes through. }
 procedure THTMLTreeBuilder.ProcessStartTagForInBody(Token: PAtomicHTMLToken);
 var
   DisableFrameset, LIsParsingTemplateContents: Boolean; TypeAttribute: PAttribute; ActiveATag: TElement;
   EndOption: TAtomicHTMLToken;
 begin
   case Token.HTMLTag of
+    { FFramesetOk is True as long as nothing was there that could be seen; only then may a <frameset> still take the
+      place of the body. }
     kHTMLTag: ProcessHtmlStartTagForInBody(Token);
     kBaseTag, kBasefontTag, kBgsoundTag, kLinkTag, kMetaTag, kNoframesTag, kScriptTag, kStyleTag,
     kTitleTag, kTemplateTag: ProcessStartTagForInHead(Token);
@@ -587,6 +618,7 @@ begin
         if FTree.CurrentStackItem.IsNumberedHeaderElement then OpenElements.Pop;
         FTree.InsertHTMLElement(Token);
       end;
+    { A line break right after <pre> is not part of the text. }
     kListingTag, kPreTag:
       begin
         ProcessFakePEndTagIfPInButtonScope;
@@ -594,6 +626,7 @@ begin
         FShouldSkipLeadingNewline := True;
         FFramesetOk := False;
       end;
+    { A form cannot be in another one, so the second tag is dropped. }
     kFormTag:
       begin
         LIsParsingTemplateContents := IsParsingTemplateContents;
@@ -608,6 +641,7 @@ begin
         FTree.InsertHTMLElement(Token);
         FTokenizer.State := kPLAINTEXTState;
       end;
+    { A link cannot be in another one either, and the first one ends. }
     kATag:
       begin
         ActiveATag := FTree.ActiveFormattingElements.ClosestElementInScopeWithName(Token.Name);
@@ -665,6 +699,7 @@ begin
         FTree.InsertSelfClosingHTMLElementDestroyingToken(Token);
         FFramesetOk := False;
       end;
+    { Nothing in it is a tag, up to its end tag, and the tokenizer has to know that. }
     kTextareaTag:
       begin
         FTree.InsertHTMLElement(Token);
@@ -681,6 +716,7 @@ begin
         FFramesetOk := False;
         ProcessGenericRawTextStartTag(Token);
       end;
+    { What stands between the tags is only text here. }
     kIFrameTag:
       begin
         FFramesetOk := False;
@@ -766,6 +802,7 @@ begin
   end;
 end;
 
+{ Closes the template, and tries again: there may be one around it. }
 function THTMLTreeBuilder.ProcessEndOfFileForInTemplateContents(Token: PAtomicHTMLToken): Boolean;
 var EndTemplate: TAtomicHTMLToken;
 begin
@@ -783,6 +820,7 @@ begin
   Result := True;
 end;
 
+{ For innerHTML the outermost element is not on the stack, but it counts. }
 function THTMLTreeBuilder.AdjustedCurrentStackItem: THTMLStackItem;
 begin
   if IsParsingFragment and OpenElements.HasOnlyOneElement then
@@ -800,6 +838,7 @@ begin
   ProcessFakeEndTag(kThTag);
 end;
 
+{ Parts that are left out are put in: a <td> right in a <table> gets a <tbody> and a <tr> around it. }
 procedure THTMLTreeBuilder.ProcessStartTagForInTable(Token: PAtomicHTMLToken);
 var
   TypeAttribute: PAttribute; LIsParsingTemplateContents: Boolean;
@@ -874,12 +913,15 @@ begin
         Exit;
       end;
   end;
+  { All that does not belong into a table goes before it, to what the standard calls the foster parent. }
   WasRedirecting := FTree.RedirectAttachToFosterParent;
   FTree.RedirectAttachToFosterParent := True;
   ProcessStartTagForInBody(Token);
   FTree.RedirectAttachToFosterParent := WasRedirecting;
 end;
 
+{ Each mode either deals with the tag itself, or puts in what is missing, changes the mode, and gives the tag to that
+  one. }
 procedure THTMLTreeBuilder.ProcessStartTag(Token: PAtomicHTMLToken);
 var Tag: THTMLTag; InsertionMode: TInsertionMode;
 begin
@@ -1157,6 +1199,7 @@ begin
   end;
 end;
 
+{ A second <html> only gives the first one the attributes that it does not have yet. }
 procedure THTMLTreeBuilder.ProcessHtmlStartTagForInBody(Token: PAtomicHTMLToken);
 begin
   if OpenElements.HasTemplateInHTMLScope then Exit;
@@ -1170,6 +1213,8 @@ begin
   Result := True;
 end;
 
+{ Looks outwards for the element to be closed, but not further than the next block. If it is not there, the tag is
+  dropped. }
 procedure THTMLTreeBuilder.ProcessAnyOtherEndTagForInBody(Token: PAtomicHTMLToken);
 var Item: THTMLStackItem;
 begin
@@ -1187,6 +1232,7 @@ begin
   end;
 end;
 
+{ Finds the mode from the elements that are open. It is needed after a table or template, and for innerHTML. }
 procedure THTMLTreeBuilder.ResetInsertionModeAppropriately;
 var Last: Boolean; Item: THTMLStackItem; Tag: THTMLTag;
 begin
@@ -1277,6 +1323,7 @@ begin
   end;
 end;
 
+{ In the three that follow, the end of something further outside closes all that is within it first. }
 procedure THTMLTreeBuilder.ProcessEndTagForInTableBody(Token: PAtomicHTMLToken);
 var Tag: THTMLTag;
 begin
@@ -1359,6 +1406,8 @@ begin
   ProcessEndTagForInBody(Token);
 end;
 
+{ Three groups: blocks, which need one of their name to be open; elements that format text, which go to the adoption
+  agency; and all others. }
 procedure THTMLTreeBuilder.ProcessEndTagForInBody(Token: PAtomicHTMLToken);
 var Tag: THTMLTag; EndBody: TAtomicHTMLToken; Node: TElement;
 begin
@@ -1473,6 +1522,7 @@ begin
   Result := True;
 end;
 
+{ False if no table is open, as it may be with innerHTML. }
 function THTMLTreeBuilder.ProcessTableEndTagForInTable: Boolean;
 begin
   if not OpenElements.InTableScope(kTableTag) then Exit(False);
@@ -1499,6 +1549,7 @@ begin
   FTree.RedirectAttachToFosterParent := WasRedirecting;
 end;
 
+{ The counterpart of ProcessStartTag, with the same modes. }
 procedure THTMLTreeBuilder.ProcessEndTag(Token: PAtomicHTMLToken);
 var Tag: THTMLTag; IgnoreFramesetForFragmentParsing: Boolean;
 begin
@@ -1685,6 +1736,8 @@ begin
   Result := Next <= Length(Text);
 end;
 
+{ Spaces before the head or between the parts of a table are treated differently from words, so the text is cut where
+  the first word begins. }
 procedure THTMLTreeBuilder.ProcessCharacterBuffer(const Text: UnicodeString);
 var Next, I: SizeInt; WasRedirecting: Boolean; Mode: TInsertionMode; Spaces: UnicodeString;
 
@@ -1767,6 +1820,7 @@ begin
     end;
 end;
 
+{ Elements that format text and were cut off by a block are opened again here, so that "<b><p>a</p>b" stays bold. }
 procedure THTMLTreeBuilder.ProcessCharacterBufferForInBody(const Text: UnicodeString);
 begin
   FTree.ReconstructTheActiveFormattingElements;
@@ -1774,6 +1828,7 @@ begin
   if FFramesetOk and not IsAllWhitespaceOrReplacementCharacters(Text) then FFramesetOk := False;
 end;
 
+{ Every page has a head and a body in the end, even an empty one. }
 procedure THTMLTreeBuilder.ProcessEndOfFile(Token: PAtomicHTMLToken);
 begin
   case FInsertionMode of
@@ -1838,12 +1893,15 @@ begin
   FTree.ProcessEndOfFile;
 end;
 
+{ A page without a doctype is laid out as very old browsers did it: that is the quirks mode. }
 procedure THTMLTreeBuilder.DefaultForInitial;
 begin
   FTree.SetDefaultCompatibilityMode;
   FInsertionMode := kBeforeHTMLMode;
 end;
 
+{ This and the next ones do what a mode does with something that does not concern it: they act as if the tag for the
+  next mode had come. }
 procedure THTMLTreeBuilder.DefaultForBeforeHTML;
 var StartHtml: TAtomicHTMLToken;
 begin
@@ -1881,6 +1939,7 @@ begin
   FFramesetOk := True;
 end;
 
+{ False for tags that do not belong there. They end the head. }
 function THTMLTreeBuilder.ProcessStartTagForInHead(Token: PAtomicHTMLToken): Boolean;
 begin
   case Token.HTMLTag of
@@ -1931,6 +1990,7 @@ begin
   end;
 end;
 
+{ For <title> and <textarea>: no tags in there, but &amp; is still an ampersand. }
 procedure THTMLTreeBuilder.ProcessGenericRCDATAStartTag(Token: PAtomicHTMLToken);
 begin
   FTree.InsertHTMLElement(Token);
@@ -1939,6 +1999,7 @@ begin
   FInsertionMode := kTextMode;
 end;
 
+{ For <style> and others: neither tags nor character references. }
 procedure THTMLTreeBuilder.ProcessGenericRawTextStartTag(Token: PAtomicHTMLToken);
 begin
   FTree.InsertHTMLElement(Token);
@@ -1947,6 +2008,7 @@ begin
   FInsertionMode := kTextMode;
 end;
 
+{ The tokenizer has a mode of its own for scripts, because of the comments that pages used to put around them. }
 procedure THTMLTreeBuilder.ProcessScriptStartTag(Token: PAtomicHTMLToken);
 begin
   FTree.InsertScriptElement(Token);
@@ -1955,6 +2017,7 @@ begin
   FInsertionMode := kTextMode;
 end;
 
+{ Is this within SVG or MathML, and not in one of the places in there that hold HTML again, such as a <foreignObject>? }
 function THTMLTreeBuilder.ShouldProcessTokenInForeignContent(Token: PAtomicHTMLToken): Boolean;
 var AdjustedCurrentNode: THTMLStackItem;
 begin
@@ -1980,6 +2043,7 @@ begin
   Result := True;
 end;
 
+{ A tag such as <div> or <p> ends all SVG and MathML around it, since somebody has probably forgotten to close it. }
 procedure THTMLTreeBuilder.ProcessTokenInForeignContent(Token: PAtomicHTMLToken);
 var
   Characters: UnicodeString; AdjustedCurrentNode, Item: THTMLStackItem; Tag: THTMLTag;

@@ -95,6 +95,7 @@ uses
 const
   kPiFloat: Single = 3.14159265358979323846;
 
+{ Capital letters are for places counted from the origin, small ones for places counted from where the last one ended. }
 function SegTypeOfLetter(C: WideChar): TSVGPathSegType;
 begin
   case C of
@@ -139,6 +140,7 @@ begin
   Result := not FCursor.AtEnd;
 end;
 
+{ The first error counts. }
 procedure TSVGPathStringSource.Fail(Error: TSVGPathError);
 begin
   if FError <> TSVGPathError.kNone then
@@ -173,6 +175,7 @@ begin
   FCursor.SkipSpacesOrDelimiter;
 end;
 
+{ Reads one letter with its numbers. Of an unknown command everything before it is still drawn. }
 function TSVGPathStringSource.ParseSegment: TSVGPathSegment;
 var
   Next: WideChar;
@@ -248,6 +251,7 @@ begin
     Result.Command := TSVGPathSegType.kUnknown;
 end;
 
+{ Reads the "d" of a path. False if it has an error: then Segments has what came before that. }
 function ParseSVGPath(const Text: UnicodeString; out Segments: TSVGPathSegments): Boolean;
 var
   Source: TSVGPathStringSource;
@@ -274,6 +278,7 @@ begin
   SetLength(Segments, Count);
 end;
 
+{ Reads the "points" of a <polygon> or <polyline>. A number that is left over is ignored. }
 function ParseSVGPoints(const Text: UnicodeString; out Points: TPointFs): Boolean;
 var
   Cursor: TSVGCursor;
@@ -334,6 +339,7 @@ begin
     TSVGPathSegType.kLineToVerticalAbs:
       Result.TargetPoint.X := Current.X;
   else
+    { In the enumeration each small letter follows its capital and has an odd number. }
     if not Odd(Ord(Segment.Command)) then
       Exit;
     Result.TargetPoint := Current + Segment.TargetPoint;
@@ -345,6 +351,7 @@ begin
   end;
 end;
 
+{ The same path with capital letters only. }
 function AbsoluteSegments(const Segments: TSVGPathSegments): TSVGPathSegments;
 var
   Current, SubPath: TPointF;
@@ -367,6 +374,7 @@ begin
   end;
 end;
 
+{ Writes a path the way that path() is written in CSS. }
 function TextOfPath(const Segments: TSVGPathSegments): UnicodeString;
 const
   kLetters: array[TSVGPathSegType] of WideChar = (#32, 'Z', 'M', 'm', 'L', 'l', 'C', 'c', 'Q', 'q', 'A', 'a', 'H', 'h',
@@ -422,6 +430,7 @@ begin
   Result := True;
 end;
 
+{ Makes a path that can be drawn. }
 function BuildPath(const Segments: TSVGPathSegments; IsEvenOdd: Boolean): TSkPath;
 const
   kSizes: array[Boolean] of TSkArcSize = (kSkSmallArc, kSkLargeArc);
@@ -489,11 +498,13 @@ end;
 
 { TSVGPathNormalizer }
 
+{ The point opposite of P. }
 function Reflected(const Around, P: TPointF): TPointF;
 begin
   Result := TPointF.Create(2 * Around.X - P.X, 2 * Around.Y - P.Y);
 end;
 
+{ A third of the way from B to A. A quadratic curve becomes a cubic one with such control points. }
 function Blend(const A, B: TPointF): TPointF;
 const
   kThird: Single = 1 / 3;
@@ -501,6 +512,7 @@ begin
   Result := TPointF.Create(Single(A.X + 2 * B.X) * kThird, Single(A.Y + 2 * B.Y) * kThird);
 end;
 
+{ Passes the segment on as moves, lines, cubic curves and closings, all counted from the origin. }
 procedure TSVGPathNormalizer.EmitSegment(const Segment: TSVGPathSegment);
 var
   S: TSVGPathSegment;
@@ -561,7 +573,7 @@ begin
   FLastCommand := Segment.Command;
 end;
 
-{ see https://www.w3.org/TR/SVG/implnote.html#ArcImplementationNotes }
+{ Makes cubic curves of a part of an ellipse. False if it is just a line. }
 function TSVGPathNormalizer.DecomposeArc(const Segment: TSVGPathSegment; out Curves: TSVGPathSegments): Boolean;
 var
   RX, RY, Angle, RadiiScale, Factor, Theta1, Theta2, ThetaArc, StartTheta, EndTheta, T: Single;

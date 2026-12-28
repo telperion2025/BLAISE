@@ -80,7 +80,8 @@ type
 
 { --- the values }
 
-{ of a function with one number, one angle or one length }
+{ Blur has a length, hue-rotate an angle, and all the others a number; percentages have become numbers when they were
+  read. }
 function AmountOf(Filter: TCSSFunctionValue; Style: TComputedStyle): Single;
 var
   Value: TCSSPrimitiveValue;
@@ -89,12 +90,11 @@ begin
   Value := TCSSPrimitiveValue(Filter[0]);
   if Filter.FunctionType = Kw.kBlur then
     Exit(ComputedLength(Value, Style.EffectiveZoom).Pixels);
-  Resolver := NewPixelResolver(Style.EffectiveZoom);
+  Resolver := PixelResolver(Style.EffectiveZoom);
   if Filter.FunctionType = Kw.kHueRotate then
     Result := Value.ComputeDegrees(Resolver)
   else
     Result := Value.ComputeNumber(Resolver);
-  Resolver.Free;
 end;
 
 function CountOfFilters(Filters: TCSSValue): LongInt;
@@ -104,6 +104,8 @@ begin
     Result := TCSSValueList(Filters).Count;
 end;
 
+{ Most filters change each pixel for itself. These take from their neighbours, so more has to be painted than can be
+  seen. }
 function HasFilterThatMovesPixels(Style: TComputedStyle): Boolean;
 var
   I: LongInt;
@@ -121,6 +123,7 @@ begin
   Result := False;
 end;
 
+{ One of the kind url(#f), which stands for a <filter> element. }
 function HasReferenceFilter(Style: TComputedStyle): Boolean;
 var
   I: LongInt;
@@ -133,6 +136,7 @@ end;
 
 { --- reflections }
 
+{ Turns it over at an edge, and moves it to where the mirror picture belongs. }
 function TBoxReflection.Matrix: TSkMatrix;
 begin
   if IsHorizontal then
@@ -147,12 +151,13 @@ begin
   end;
 end;
 
+{ The place of the box and of its mirror picture together. }
 function TBoxReflection.MapRect(const R: TRectF): TRectF;
 begin
   Result := UnionRects(R, ToRectF(Matrix.MapRect(ToSkRect(R))));
 end;
 
-{ PaintOffset: where the box is. It says how large the box is in whole pixels }
+{  }
 function ReflectionOf(Style: TComputedStyle; const Size: TPhysicalSize; const PaintOffset: TPhysicalOffset;
   Images: TImageLoader): TBoxReflection;
 var
@@ -171,6 +176,8 @@ begin
   if Result.IsHorizontal then
     Extent := Pixels.Width;
   Gap := FloatValueForLength(ComputedLength(Value.Offset, Style.EffectiveZoom), Extent);
+  { Turned over, the box lies between minus its height and 0. That is already right for above and left; for the other
+    two it has to go over the box and the gap. }
   if (Value.Direction.ValueID = Kw.kAbove) or (Value.Direction.ValueID = Kw.kLeft) then
     Result.Offset := -Gap
   else
@@ -179,6 +186,7 @@ begin
   Result.MaskBounds := TRectF.Create(0, 0, 0, 0);
   if Images = nil then
     Exit;
+  { The mask makes the mirror picture fade out, for instance. }
   Image := TNinePieceImage.MaskOfReflection(Value.Mask, Style, Images);
   if Image.IsNone then
     Exit;
@@ -191,6 +199,7 @@ begin
   Result.MaskBounds := Rect.ToRectF;
 end;
 
+{  }
 function BuildReflectionFilter(const Reflection: TBoxReflection): ISkImageFilter;
 const
   { pixels }
@@ -208,6 +217,8 @@ begin
   begin
     Bounds := ToSkRect(Reflection.MaskBounds);
     Rounded := Bounds.RoundOut;
+    { The mask is painted once into a picture, which is faster than painting it anew each time. If it would be too large
+      for that, it stays a list of what is to be painted. }
     if not Rounded.IsEmpty and (Single(Rounded.Width) * Rounded.Height < kLargestMask) then
     begin
       Bitmap.Allocate(Rounded.Width, Rounded.Height);
@@ -222,10 +233,12 @@ begin
     else
       Masked := SkMakeBlendFilter(kSkBlendSrcOver, MakeRecordFilter(Reflection.Mask, Bounds), nil, @Bounds);
   end;
+  { And at last the box itself over it. }
   Flipped := SkMakeMatrixFilter(Reflection.Matrix, SamplingFor(kFilterLow, False), Masked);
   Result := SkMakeBlendFilter(kSkBlendSrcOver, Flipped, nil);
 end;
 
+{ How far what is painted in R can reach once the filters are through with it. }
 function MapRectForFilters(Style: TComputedStyle; const R: TPhysicalRect): TPhysicalRect;
 var
   I: LongInt;
@@ -258,6 +271,8 @@ end;
 
 { --- the property filter }
 
+{ IsTainted: does it contain something that the page may not find out, such as whether a link was visited? A filter that
+  moves pixels depending on their colour could tell by the time it takes, and leaves them alone then. }
 function TFilterBuilder.ReferenceFilter(Value: TCSSValue; IsTainted: Boolean): TFilter;
 var
   Element: TElement;
@@ -271,6 +286,7 @@ begin
   Result := BuildSVGFilter(Element, Context);
 end;
 
+{ Puts the functions together in their order: each works on what the one before has made. }
 function TFilterBuilder.Build(Filters: TCSSValue): ICompositorFilters;
 var
   I: LongInt;
@@ -285,6 +301,8 @@ var
     Filter: TFilter;
     Made: ISkImageFilter;
   begin
+    { The filters of SVG calculate in linear light unless they say otherwise, and those of CSS in sRGB. Space tells in
+      which one the picture is at the moment. }
     Filter := ReferenceFilter(Item, IsTainted);
     if (Filter <> nil) and (Filter.LastEffect <> nil) then
     begin
@@ -338,10 +356,12 @@ begin
       Kw.kContrast: Result.Append(kFilterContrast, Amount);
     end;
   end;
+  { The result has to be in sRGB again. }
   if Space <> kInterpolationSpaceSRGB then
     Result.AppendReference(TransformInterpolationSpace(nil, Space, kInterpolationSpaceSRGB));
 end;
 
+{ The lengths in a <filter> are those without zoom, so the box is divided by it, and the filter multiplies in the end. }
 function BuilderForBox(AnObject: TLayoutObject; const Box: TRectF; HasViewport: Boolean; const Viewport: TSizeF;
   Images: TImageLoader; Trees: TPropertyTrees): TFilterBuilder;
 var
@@ -364,6 +384,7 @@ begin
   Result := Builder;
 end;
 
+{ For ctx.filter of a canvas, which has no box that the filter could refer to. }
 function BuildFiltersOfCanvas(Style: TComputedStyle; Asker: TLayoutObject; const Viewport: TSizeF; Images:
   TImageLoader):
   ICompositorFilters;
@@ -381,6 +402,7 @@ begin
   Result := Builder.Build(Style.Filter);
 end;
 
+{ For backdrop-filter, which changes what is behind an element and shines through. }
 function BuildBackdropFilters(AnObject: TLayoutObject; const Box: TRectF; const Viewport: TSizeF;
   Images: TImageLoader; Trees: TPropertyTrees): ICompositorFilters;
 var
@@ -399,6 +421,7 @@ begin
   Result := Builder.Build(All);
 end;
 
+{ The property filter, and after it the mirror picture. }
 function BuildFiltersOfBox(AnObject: TLayoutObject; const Box: TRectF; HasViewport: Boolean; const Viewport: TSizeF;
   Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset; Images: TImageLoader;
   Trees: TPropertyTrees): ICompositorFilters;
@@ -411,6 +434,7 @@ begin
     Result.AppendReference(BuildReflectionFilter(ReflectionOf(AnObject.Style, Fragment.Size, Offset, Images)));
 end;
 
+{  }
 function BuildFiltersInSVG(AnObject: TLayoutObject; Images: TImageLoader; Trees: TPropertyTrees): ICompositorFilters;
 var
   Builder: TFilterBuilder;
@@ -428,6 +452,7 @@ begin
   Builder.Context.Viewport := ViewportOf(AnObject);
   Builder.Context.Zoom := 1;
   Filters := AnObject.Style.Filter;
+  { A single url() is the usual case in SVG, and has rules of its own. }
   if (CountOfFilters(Filters) <> 1) or (TCSSValueList(Filters)[0] is TCSSFunctionValue) then
     Exit(Builder.Build(Filters));
   Result := MakeCompositorFilters;
@@ -440,6 +465,7 @@ begin
     Result.AppendReference(BuildImageFilter(Filter.LastEffect, kInterpolationSpaceSRGB));
   end
   else
+    { A <filter> with nothing in it shows nothing. }
     Result.Append(kFilterOpacity, 0);
   Filter.Free;
 end;

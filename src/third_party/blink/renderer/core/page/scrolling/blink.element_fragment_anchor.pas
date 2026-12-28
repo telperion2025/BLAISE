@@ -143,11 +143,7 @@ begin
   if Node is TElement then
     Target := TElement(Node);
   { The element that :target finds has changed, so styles must be looked at again. }
-  if Target <> Document.CSSTarget then
-  begin
-    Document.CSSTarget := Target;
-    Inc(DOMVersion);
-  end;
+  Document.CSSTarget := Target;
   if Node = nil then
     Exit;
   if Target = nil then

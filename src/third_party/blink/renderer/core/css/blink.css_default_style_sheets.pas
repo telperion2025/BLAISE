@@ -32,11 +32,13 @@ uses
 {$I blink.css_default_style_sheets.inc}
 
 const
+  { Chromium gives these to <marquee> from its C++ code. Here they join the other rules. }
   kMarqueeText = 'marquee { display: inline-block; overflow: hidden; text-align: initial; white-space: nowrap }' +
     'marquee[direction="up"], marquee[direction="down"] { overflow: initial; overflow-y: hidden; ' +
     'white-space: initial }';
 
 type
+  { The rules made so far, one set for each style sheet. }
   TUserAgentRules = class(TGarbageCollected)
   public
     Rules: array[TUserAgentSheet] of TRuleSet;
@@ -52,6 +54,7 @@ begin
   for Sheet in TUserAgentSheet do Visitor.Trace(Rules[Sheet]);
 end;
 
+{ The sheets are stored in pieces, since a constant string cannot be of any length. }
 function Joined(const Pieces: array of PAnsiChar): UnicodeString;
 var
   Text: AnsiString;
@@ -74,6 +77,7 @@ begin
   end;
 end;
 
+{ The rules that the browser itself brings along. A sheet is parsed when it is first needed and then serves all pages. }
 function UserAgentRules(Sheet: TUserAgentSheet): TRuleSet;
 var
   Contents: TStyleSheetContents;
@@ -86,6 +90,7 @@ begin
   Contents := TStyleSheetContents.Create(TCSSParserContext.Create(kUASheetMode));
   ParseStyleSheet(TextOf(Sheet), Contents);
   Result := TRuleSet.Create;
+  { None of these sheets asks for the size of the window, so any will do. }
   Values := TMediaValues.Create(TMediaValuesData.Create(0, 0));
   Screen := TMediaQueryEvaluator.Create(Values);
   try

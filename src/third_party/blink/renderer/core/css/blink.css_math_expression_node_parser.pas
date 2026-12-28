@@ -65,6 +65,7 @@ type
       State: TState): TCSSMathExpressionNode;
   end;
 
+{ The words that may be the basis of calc-size(). }
 function ValidWidthOrHeightKeyword(ID: TCSSValueID): Boolean;
 begin
   case ID of
@@ -75,7 +76,7 @@ begin
   end;
 end;
 
-{ False if it is no such function }
+{ Which operator a function is, and how many arguments it takes. }
 function ArgumentsOf(FunctionID: TCSSValueID; out Op: TCalculationOperator; out Least, Most: LongInt): Boolean;
 
   procedure Take(AnOp: TCalculationOperator; ALeast, AMost: LongInt);
@@ -115,6 +116,7 @@ begin
   end;
 end;
 
+{ The first three have rules of their own. }
 function IsSupportedMathFunction(FunctionID: TCSSValueID): Boolean;
 var
   Op: TCalculationOperator;
@@ -126,6 +128,7 @@ begin
   end;
 end;
 
+{ A number, a constant such as pi, or a word that means something in this place. }
 function TParser.ParseValue(var Stream: TCSSParserTokenStream; const State: TState;
   out WhitespaceAfter: Boolean): TCSSMathExpressionNode;
 
@@ -170,6 +173,7 @@ begin
   Result := nil;
 end;
 
+{ A value, something in brackets, or another function. }
 function TParser.ParseTerm(var Stream: TCSSParserTokenStream; const State: TState;
   out WhitespaceAfter: Boolean): TCSSMathExpressionNode;
 var
@@ -208,6 +212,7 @@ begin
   if Node is TCSSMathExpressionOperation then Result := Depth + 1 else Result := Outer + 1;
 end;
 
+{ Terms with * or / between them, which bind stronger than + and -. }
 function TParser.ParseProduct(var Stream: TCSSParserTokenStream; const State: TState;
   out WhitespaceAfter: Boolean): TCSSMathExpressionNode;
 var
@@ -234,6 +239,7 @@ begin
   Result := MaybeSimplifySumOrProduct(Result, True);
 end;
 
+{ Products with + or - between them. }
 function TParser.ParseSum(var Stream: TCSSParserTokenStream; State: TState): TCSSMathExpressionNode;
 var
   WhitespaceAfter: Boolean;
@@ -296,6 +302,7 @@ begin
   if Result <> nil then Result := TCSSMathExpressionOperation.CreateCalcSizeOperation(Basis, Result);
 end;
 
+{ What is between the brackets of a function, separated by commas; then the node for it. }
 function TParser.ParseFunction(FunctionID: TCSSValueID; var Stream: TCSSParserTokenStream;
   State: TState): TCSSMathExpressionNode;
 var
@@ -315,6 +322,7 @@ begin
   end;
   if not ArgumentsOf(FunctionID, Op, Least, Most) then Exit(nil);
   State.AllowClampNone := FunctionID = TCSSValueID.kClamp;
+  { round(up, 5.3px, 1px): the way of rounding comes first and may be left out. }
   if FunctionID = TCSSValueID.kRound then
   begin
     HasStrategy := True;

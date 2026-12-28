@@ -64,11 +64,14 @@ implementation
 uses
   v8.compiler, v8.globals, v8.isolate, v8.js_objects, v8.map, v8.roots, v8.string_;
 
+{ What this unit adds things to: the global object, which holds the names that scripts can use without anything before
+  them. }
 function Global: TTagged;
 begin
   Result := Native(TNativeSlot.sGlobalObject);
 end;
 
+{ For a property that looks like a plain value but is worked out when somebody reads it, as the length of an array. }
 function NewNativeInfo(Name: TTagged; Id: LongInt): TTagged;
 begin
   Result := NewStruct(TInstanceType.ACCESSOR_INFO);
@@ -78,6 +81,8 @@ end;
 
 { --- functions --- }
 
+{ For a function whose code is Pascal. Id says which one, and stands where others have their bytecode. Length is what
+  the property of the same name tells scripts. }
 function NewShared(Id: LongInt; Name: TTagged; Length: LongInt): TTagged;
 var
   P: PSharedFunctionInfo;
@@ -89,22 +94,26 @@ begin
   P.Flags := [TSharedFlag.kIsStrict, TSharedFlag.kIsNative, TSharedFlag.kHasBeenCompiled];
 end;
 
+{ Unlike a function written in JavaScript it has no prototype, and cannot be called with new. }
 function NewBuiltinFunction(Name: TTagged; Code: TBuiltin; Length: LongInt): TTagged;
 begin
   Result := NewFunctionWithMap(Native(TNativeSlot.sBuiltinFunctionMap), NewShared(RegisterBuiltin(Code), Name, Length),
     CurrentNativeContext, 0);
 end;
 
+{ Error.stack does not show it then. }
 procedure HideInStacks(Function_: TTagged);
 begin
   Exclude(Shared(JSFunction(Function_).Shared).Flags, TSharedFlag.kIsNative);
 end;
 
+{ Such as "Array.map", where the function itself is only called "map". }
 procedure SetNameInStacks(Function_: TTagged; Name: PAnsiChar);
 begin
   Shared(JSFunction(Function_).Shared).InferredName := InternalizeAscii(Name);
 end;
 
+{ A function that remembers something, in FieldCount places. Resolving functions of promises are of this kind. }
 function NewBuiltinClosure(Id: LongInt; Name: TTagged; Length, FieldCount: LongInt): TTagged;
 begin
   Result := NewFunctionWithMap(Native(TNativeSlot.sBuiltinFunctionMap), NewShared(Id, Name, Length),
@@ -114,6 +123,7 @@ begin
   JSFunction(Result).FeedbackCell := NewFixedArray(FieldCount);
 end;
 
+{ One of these places. }
 function ClosureSlot(Function_: TTagged; Index: LongInt): PTagged;
 begin
   Result := @FixedArray(JSFunction(Function_).FeedbackCell).Items[Index];
@@ -121,6 +131,7 @@ end;
 
 { --- properties --- }
 
+{ Name is both the property and what the function is called. }
 function InstallFunction(V: TTagged; Name: PAnsiChar; Code: TBuiltin; Length, Attributes: LongInt): TTagged;
 var
   N: TTagged;
@@ -137,6 +148,8 @@ begin
   AddProperty(V, KeyOfName(Symbol), Result, Attributes);
 end;
 
+{ The two functions are called "get x" and "set x", as the standard has it. Without a setter, writing to it does
+  nothing, or throws in strict mode. }
 procedure InstallAccessor(V: TTagged; Name: PAnsiChar; Getter, Setter: TBuiltin);
 var
   A, B: TTagged;
@@ -155,6 +168,7 @@ begin
     UndefinedValue), kDontEnum, True);
 end;
 
+{ As Math.PI, which nobody can change. }
 procedure InstallConstant(V: TTagged; Name: PAnsiChar; Value: TTagged);
 begin
   AddProperty(V, KeyOfName(InternalizeAscii(Name)), Value, kDontEnum or kDontDelete or kReadOnly);
@@ -165,16 +179,20 @@ begin
   AddProperty(V, KeyOfName(InternalizeAscii(Name)), Value, Attributes);
 end;
 
+{ What Object.prototype.toString() puts between its brackets: "[object Map]". }
 procedure InstallToStringTag(V: TTagged; Name: PAnsiChar);
 begin
   AddProperty(V, KeyOfName(Sym[yToStringTag]), InternalizeAscii(Name), kDontEnum or kReadOnly);
 end;
 
+{ The getter of Symbol.species. }
 function ReturnReceiver(const A: TArguments): TTagged;
 begin
   Result := A.Receiver;
 end;
 
+{ Tells methods such as map() which class to make the result with. Classes that descend from this one can answer
+  differently. }
 procedure InstallSpecies(V: TTagged);
 begin
   InstallAccessor(V, Sym[ySpecies], '[Symbol.species]', ReturnReceiver);
@@ -182,6 +200,7 @@ end;
 
 { --- constructors --- }
 
+{ A function that can be called with new, together with its prototype and the map that new objects begin with. }
 function NewConstructor(Shared_, Prototype: TTagged; InstanceType: TInstanceType; Size,
   InObjectCount: LongInt): TTagged;
 var
@@ -195,6 +214,7 @@ begin
   AddProperty(Prototype, KeyOfName(Str[sConstructor]), Result, kDontEnum);
 end;
 
+{ Both at once: a constructor that remembers something, as that of a class of Blink. }
 function NewConstructorClosure(Id: LongInt; Name: TTagged; Length, FieldCount: LongInt; Prototype: TTagged;
   InstanceType: TInstanceType; Size, InObjectCount: LongInt): TTagged;
 begin
@@ -212,6 +232,7 @@ begin
     AddProperty(V, KeyOfName(InternalizeAscii(Name)), Result, kDontEnum);
 end;
 
+{ For Proxy, the only one that has none. }
 function InstallConstructorWithoutPrototype(V: TTagged; Name: PAnsiChar; Code: TBuiltin;
   Length: LongInt): TTagged;
 begin
@@ -220,6 +241,7 @@ begin
   AddProperty(V, KeyOfName(InternalizeAscii(Name)), Result, kDontEnum);
 end;
 
+{ Constructors inherit from each other as well: Int8Array has from() because its parent %TypedArray% has it. }
 procedure SetConstructorParent(Function_, Parent: TTagged);
 begin
   JSFunction(Function_).Map := MapWithPrototype(JSFunction(Function_).Map, Parent);

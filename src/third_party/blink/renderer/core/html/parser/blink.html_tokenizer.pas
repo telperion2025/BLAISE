@@ -194,6 +194,8 @@ implementation
 uses blink.string_functions, blink.html_entity_parser;
 
 const
+  { Behind the last character of the page stands a zero, which can be told from a zero in the text since nothing follows
+    it. }
   kEndOfFileMarker = #0;
 
 type
@@ -210,6 +212,7 @@ const
   kAttributeNameSpecial = kWhitespace + [kSlashAndCloseTag, kNullCharacter, kEqual, kOpenTag, kQuotes];
 
 var
+  { Looking a character up here is faster than comparing it with each of the special ones. }
   CharacterScanFlags: array[#0..#127] of TScanFlags;
 
 procedure MakeCharacterScanFlags;
@@ -229,6 +232,7 @@ begin
   CharacterScanFlags[''''] := [kQuotes];
 end;
 
+{ Is C one of these kinds? }
 function CheckScanFlag(C: WideChar; Flags: TScanFlags): Boolean; inline;
 begin
   Result := (Ord(C) < 128) and (CharacterScanFlags[AnsiChar(Ord(C))] * Flags <> []);
@@ -261,6 +265,7 @@ begin
   Result := FSystemIdentifier.AsString;
 end;
 
+{ Tokens are used again and again, with the memory they already have. }
 procedure THTMLToken.Clear;
 begin
   FType := kUninitialized;
@@ -281,6 +286,7 @@ begin
   FData.AddChar(C);
 end;
 
+{ A doctype. ForceQuirks is set if it is broken, and then the page is laid out as for old browsers. }
 procedure THTMLToken.BeginDOCTYPE;
 begin
   FType := kDOCTYPE;
@@ -422,16 +428,20 @@ end;
 
 { --- THTMLTokenizer: the input --- }
 
+{ Is this zero the end of the page? }
 function THTMLTokenizer.ShouldTreatNullAsEndOfFileMarker: Boolean;
 begin
   Result := FSource^.IsClosed and (FSource^.Length = 1);
 end;
 
+{ Zeros in normal text just vanish, anywhere else they become the replacement character. }
 function THTMLTokenizer.ShouldSkipNullCharacters: Boolean;
 begin
   Result := not FForceNullCharacterReplacement and (FState in [kDataState, kRCDATAState, kRAWTEXTState]);
 end;
 
+{ Makes FCc into what the states want to see: every line ends with a line feed only. False if there is no more input for
+  now. Characters above 13 need no work, and that is nearly all. }
 function THTMLTokenizer.ProcessNextInputCharacter: Boolean;
 begin
   if FCc > #13 then
@@ -453,6 +463,7 @@ begin
       FCc := FSource^.AdvancePastNewlineAndUpdateLineNumber;
       if FSource^.IsEmpty then Exit(False);
     end;
+    { A carriage return and a line feed count as one line feed. }
     FSkipNextNewLine := FCc = #13;
     if FCc = #13 then FCc := #10
     else if (FCc = #0) and not ShouldTreatNullAsEndOfFileMarker then
@@ -468,18 +479,22 @@ begin
   end;
 end;
 
+{ Goes on to the next character. }
 function THTMLTokenizer.Advance: Boolean;
 begin
   FCc := FSource^.AdvanceAndUpdateLineNumber;
   Result := ProcessNextInputCharacter;
 end;
 
+{ The same if this one is known not to be a line feed, so that lines need not be counted. }
 function THTMLTokenizer.AdvancePastNonNewline: Boolean;
 begin
   FCc := FSource^.AdvancePastNonNewline;
   Result := ProcessNextInputCharacter;
 end;
 
+{ Reads a carriage return with the line feed that may follow. If the input ends in between, FSkipNextNewLine remembers
+  it. }
 function THTMLTokenizer.AdvancePastCarriageReturn: Boolean;
 begin
   FCc := FSource^.AdvancePastNonNewline;
@@ -510,12 +525,14 @@ end;
 
 { --- THTMLTokenizer: how a state ends --- }
 
+{ Ends NextToken, with a token or without one. }
 procedure THTMLTokenizer.Stop(HaveToken: Boolean);
 begin
   FStopped := True;
   FHaveToken := HaveToken;
 end;
 
+{ Goes to another state with the next character. If there is none, the text so far is handed out. }
 procedure THTMLTokenizer.AdvanceTo(State: THTMLTokenizerState);
 begin
   FState := State;
@@ -528,11 +545,13 @@ begin
   if not AdvancePastNonNewline then Stop(HaveBufferedCharacterToken);
 end;
 
+{ Goes to another state with the same character. }
 procedure THTMLTokenizer.ReconsumeIn(State: THTMLTokenizerState);
 begin
   FState := State;
 end;
 
+{ Goes to another state when the input already stands at the next character. }
 procedure THTMLTokenizer.SwitchTo(State: THTMLTokenizerState);
 begin
   FState := State;
@@ -567,6 +586,8 @@ begin
   end;
 end;
 
+{ Reads an entity such as &amp; into the text. What turns out to be none stays an ampersand. False if more has to arrive
+  first. }
 function THTMLTokenizer.ProcessEntity: Boolean;
 var NotEnoughCharacters: Boolean; DecodedEntity: TDecodedHTMLEntity; I: LongInt;
 begin
@@ -585,6 +606,8 @@ end;
 
 { --- THTMLTokenizer: what may be the end tag of a text --- }
 
+{ After </ in the text of a script or a style sheet. Only the end tag of that very element counts there, so the name is
+  collected apart until it is known. }
 procedure THTMLTokenizer.BeginPossibleEndTag(NameState, TextState: THTMLTokenizerState);
 begin
   if IsAsciiAlpha(FCc) then
@@ -601,6 +624,7 @@ begin
   end;
 end;
 
+{ Collects the name. If it is another one, everything read so far was text after all. }
 procedure THTMLTokenizer.ContinuePossibleEndTag(TextState: THTMLTokenizerState);
 begin
   if IsAsciiAlpha(FCc) then
@@ -639,6 +663,7 @@ begin
   ReconsumeIn(TextState);
 end;
 
+{ Makes the token of the end tag that was collected. }
 procedure THTMLTokenizer.FlushBufferedEndTag;
 begin
   FToken.BeginEndTag(FBufferedEndTagName);
@@ -679,11 +704,13 @@ begin
   Result := FToken.TokenType = kCharacter;
 end;
 
+{ Remembers which start tag was the last. Its name is what ends a script or the like. }
 procedure THTMLTokenizer.SaveEndTagNameIfNeeded;
 begin
   if FToken.TokenType = kStartTag then FAppropriateEndTagName := FToken.Data^;
 end;
 
+{ A tag ends with this character. }
 function THTMLTokenizer.EmitAndResumeInDataState: Boolean;
 begin
   SaveEndTagNameIfNeeded;
@@ -692,6 +719,7 @@ begin
   Result := True;
 end;
 
+{ A token ends before this character. }
 function THTMLTokenizer.EmitAndReconsumeInDataState: Boolean;
 begin
   SaveEndTagNameIfNeeded;
@@ -707,6 +735,7 @@ begin
   Result := True;
 end;
 
+{ Text that is left goes first, and the end comes with the next call. }
 function THTMLTokenizer.EmitEndOfFile: Boolean;
 begin
   if HaveBufferedCharacterToken then Exit(True);
@@ -760,6 +789,7 @@ begin
   end;
 end;
 
+{ After <plaintext> nothing is a tag any more, to the end of the page. }
 function THTMLTokenizer.EmitPLAINTEXT: Boolean;
 begin
   FToken.EnsureIsCharacterToken;
@@ -820,6 +850,7 @@ begin
   FToken.Clear;
 end;
 
+{ The next token, or nil if more input has to arrive. The same object is returned each time. }
 function THTMLTokenizer.NextToken(var Source: TSegmentedString): THTMLToken;
 begin
   if not FBufferedEndTagName.IsEmpty and not (FState in [kRCDATAEndTagOpenState, kRCDATAEndTagNameState,
@@ -836,6 +867,7 @@ begin
   if FHaveToken then Result := FToken else Result := nil;
 end;
 
+{ In these elements what looks like a tag is text. RCDATA still has entities, RAWTEXT has not even those. }
 procedure THTMLTokenizer.UpdateStateFor(Tag: THTMLTag);
 begin
   case Tag of
@@ -847,6 +879,8 @@ begin
   end;
 end;
 
+{ One step of the machine. The states and their names are those of the HTML specification, and so is the order within
+  each. }
 procedure THTMLTokenizer.Step;
 var Success, NotEnoughCharacters: Boolean; DecodedEntity: TDecodedHTMLEntity; I: LongInt; Ahead: TLookAheadResult;
 begin
@@ -1001,6 +1035,8 @@ begin
         BufferCharacter('<');
         ReconsumeIn(kScriptDataState);
       end;
+    { Old pages put their scripts into comments, <!-- and -->. In such a comment, a <script> within the script needs its
+      own </script>. That is what the escaped and the double escaped states are for. }
     kScriptDataEscapeStartState:
       if FCc = '-' then
       begin

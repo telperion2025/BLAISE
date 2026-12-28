@@ -155,8 +155,8 @@ type
 function IsWordValue(Value: TCSSValue; Word: TCSSValueID): Boolean;
 { or one of a list }
 function HasWord(Value: TCSSValue; Word: TCSSValueID): Boolean;
-{ for computed values, which are in pixels before zoom }
-function NewPixelResolver(Zoom: Single): TCSSLengthResolver;
+{ for computed values, which are in pixels before zoom. It is shared, and nobody has to free it }
+function PixelResolver(Zoom: Single): TCSSLengthResolver;
 { of a computed value, which is in pixels or per cent }
 function ComputedLength(Value: TCSSValue; Zoom: Single = 1): TLength;
 
@@ -218,23 +218,32 @@ begin
   Result := True;
 end;
 
-function NewPixelResolver(Zoom: Single): TCSSLengthResolver;
-begin
-  Result := TPixelResolver.Create(Zoom);
-end;
-
-function ComputedLength(Value: TCSSValue; Zoom: Single): TLength;
 var
-  Resolver: TPixelResolver;
+  { the last few that were asked for: a page rarely has more than one zoom }
+  PixelResolvers: array[0..7] of TCSSLengthResolver;
+  NextPixelResolver: LongInt;
+
+function PixelResolver(Zoom: Single): TCSSLengthResolver;
+var
+  I: LongInt;
 begin
-  Resolver := TPixelResolver.Create(Zoom);
-  try
-    Result := TCSSPrimitiveValue(Value).ConvertToLength(Resolver);
-  finally
-    Resolver.Free;
-  end;
+  for I := 0 to High(PixelResolvers) do
+    if (PixelResolvers[I] <> nil) and (PixelResolvers[I].Zoom = Zoom) then
+      Exit(PixelResolvers[I]);
+  Result := TPixelResolver.Create(Zoom);
+  PixelResolvers[NextPixelResolver].Free;
+  PixelResolvers[NextPixelResolver] := Result;
+  { The oldest one makes room. }
+  NextPixelResolver := (NextPixelResolver + 1) and High(PixelResolvers);
 end;
 
+{ The length in a computed value, for layout. It can still have a part in per cent. }
+function ComputedLength(Value: TCSSValue; Zoom: Single): TLength;
+begin
+  Result := TCSSPrimitiveValue(Value).ConvertToLength(PixelResolver(Zoom));
+end;
+
+{ Is it this keyword? }
 function IsWordValue(Value: TCSSValue; Word: TCSSValueID): Boolean;
 begin
   Result := (Value is TCSSIdentifierValue) and (TCSSIdentifierValue(Value).ValueID = Word);
@@ -251,6 +260,7 @@ begin
   Result := True;
 end;
 
+{ Is it this keyword, or a list with it? }
 function HasWord(Value: TCSSValue; Word: TCSSValueID): Boolean;
 var I: SizeInt;
 begin
@@ -321,6 +331,7 @@ begin
   Result := Display in [TDisplay.kTable, TDisplay.kInlineTable];
 end;
 
+{ Boxes that stand in a line of text like a single large letter. }
 function TLayoutStyle.IsAtomicInline: Boolean;
 begin
   Result := Display in [TDisplay.kInlineBlock, TDisplay.kInlineTable, TDisplay.kWebkitInlineBox,
@@ -339,6 +350,7 @@ begin
   Result := not IsNone(BackgroundImage);
 end;
 
+{ A border without a style has no width, whatever is said about it. }
 function TLayoutStyle.UsedBorderWidths: TPhysicalBoxStrut;
 
   function Used(Line: TCSSValueID; Width: Single): TLayoutUnit;
@@ -364,6 +376,7 @@ begin
   Result := HasBorder or not IsNone(BorderImageSource) or not IsNone(BorderShape);
 end;
 
+{ Is there anything to draw for the box itself, apart from its content? }
 function TLayoutStyle.HasBoxDecorationBackground: Boolean;
 begin
   Result := HasBackground or HasBorderDecoration or (EffectiveAppearance <> TAppearance.kNoAppearance) or
@@ -393,6 +406,8 @@ end;
 
 { --- containment, overflow and stacking }
 
+{ What an element keeps to itself. Other properties than "contain" bring some of it too, such as container-type and
+  content-visibility. }
 function TLayoutStyle.Containments: TContainments;
 var Value: TCSSValue;
 begin
@@ -479,6 +494,7 @@ begin
   Result := not IsOverflowVisibleOrClip;
 end;
 
+{ Does will-change name this property? Then the element behaves as if it already had it. }
 function TLayoutStyle.HasWillChange(const Name: UnicodeString): Boolean;
 var
   Names: TCSSValue;
@@ -575,11 +591,13 @@ begin
   Result := ToLogicalSize(LayoutAspectRatio, GetWritingMode);
 end;
 
+{ With "auto" in it, or box-sizing: content-box, the ratio is that of the content. }
 function TLayoutStyle.RatioIsOfBorderBox: Boolean;
 begin
   Result := BoxSizingIsBorderBox and (AspectRatioType = TAspectRatioType.kRatio);
 end;
 
+{ The size that an element with contain: size is laid out with, or kIndefiniteSize if none is given. }
 function TLayoutStyle.ContainIntrinsicSize(Inline_: Boolean): TLayoutUnit;
 var
   Value: TCSSValue;
@@ -598,6 +616,7 @@ begin
         Exit(LayoutUnit(ComputedLength(TCSSValueList(Value)[I]).Pixels));
 end;
 
+{ Which side of the page the start or the end is, for a way of writing. }
 function PhysicalSide(const Mode: TWritingDirectionMode; Side: TLogicalDirection): TPhysicalDirection;
 begin
   case Side of
@@ -631,6 +650,7 @@ begin
   end;
 end;
 
+{ A margin that the browser itself gives, such as that of <p>. On old pages it vanishes at the top of a table cell. }
 function TLayoutStyle.HasMarginBlockStartQuirk: Boolean;
 begin
   Result := MayHaveMargin and MarginsFor(GetWritingDirection, TLogicalDirection.kBlockStart).Quirk;
@@ -657,6 +677,7 @@ begin
     Result := OverflowX;
 end;
 
+{ Which line of the letters all in a line stand on. In vertical text that is their middle. }
 function TLayoutStyle.GetFontBaseline: TFontBaseline;
 begin
   case CssDominantBaseline of
@@ -680,6 +701,7 @@ begin
   Result := Position = Kw.kRelative;
 end;
 
+{ "Logical" means as seen from the lines of text: the width runs along them, the height goes from line to line. }
 function TLayoutStyle.LogicalHeight: TLength;
 begin
   if IsHorizontalWritingMode then Result := Height else Result := Width;
@@ -712,6 +734,7 @@ end;
 
 { --- lines }
 
+{ white-space: pre and the like are written as two properties now, one for the spaces and one for breaking lines. }
 function TLayoutStyle.ShouldPreserveWhiteSpaces: Boolean;
 begin
   Result := (WhiteSpaceCollapse = Kw.kPreserve) or (WhiteSpaceCollapse = Kw.kBreakSpaces);
@@ -752,6 +775,7 @@ begin
   Result := ShouldBreakOnlyAfterWhiteSpace and ShouldWrapLine;
 end;
 
+{ May a word that is too long be broken anywhere? }
 function TLayoutStyle.ShouldBreakWords: Boolean;
 begin
   Result := ((WordBreak = Kw.kBreakWord) or (OverflowWrap <> Kw.kNormal)) and ShouldWrapLine;
@@ -766,6 +790,7 @@ begin
   end;
 end;
 
+{ "normal" takes the distance that the font asks for. }
 function TLayoutStyle.ComputedLineHeight(InFont: TFont): TLayoutUnit;
 var Height: TLength;
 begin
@@ -781,6 +806,7 @@ begin
   Result := TLayoutUnit.FromFloatRound(Height.Pixels);
 end;
 
+{ text-indent can have further words after the length. }
 function TLayoutStyle.TextIndentLength: TLength;
 var
   Value: TCSSValue;
@@ -802,6 +828,7 @@ begin
     Result := TTabSize.Create(ComputedLength(Size).Pixels, False);
 end;
 
+{ Whether "hanging" or "each-line" is among them. }
 function TLayoutStyle.HasTextIndentWord(Word: TCSSValueID): Boolean;
 var
   I: SizeInt;
@@ -812,11 +839,13 @@ begin
       Result := Result or IsWordValue(TCSSValueList(TextIndent)[I], Word);
 end;
 
+{ -webkit-line-clamp works only together with display: -webkit-box. }
 function TLayoutStyle.HasLineClamp: Boolean;
 begin
   Result := (OriginalDisplay in [TDisplay.kWebkitBox, TDisplay.kWebkitInlineBox]) and (WebkitLineClamp > 0);
 end;
 
+{ What stands at the end of a line whose last word was broken: the hyphen of Unicode if the font has one. }
 function TLayoutStyle.HyphenString: UnicodeString;
 begin
   if HyphenateCharacter is TCSSStringValue then Exit(TCSSStringValue(HyphenateCharacter).Value);
@@ -831,6 +860,7 @@ end;
 
 { --- flex containers }
 
+{ Do the items go from top to bottom? The old -webkit-box has properties of its own for all of this. }
 function TLayoutStyle.IsColumnFlexbox: Boolean;
 begin
   if IsDeprecatedFlexbox then
@@ -876,6 +906,7 @@ begin
     Result := FlexLineCount;
 end;
 
+{ The same property has another name within a -webkit-box. }
 function TLayoutStyle.FlexGrowIn(ParentStyle: TComputedStyle): Single;
 begin
   if not ParentStyle.IsDeprecatedFlexbox then
@@ -894,6 +925,7 @@ begin
     Result := FlexShrink;
 end;
 
+{ PercentageSize is what a percentage refers to. If it is not known yet, a percentage counts as 0. }
 function TLayoutStyle.UsedRowGap(const PercentageSize: TLayoutUnit): TLayoutUnit;
 begin
   Result := MinimumValueForLength(RowGap, MaxUnit(PercentageSize, LayoutUnit(0)));
@@ -906,11 +938,13 @@ end;
 
 { --- tables, lists and floats }
 
+{ Without a width, table-layout: fixed has no effect. }
 function TLayoutStyle.IsFixedTableLayout: Boolean;
 begin
   Result := (TableLayout = Kw.kFixed) and not LogicalWidth.HasAuto and not LogicalWidth.HasMaxContent;
 end;
 
+{ Borders that are joined have nothing between them. }
 function TLayoutStyle.TableBorderSpacing: TLogicalSize;
 begin
   if BorderCollapse = Kw.kCollapse then
@@ -924,6 +958,7 @@ begin
   Result := IsDisplayListItem_ and not IsNone(ListStyleImage);
 end;
 
+{ inline-start and inline-end depend on the direction of the text around it. }
 function TLayoutStyle.FloatType(ContainerDirection: TTextDirection): TFloatType;
 begin
   case Floating of
@@ -951,6 +986,7 @@ begin
   end;
 end;
 
+{ If this holds, the styles of the children need not be computed again. }
 function TLayoutStyle.InheritedEqual(Other: TComputedStyle): Boolean;
 var Group: TStyleGroupID;
 begin
@@ -990,6 +1026,7 @@ begin
   Result := not IsNothing(Style.WebkitBoxReflect);
 end;
 
+{ With one of these an element is drawn as a whole, and nothing from outside can come between its parts. }
 function HasStackingGroupingProperty(Style: TComputedStyle): Boolean;
 begin
   Result := (Style.Opacity <> 1) or Style.HasWillChange('opacity') or Style.HasFilter or HasReflection(Style)
@@ -997,6 +1034,7 @@ begin
     or Style.HasBackdropFilter;
 end;
 
+{ "clip" does not make a stacking context, but it cuts off all children. }
 function HasGroupingProperty(Style: TComputedStyle): Boolean;
 begin
   Result := HasStackingGroupingProperty(Style)

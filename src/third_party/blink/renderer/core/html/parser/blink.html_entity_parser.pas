@@ -37,6 +37,7 @@ implementation
 uses blink.string_functions;
 
 type
+  { A name such as "amp;" and the one or two characters it stands for. The table is sorted by name. }
   THTMLEntityTableEntry = record
     Name: PAnsiChar;
     FirstValue, SecondValue: LongInt;
@@ -63,6 +64,7 @@ type
     function IsEntityPrefix: Boolean; inline;
   end;
 
+{ Adds a character, as two halves if it is beyond $FFFF. }
 procedure TDecodedHTMLEntity.Append(C: LongInt);
 begin
   if C >= $10000 then
@@ -80,6 +82,7 @@ begin
   Result := Length = 0;
 end;
 
+{ In the beginning every name is possible. }
 procedure THTMLEntitySearch.Start;
 begin
   First := 0;
@@ -88,11 +91,13 @@ begin
   MostRecentMatch := nil;
 end;
 
+{ Does any name begin with what was read so far? }
 function THTMLEntitySearch.IsEntityPrefix: Boolean;
 begin
   Result := First <= Last;
 end;
 
+{ Keeps only those names that have C in the next place. Since the table is sorted, they are all next to each other. }
 procedure THTMLEntitySearch.Advance(C: WideChar);
 var Lo, Hi, Mid: LongInt;
 begin
@@ -128,6 +133,7 @@ begin
   if Match^.SecondValue <> 0 then Decoded.Append(Match^.SecondValue);
 end;
 
+{ Puts back what turned out not to belong to a name. }
 procedure UnconsumeCharacters(var Source: TSegmentedString; const Consumed: UnicodeString);
 begin
   if Length(Consumed) = 1 then Source.Push(Consumed[1])
@@ -139,6 +145,7 @@ begin
   else Source.Prepend(TSegmentedString.Create(Consumed), kUnconsume);
 end;
 
+{ Reads a name such as &amp; or, for old pages, one without its semicolon. }
 function ConsumeNamedEntity(var Source: TSegmentedString; var Decoded: TDecodedHTMLEntity;
   out NotEnoughCharacters: Boolean; AdditionalAllowedCharacter: WideChar): Boolean;
 var Consumed: UnicodeString; Search: THTMLEntitySearch; C: WideChar; Name: PAnsiChar; Match: PHTMLEntityTableEntry;
@@ -176,6 +183,8 @@ begin
     end;
     C := Source.CurrentChar;
   end;
+  { In an attribute a name without a semicolon counts only if no letter, digit or = follows. Otherwise ?a=1&copy=2 in an
+    address would be broken. }
   if (Match^.Name[StrLen(Match^.Name) - 1] = ';') or (AdditionalAllowedCharacter = #0) or
      not (IsAsciiAlphanumeric(C) or (C = '=')) then
   begin
@@ -186,6 +195,8 @@ begin
   Result := False;
 end;
 
+{ For a character given by its number. Numbers that are no character become the sign for that, and old pages mean the
+  characters of Windows with $80 to $9F. }
 procedure AppendLegalEntityFor(C: LongInt; var Decoded: TDecodedHTMLEntity);
 begin
   if (C <= 0) or (C > $10FFFF) or ((C >= $D800) and (C <= $DFFF)) then C := $FFFD
@@ -193,6 +204,8 @@ begin
   Decoded.Append(C);
 end;
 
+{ Reads what follows an ampersand. False if it is no entity, and then nothing was read. If NotEnoughCharacters, more has
+  to arrive before it can be told. }
 function ConsumeHTMLEntity(var Source: TSegmentedString; out Decoded: TDecodedHTMLEntity;
   out NotEnoughCharacters: Boolean; AdditionalAllowedCharacter: WideChar): Boolean;
 type
@@ -263,6 +276,7 @@ begin
   Result := False;
 end;
 
+{ Looks up a name given without its semicolon, as XML has them. }
 function DecodeNamedEntity(const Name: UnicodeString; out Decoded: TDecodedHTMLEntity): Boolean;
 var Search: THTMLEntitySearch; I: SizeInt;
 begin

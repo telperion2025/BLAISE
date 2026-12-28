@@ -66,6 +66,7 @@ begin
   Visitor.Trace(FQuery);
 end;
 
+{ The queries of a page and those of if() are answered by the same visitor, which has to tell them apart. }
 function TIfTestMedia.Evaluate(Visitor: TConditionalExpNodeVisitor): TKleeneValue;
 begin
   Result := Visitor.EvaluateFeature(Self);
@@ -82,6 +83,7 @@ begin
   FValue := Value;
 end;
 
+{ supports() is known when it is read, and else is always true. }
 function TIfConstant.Evaluate(Visitor: TConditionalExpNodeVisitor): TKleeneValue;
 begin
   if FValue then Result := TKleeneValue.kTrue else Result := TKleeneValue.kFalse;
@@ -99,11 +101,13 @@ begin
   FContext := Context;
 end;
 
+{ In parentheses alone there can only be another condition. }
 function TCSSIfParser.ConsumeLeaf(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 begin
   Result := nil;
 end;
 
+{ The three things that if() can ask about: style(), supports() and media(). }
 function TCSSIfParser.ConsumeFunction(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 var
   Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -130,6 +134,7 @@ begin
         State := Stream.Save;
         Media := TMediaQueryParser.Create;
         try
+          { With parentheses around each question, or else a single one without them. }
           Result := Media.ConsumeCondition(Stream);
           if Result = nil then
           begin
@@ -150,6 +155,7 @@ begin
   end;
 end;
 
+{ What comes before the colon in if(condition: value; else: value). }
 function TCSSIfParser.ConsumeIfCondition(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 begin
   if Stream.Peek.Id = TCSSValueID.kElse then

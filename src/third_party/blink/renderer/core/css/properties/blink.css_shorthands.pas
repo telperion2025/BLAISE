@@ -53,8 +53,11 @@ begin
   Result := TCSSWideKeywordValue.Create(TCSSWideKeyword.kInitial);
 end;
 
+{ What a part of a shorthand is when it was left out, in the cases where the original writes the value itself and not
+  the word initial. Scripts can see the difference in the text of a rule. }
 function InitialValueOf(Prop: TCSSPropertyID): TCSSValue;
 
+  { The same number on all four sides. }
   function Quad(Number: Double): TCSSQuadValue;
   begin
     Result := TCSSQuadValue.Create(TCSSNumericLiteralValue.Create(Number, TUnitType.kInteger));
@@ -160,11 +163,13 @@ type
 
 { --- helpers }
 
+{ The value for one longhand. IsImplicit: it was not in the text, but comes from the shorthand. }
 procedure TReader.Add(ID: TCSSPropertyID; Value: TCSSValue; IsImplicit: Boolean);
 begin
   FProperties.Add(ID, Value, FProp, IsImplicit);
 end;
 
+{ A longhand whose value is a single word. }
 procedure TReader.AddWord(ID: TCSSPropertyID; Value: TCSSValueID);
 begin
   Add(ID, Word(Value));
@@ -181,6 +186,7 @@ begin
   Result := LonghandOf(FProp, Index);
 end;
 
+{ Reads a value by the rules of a longhand. If it does not fit, nothing is read and the result is nil. }
 function TReader.ParseLonghand(ID: TCSSPropertyID): TCSSValue;
 begin
   Result := blink.css_longhands.ParseLonghand(ID, FStream^, FContext, FProp, FUseAlias);
@@ -191,6 +197,7 @@ begin
   Result := ConsumeSlashIncludingWhitespace(FStream^);
 end;
 
+{ Is the value over? Only !important may follow. }
 function TReader.AtEndOrImportant: Boolean;
 begin
   Result := FStream.AtEnd or AtDelimiter(FStream.Peek^, '!');
@@ -198,6 +205,7 @@ end;
 
 { --- the simple ones }
 
+{ margin-block: 1px 2px. A single value counts for both. }
 function TReader.TwoSides: Boolean;
 var First, Second: TCSSValue;
 begin
@@ -210,6 +218,7 @@ begin
   Result := True;
 end;
 
+{ margin: 1px 2px 3px 4px, from the top and round with the clock. What is missing is taken from the side across. }
 function TReader.FourSides: Boolean;
 var Sides: array[0..3] of TCSSValue; I: LongInt;
 begin
@@ -225,6 +234,8 @@ begin
   Result := True;
 end;
 
+{ outline: red 1px solid. In each round every part that has no value yet may try. The words do not overlap, so the order
+  of trying makes no difference. }
 function TReader.AnyOrder(UseInitialValue: Boolean): Boolean;
 var Values: array[0..5] of TCSSValue; I, Last: LongInt; Found: Boolean;
 begin
@@ -233,6 +244,7 @@ begin
   Last := LonghandCount(FProp) - 1;
   repeat
     Found := False;
+    { What did not appear is set back all the same. That is the point of a shorthand. }
     for I := 0 to Last do
     begin
       if Values[I] <> nil then Continue;
@@ -263,8 +275,7 @@ end;
 
 { --- animations }
 
-{ the parts of one or more, with commas between them. Of those that the function does not read,
-  there is one value for all }
+{  }
 function TReader.Animation(const Parts: array of TCSSPropertyID): Boolean;
 var
   Values: array[0..10] of TCSSValueList;
@@ -273,11 +284,13 @@ var
   I: LongInt;
   FoundAny, Found: Boolean;
 
+  { Can it be set back by the shorthand, but not said in it? }
   function IsResetOnly(ID: TCSSPropertyID): Boolean;
   begin
     Result := (ID = P.kAnimationTimeline) or (ID = P.kAnimationRangeStart) or (ID = P.kAnimationRangeEnd);
   end;
 
+  { Tries to read the value that one longhand has for one animation. }
   function OneValue(ID: TCSSPropertyID): TCSSValue;
   var Stream: ^TCSSParserTokenStream; Context: TCSSParserContext;
   begin
@@ -302,6 +315,7 @@ var
   end;
 
 begin
+  { One list for each longhand, with an entry for each animation. }
   for I := 0 to High(Parts) do Values[I] := TCSSValueList.CreateCommaSeparated;
   repeat
     FillChar(IsRead, SizeOf(IsRead), 0);
@@ -319,6 +333,7 @@ begin
         FoundAny := True;
         Break;
       end;
+    { The first time is the duration and the second the delay, because the duration stands before it in Parts. }
     until not Found or FStream.AtEnd or (FStream.Peek.GetType = kCommaToken);
     if not FoundAny then Exit(False);
     for I := 0 to High(Parts) do
@@ -331,6 +346,7 @@ begin
   Result := True;
 end;
 
+{ scroll-timeline and view-timeline: a name, an axis and, with view-timeline, how much is cut off at the ends. }
 function TReader.Timeline: Boolean;
 var Names, Axes, Insets: TCSSValueList; Name, Axis, Inset: TCSSValue; HasInset: Boolean;
 begin
@@ -370,6 +386,8 @@ begin
   if List.Count = 1 then Result := List[0] else Result := List;
 end;
 
+{ Several layers with commas between them. The parts of each are in any order, except that the size stands behind the
+  position and a slash. }
 function TReader.BackgroundOrMask: Boolean;
 var
   Layers: array[0..9] of TCSSValueList;
@@ -379,6 +397,7 @@ var
   Found, FoundAny, HasPosition, IsFinal: Boolean;
   Origin, Clip: TCSSValue;
 
+  { One part of one layer, other than its position and its size. }
   function Component(ID: TCSSPropertyID): TCSSValue;
   begin
     case ID of
@@ -428,6 +447,7 @@ begin
       for I := 0 to Last do
       begin
         if Current[I] <> nil then Continue;
+        { A position sets two longhands at once, X and Y. }
         case Part(I) of
           P.kBackgroundPositionX, P.kWebkitMaskPositionX:
           begin
@@ -469,6 +489,7 @@ begin
   Result := True;
 end;
 
+{ Splits each position into its horizontal and its vertical half. }
 function TReader.BackgroundOrMaskPosition: Boolean;
 var X, Y: TCSSValueList; Position: TCSSPosition;
 begin
@@ -486,11 +507,13 @@ begin
   Result := True;
 end;
 
+{ border: 1px solid red, which sets four sides at once and takes the border image away. }
 function TReader.Border(Width, Style, Color: TCSSPropertyID): Boolean;
 const
   Sides: array[0..2] of TCSSPropertyID = (P.kBorderTopWidth, P.kBorderTopStyle, P.kBorderTopColor);
 var Values: array[0..2] of TCSSValue; I: LongInt; Found: Boolean;
 
+  { Here a word is written in the place of what is missing, not initial. }
   procedure AddAll(Shorthand: TCSSPropertyID; Value: TCSSValue; Usual: TCSSValueID);
   begin
     if Value = nil then Value := Word(Usual);
@@ -522,6 +545,7 @@ begin
       True);
 end;
 
+{ DefaultFill: the older -webkit-mask-box-image fills the middle without being told to. }
 function TReader.BorderImage(DefaultFill: Boolean): Boolean;
 var Parts: TBorderImageParts; I: LongInt; Value: TCSSValue;
 begin
@@ -541,6 +565,7 @@ begin
   end;
 end;
 
+{ Radii with a slash: the horizontal ones stand before it, the vertical ones after it. }
 function TReader.BorderRadius: Boolean;
 const
   Corners: array[0..3] of TCSSPropertyID = (P.kBorderTopLeftRadius, P.kBorderTopRightRadius,
@@ -554,6 +579,7 @@ begin
       Add(Corners[I], TCSSValuePair.Create(Horizontal[I], Vertical[I], TIdenticalValuesPolicy.kDropIdenticalValues));
 end;
 
+{ Horizontal, then vertical. One value counts for both. }
 function TReader.BorderSpacing: Boolean;
 var First, Second: TCSSValue;
 begin
@@ -580,6 +606,7 @@ begin
   Result := True;
 end;
 
+{ A width and a number of columns in any order, and a height after a slash. auto may stand for either. }
 function TReader.Columns: Boolean;
 var Width, Count, Height: TCSSValue; I, Found: LongInt;
 begin
@@ -623,6 +650,7 @@ begin
   Result := True;
 end;
 
+{ container: name / type. }
 function TReader.Container: Boolean;
 var Name, Kind: TCSSValue;
 begin
@@ -639,6 +667,8 @@ begin
   Result := True;
 end;
 
+{ flex: grow shrink basis. The one word none is 0 0 auto. If the basis is missing it is 0, and not the auto that the
+  property itself begins with. That is what the standard asks for, and what surprises most people about flex: 1. }
 function TReader.Flex: Boolean;
 var Grow, Shrink, Basis, Number: TCSSValue; State: TCSSParserTokenStream.TState;
 
@@ -706,6 +736,7 @@ begin
   if Start is TCSSCustomIdentValue then Result := Start else Result := Word(Kw.kAuto);
 end;
 
+{ grid-row and grid-column: start / end. }
 function TReader.GridLines: Boolean;
 var Start, Finish: TCSSValue;
 begin
@@ -722,6 +753,7 @@ begin
   Result := True;
 end;
 
+{ grid-area: row start / column start / row end / column end. }
 function TReader.GridArea: Boolean;
 const
   Lines: array[0..3] of TCSSPropertyID = (P.kGridRowStart, P.kGridColumnStart, P.kGridRowEnd, P.kGridColumnEnd);
@@ -741,6 +773,8 @@ begin
   Result := True;
 end;
 
+{ Three ways to write it: rows / columns, a picture of the areas made of strings, or none. They are tried one after the
+  other, each from the same place in the text. }
 function TReader.GridTemplateParts(out Rows, Columns, Areas: TCSSValue): Boolean;
 var State: TCSSParserTokenStream.TState;
 
@@ -756,6 +790,7 @@ var State: TCSSParserTokenStream.TState;
     RowCount := 0;
     ColumnCount := 0;
     repeat
+      { Names at the end of one row and at the beginning of the next are names of the same line. }
       HadNames := Names <> nil;
       Names := ConsumeGridLineNames(FStream^, FContext, False, Names);
       if (Names <> nil) and not HadNames then RowList.Append(Names);
@@ -801,6 +836,7 @@ begin
   Result := Rows <> nil;
 end;
 
+{ grid-template sets three longhands. }
 function TReader.GridTemplate: Boolean;
 var Rows, Columns, Areas: TCSSValue;
 begin
@@ -811,6 +847,8 @@ begin
   Add(P.kGridTemplateAreas, Areas);
 end;
 
+{ grid is either what grid-template takes, or the word auto-flow in the place of the rows or of the columns, which then
+  come by themselves. }
 function TReader.Grid: Boolean;
 var State: TCSSParserTokenStream.TState; Rows, Columns, Areas, AutoRows, AutoColumns, Flow: TCSSValue; IsTemplate:
   Boolean;
@@ -871,6 +909,8 @@ end;
 
 { --- fonts and text }
 
+{ font: style, variant, weight and width in any order, then size/line-height, then the family. menu and its like are
+  fonts of the system, whose parts are not known here. }
 function TReader.Font: Boolean;
 const
   { what font puts back, without a way to say it }
@@ -889,6 +929,7 @@ begin
   Caps := nil;
   Weight := nil;
   Stretch := nil;
+  { normal may stand for any of the four, so it is just passed over. }
   for I := 1 to 4 do
   begin
     if FStream.AtEnd then Break;
@@ -940,6 +981,7 @@ begin
   Result := True;
 end;
 
+{ Which kinds of letters may be made up when a font lacks them. What is not named may not. }
 function TReader.FontSynthesis: Boolean;
 const
   Words: array[0..2] of TCSSValueID = (Kw.kWeight, Kw.kStyle, Kw.kSmallCaps);
@@ -967,6 +1009,7 @@ end;
 function TReader.FontVariant: Boolean;
 var Ligatures, Numeric, EastAsian, Caps, Position, Emoji: TFontVariantWords; Alternates: TFontVariantAlternates;
 
+  { Reads one more word, whichever kind it is. }
   function One: Boolean;
   begin
     Result := Ligatures.ConsumeOne(FStream^) or Numeric.ConsumeOne(FStream^) or EastAsian.ConsumeOne(FStream^) or
@@ -1019,6 +1062,7 @@ begin
   Result := True;
 end;
 
+{ What is cut off above and below the text, and at which height of the letters. }
 function TReader.TextBox: Boolean;
 var Trim, Edge: TCSSValue;
 begin
@@ -1037,6 +1081,7 @@ begin
   Result := True;
 end;
 
+{ The old words such as nowrap and pre stand for two newer properties. If there is none, the values of those are read. }
 function TReader.WhiteSpace: Boolean;
 var State: TCSSParserTokenStream.TState; Known: TCSSIdentifierValue; Wrap: TCSSValueID;
 begin
@@ -1069,9 +1114,11 @@ begin
   Result := True;
 end;
 
+{ The word none may mean the picture or the sign, which is known only at the end. }
 function TReader.ListStyle: Boolean;
 var None, Position, Image, Kind: TCSSValue;
 
+  { Reads one part if it has not been there. }
   function Value(var Slot: TCSSValue; ID: TCSSPropertyID): Boolean;
   begin
     if Slot <> nil then Exit(False);
@@ -1116,6 +1163,7 @@ end;
 
 { --- alignment }
 
+{ align-content and then justify-content. If there is one value, it is read twice from the same place. }
 function TReader.PlaceContent: Boolean;
 var State: TCSSParserTokenStream.TState; IsBaseline: Boolean; Align, Justify: TCSSValue;
 begin
@@ -1126,6 +1174,7 @@ begin
   if Align = nil then Exit(False);
   Justify := ParseLonghand(P.kJustifyContent);
   if Justify = nil then
+    { A base line makes no sense along a line, so start is taken. }
     if IsBaseline then Justify := TCSSContentDistributionValue.Create(Kw.kInvalid, Kw.kStart, Kw.kInvalid)
     else
     begin
@@ -1166,6 +1215,7 @@ end;
 type
   TRuleParts = array[0..2] of TCSSValue;
 
+{ Width, style and colour of the line between two columns, in any order. }
 function ConsumeRuleParts(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; out Parts: TRuleParts):
   Boolean;
 const Usual: array[0..2] of TCSSValueID = (Kw.kMedium, Kw.kNone, Kw.kCurrentcolor);
@@ -1198,12 +1248,14 @@ end;
 type
   TRuleLists = array[0..2] of TCSSValueList;
 
+{ Three empty lists: widths, styles and colours. }
 procedure InitRuleLists(out Lists: TRuleLists);
 var I: LongInt;
 begin
   for I := 0 to 2 do Lists[I] := TCSSValueList.CreateCommaSeparated;
 end;
 
+{ repeat(3, 1px solid, 2px dashed), or with auto as often as there is room. auto may be used only once. }
 function ConsumeRepeatedRules(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; var SeenAuto: Boolean;
   out Parts: TRuleParts): Boolean;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Repetitions: TCSSPrimitiveValue; Lists: TRuleLists; One:
@@ -1258,6 +1310,7 @@ begin
     for I := 0 to 2 do FProperties.Add(LonghandOf(Direction, I), Lists[I], Direction);
 end;
 
+{ Where the line is broken at crossings, for both directions. }
 function TReader.RuleBreak: Boolean;
 var Value: TCSSValue;
 begin
@@ -1268,6 +1321,7 @@ begin
   Add(P.kRowRuleBreak, Value);
 end;
 
+{ By how much one end of the line is drawn in. All ends take the same kind of value. }
 function TReader.RuleInsetValue: TCSSValue;
 begin
   Result := ParseLonghand(P.kColumnRuleInsetCapStart);
@@ -1277,6 +1331,7 @@ end;
 function TReader.RuleInset: Boolean;
 var Values: array[0..3] of TCSSValue; I, Offset: LongInt;
 
+  { Which of the four values does this longhand get? }
   procedure AddTo(ID: TCSSPropertyID);
   begin
     case ID of
@@ -1332,6 +1387,7 @@ end;
 
 { --- all }
 
+{ Which way of reading belongs to which shorthand. }
 function TReader.Read: Boolean;
 begin
   case FProp of
@@ -1395,6 +1451,8 @@ begin
   end;
 end;
 
+{ The way in: reads the value of the shorthand Prop and adds all its longhands to Properties. False if the value is not
+  good. Then what was added must not be used. }
 function ParseShorthand(Prop: TCSSPropertyID; var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   UseAlias: Boolean; var Properties: TCSSPropertyValues): Boolean;
 var Reader: TReader;

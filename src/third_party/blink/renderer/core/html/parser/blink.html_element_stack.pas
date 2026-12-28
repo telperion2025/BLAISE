@@ -169,6 +169,7 @@ type
 
 { --- THTMLStackItem --- }
 
+{ For innerHTML and the like, where the new elements go into a fragment. }
 constructor THTMLStackItem.CreateForDocumentFragment(DocumentFragment: TDocumentFragment);
 begin
   FNode := DocumentFragment;
@@ -176,6 +177,7 @@ begin
   FIsDocumentFragmentNode := True;
 end;
 
+{ For the element whose innerHTML is being set. It is not a parent of what is parsed, but the rules ask what it is. }
 constructor THTMLStackItem.CreateForContextElement(ContextElement: TElement);
 begin
   FNode := ContextElement;
@@ -272,6 +274,7 @@ begin
   Result := (Tag = GetHTMLTag) and IsHTMLNamespace;
 end;
 
+{ Text cannot be right within these. The parser moves it in front of the table. }
 function THTMLStackItem.CausesFosterParenting: Boolean;
 begin
   case GetHTMLTag of
@@ -304,6 +307,7 @@ begin
   end;
 end;
 
+{ The elements that the specification calls special. An end tag that fits nothing does not look beyond them. }
 function THTMLStackItem.IsSpecialNode: Boolean;
 begin
   if IsDocumentFragmentNode then Exit(True);
@@ -334,6 +338,7 @@ begin
   Result := FNextItemInStack;
 end;
 
+{ Is Item an element further out than this one? }
 function THTMLStackItem.IsAboveItemInStack(Item: THTMLStackItem): Boolean;
 var Below: THTMLStackItem;
 begin
@@ -358,6 +363,7 @@ begin
   FNextItemInStack := Item;
 end;
 
+{ Takes the item out of the chain and hands over what was below it. }
 function THTMLStackItem.ReleaseNextItemInStack: THTMLStackItem;
 begin
   Result := FNextItemInStack;
@@ -366,6 +372,8 @@ end;
 
 { --- THTMLElementStack --- }
 
+{ An end tag closes only elements that are "in scope", that is not hidden behind one of these. So </p> in a table cell
+  does not close a paragraph around the table. }
 function IsScopeMarkerTag(Tag: THTMLTag): Boolean;
 begin
   Result := Tag in [kCaptionTag, kAppletTag, kHTMLTag, kMarqueeTag, kObjectTag, kTableTag, kTdTag, kTemplateTag,
@@ -391,6 +399,7 @@ begin
   Result := IsScopeMarkerNonHTML(Item);
 end;
 
+{ The scopes that follow have the same purpose, but each its own list of markers. }
 function IsListItemScopeMarker(Item: THTMLStackItem): Boolean;
 begin
   if Item.IsHTMLNamespace then
@@ -431,6 +440,7 @@ begin
   Result := IsScopeMarkerNonHTML(Item);
 end;
 
+{ Goes outwards until it finds the element or a marker. }
 function InScopeCommon(Top: THTMLStackItem; IsMarker: TIsMarker; Tag: THTMLTag): Boolean;
 var Item: THTMLStackItem;
 begin
@@ -475,6 +485,7 @@ begin
   PopCommon;
 end;
 
+{ The end of the page: all elements that are still open are closed. }
 procedure THTMLElementStack.PopAll;
 begin
   FRootNode := nil;
@@ -493,6 +504,7 @@ begin
   PopCommon;
 end;
 
+{ Closes all elements within the innermost one with this tag. It must be there. }
 procedure THTMLElementStack.PopUntil(Tag: THTMLTag);
 begin
   while not TopStackItem.IsHTMLNamespace or (TopStackItem.GetHTMLTag <> Tag) do Pop;
@@ -536,6 +548,7 @@ begin
   while not IsTableRowScopeMarker(TopStackItem) do Pop;
 end;
 
+{ Elements of MathML that contain text, and with it HTML. }
 class function THTMLElementStack.IsMathMLTextIntegrationPoint(Item: THTMLStackItem): Boolean;
 begin
   if not Item.IsElementNode then Exit(False);
@@ -543,6 +556,7 @@ begin
     Item.HasTagName(kMathMLMsTag) or Item.HasTagName(kMathMLMtextTag);
 end;
 
+{ Elements of SVG and MathML that contain HTML again. }
 class function THTMLElementStack.IsHTMLIntegrationPoint(Item: THTMLStackItem): Boolean;
 var Encoding: PAttribute;
 begin
@@ -594,6 +608,7 @@ begin
   PushCommon(Item);
 end;
 
+{ Puts Item just inside of ItemBelow. }
 procedure THTMLElementStack.InsertAbove(Item, ItemBelow: THTMLStackItem);
 var ItemAbove: THTMLStackItem;
 begin
@@ -758,6 +773,7 @@ begin
   Dec(FStackDepth);
 end;
 
+{ Takes an element out of the middle, which happens only with tags that are not nested properly. }
 procedure THTMLElementStack.RemoveNonTopCommon(Element: TElement);
 var Item: THTMLStackItem;
 begin
@@ -775,6 +791,8 @@ begin
   end;
 end;
 
+{ For the "adoption agency", which sorts out <b><p></b></p>: the outermost special element within FormattingElement. If
+  there is none, FormattingElement can just be closed. }
 function THTMLElementStack.FurthestBlockForFormattingElement(FormattingElement: TElement): THTMLStackItem;
 var FurthestBlock, Item: THTMLStackItem;
 begin
@@ -789,6 +807,7 @@ begin
   Result := nil;
 end;
 
+{ Puts NewItem in the place of OldItem. }
 procedure THTMLElementStack.Replace(OldItem, NewItem: THTMLStackItem);
 var PreviousItem, Item: THTMLStackItem;
 begin
@@ -872,6 +891,7 @@ begin
   Result := Find(Element) <> kNotFound;
 end;
 
+{ The last one with this name since the last marker. }
 function THTMLFormattingElementList.ClosestElementInScopeWithName(const TargetName: TAtomicString): TElement;
 var I: SizeInt;
 begin
@@ -883,12 +903,14 @@ begin
   Result := nil;
 end;
 
+{ Remembers the place of an element, to put a copy there later. }
 function THTMLFormattingElementList.BookmarkFor(Element: TElement): THTMLFormattingBookmark;
 begin
   Result.HasBeenMoved := False;
   Result.Mark := Find(Element);
 end;
 
+{ Puts the copy where the bookmark is, and takes the old element out. }
 procedure THTMLFormattingElementList.SwapTo(OldElement: TElement; NewItem: THTMLStackItem;
   const Bookmark: THTMLFormattingBookmark);
 begin
@@ -908,6 +930,7 @@ begin
   if Index <> kNotFound then FEntries.EraseAt(Index);
 end;
 
+{ Nil is a marker. It is set at a table cell or the like, so that <b> from outside does not reach in twice. }
 procedure THTMLFormattingElementList.AppendMarker;
 begin
   FEntries.PushBack(nil);
@@ -918,6 +941,8 @@ begin
   TraceVector<THTMLStackItem>(Visitor, FEntries);
 end;
 
+{ Adds an element. Of those that are entirely the same at most three are kept, which the specification calls the "Noah's
+  Ark clause". }
 procedure THTMLFormattingElementList.Append(Item: THTMLStackItem);
 begin
   EnsureNoahsArkCondition(Item);

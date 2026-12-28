@@ -685,10 +685,8 @@ end;
 { What :hover fits. Styles are looked at again after a change. }
 procedure SetHover(Document: TDocument; Element: TElement);
 begin
-  if (Document = nil) or (Document.HoverElement = Element) then
-    Exit;
-  Document.HoverElement := Element;
-  Inc(DOMVersion);
+  if Document <> nil then
+    Document.HoverElement := Element;
 end;
 
 { What :active fits. }
@@ -698,8 +696,6 @@ begin
     Before.GetDocument.ActiveElement := nil;
   if Element <> nil then
     Element.GetDocument.ActiveElement := Element;
-  if Element <> Before then
-    Inc(DOMVersion);
 end;
 
 { Fires the same for mouse..., and sets :hover on the way, also for the frames around the page. }

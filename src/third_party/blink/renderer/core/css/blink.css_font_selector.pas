@@ -50,6 +50,7 @@ implementation
 
 uses blink.font_cache, blink.font_size_functions;
 
+{ The fonts that the page itself brings, by @font-face or new FontFace(). It is asked before those of the system. }
 constructor TCSSFontSelector.Create;
 begin
   inherited Create;
@@ -69,6 +70,8 @@ begin
   inherited;
 end;
 
+{ The style sheets are about to be read again. The faces stay in FFacesBefore, so that fonts that are loaded need not be
+  loaded once more, and so that scripts keep the objects that they have. }
 procedure TCSSFontSelector.Clear;
 var Face: TFontFace;
 begin
@@ -80,10 +83,12 @@ begin
   FallbackMap.InvalidateAll;
 end;
 
+{  }
 procedure TCSSFontSelector.AddRule(Rule: TStyleRuleFontFace; LayerOrder: Word; Resolver: TCSSLengthResolver);
 var Face: TFontFace; Text: UnicodeString; I: LongInt;
 begin
   Text := '';
+  { Its properties as one text, by which it can be told whether a script has changed the rule. }
   for I := 0 to Rule.Properties.Count - 1 do
     Text := Text + WideChar(Ord(Rule.Properties[I].ID)) + Rule.Properties[I].Value.CssText + ';';
   { a script may have the one that there was }
@@ -103,6 +108,7 @@ begin
   FCache.Add(Face);
 end;
 
+{ Whoever loads tells this object when a font has come. }
 procedure TCSSFontSelector.SetLoader(Value: TFontLoader);
 begin
   FLoader := Value;
@@ -116,6 +122,7 @@ begin
   for Face in FAdded do FCache.Add(Face);
 end;
 
+{ document.fonts.add() and delete(). All faces are put into the cache anew, in the order that counts. }
 procedure TCSSFontSelector.SetAdded(const Faces: TArray<TFontFace>);
 var Face: TFontFace;
 begin
@@ -128,6 +135,7 @@ begin
   FallbackMap.InvalidateAll;
 end;
 
+{ nil if there is no such font: then the next name in font-family is tried. }
 function TCSSFontSelector.GetFontData(const Description: TFontDescription; const Family: TFontFamily): TFontData;
 var Face: TCSSSegmentedFontFace; Name: TAtomicString; Found: TSimpleFontData; Adjusted: TFontDescription; Size: Single;
 begin
@@ -139,6 +147,7 @@ begin
   Name := FamilyNameFromSettings(Description, Family);
   if Name.IsEmpty then Exit(nil);
   Found := FontCache.GetFontData(Description, Name);
+  { font-size-adjust: another font may have small letters that are smaller, and is enlarged to match. }
   if (Found <> nil) and Description.HasSizeAdjust and MetricsMultiplierAdjustedFontSize(Found, Description, Size) then
   begin
     Adjusted := Description;
@@ -148,6 +157,8 @@ begin
   Result := Found;
 end;
 
+{ Tells which letters are needed. A font is cut into files by unicode-range, and only those with these letters are
+  loaded. }
 procedure TCSSFontSelector.WillUseFontData(const Description: TFontDescription; const Family: TFontFamily;
   const Text: UnicodeString);
 var Face: TCSSSegmentedFontFace;

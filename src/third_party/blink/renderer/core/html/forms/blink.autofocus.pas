@@ -22,6 +22,7 @@ implementation
 uses
   blink.computed_style, blink.css_value_keywords, blink.form_state, blink.html_parser_idioms, blink.qualified_name;
 
+{ Can it have the focus at all, whether it can be seen or not? }
 function SupportsFocus(Element: TElement): Boolean;
 var
   Index: LongInt;
@@ -38,6 +39,7 @@ begin
   end;
 end;
 
+{ The first element with autofocus that can be seen. }
 function FindAutofocus(Document: TDocument): TElement;
 var
   Style: TComputedStyle;
@@ -56,6 +58,7 @@ begin
   end;
 end;
 
+{ Whether a text cursor is drawn in it. }
 function ShowsCaret(Element: TElement): Boolean;
 begin
   Result := (Element.GetDocument.FocusedElement = Element) and IsReadWrite(Element)

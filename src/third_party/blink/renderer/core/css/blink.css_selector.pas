@@ -292,6 +292,7 @@ implementation
 uses blink.string_view, blink.string_functions, blink.css_markup;
 
 type
+  { What most selectors do not have. There are thousands of selectors in a page, so each one only points to this. }
   TRareData = class(TGarbageCollected)
   public
     MatchingValue, SerializingValue: TAtomicString;
@@ -474,6 +475,7 @@ begin
   Visitor.Trace(SelectorList);
 end;
 
+{ The same with another rule around it. What has not changed is shared. }
 function TRareData.Renest(NewParent: TNestingParent): TRareData;
 var NewList: TCSSSelectorList;
 begin
@@ -496,6 +498,7 @@ begin
   Result.SelectorList := NewList;
 end;
 
+{ Looks in a sorted table. }
 function FindPseudoType(const Table: array of TNameToPseudo; const Name: UnicodeString): TPseudoType;
 var Low, High, Middle, Order: SizeInt;
 begin
@@ -511,15 +514,18 @@ begin
   Result := kPseudoUnknown;
 end;
 
+{  }
 function ParsePseudoType(const Name: TAtomicString; HasArguments: Boolean): TPseudoType;
 begin
   if HasArguments then Result := FindPseudoType(kPseudoTypesWithArguments, Name)
   else Result := FindPseudoType(kPseudoTypesWithoutArguments, Name);
   if Result <> kPseudoUnknown then Exit;
+  { Old pages use many of these names, so one that is not known is no mistake. }
   if StartsWith(Name.Text, '-webkit-') then Exit(kPseudoWebKitCustomElement);
   if StartsWith(Name.Text, '-internal-') then Exit(kPseudoBlinkInternalElement);
 end;
 
+{ For :has(), where the way goes from the element to what is in it. }
 function ConvertRelationToRelative(Relation: TRelationType): TRelationType;
 begin
   case Relation of
@@ -569,6 +575,7 @@ begin
   S.FHasEmptyPrefix := False;
 end;
 
+{ The name of an element, or * for any. }
 constructor TCSSSelector.CreateTag(const Name: TQualifiedName; AIsImplicit, AHasEmptyPrefix: Boolean);
 begin
   Self := Default(TCSSSelector);
@@ -579,6 +586,7 @@ begin
   FHasEmptyPrefix := AHasEmptyPrefix;
 end;
 
+{  }
 constructor TCSSSelector.CreateAttribute(const Name: TQualifiedName; ACaseSensitivity: TAttributeMatchType);
 begin
   Self := Default(TCSSSelector);
@@ -586,6 +594,7 @@ begin
   FMatch := kAttributeSet;
   FQName := Name;
   FAttributeMatch := ACaseSensitivity;
+  { In HTML, type="TEXT" is the same as type="text". }
   FLegacyCaseInsensitiveMatch := not IsCaseSensitiveAttribute(Name) and
     (ACaseSensitivity <> TAttributeMatchType.kCaseSensitiveAlways);
 end;
@@ -598,6 +607,7 @@ begin
   FValue := AValue;
 end;
 
+{ &, which leads to the rule around this one. }
 constructor TCSSSelector.CreateParent(AParentRule: TNestingParent; AIsImplicit: Boolean);
 begin
   Self := Default(TCSSSelector);
@@ -607,6 +617,7 @@ begin
   FIsImplicit := AIsImplicit;
 end;
 
+{ A pseudo-class without an argument. }
 constructor TCSSSelector.CreatePseudo(const Name: TAtomicString; AIsImplicit: Boolean);
 begin
   Self := Default(TCSSSelector);
@@ -626,6 +637,7 @@ begin
   FObject := Rare;
 end;
 
+{ The greatest among the selectors of a list. A pseudo-element does not count for &, which cannot stand for one. }
 function MaximumSpecificityOf(First: PCSSSelector; ForParent: Boolean): LongWord;
 var Specificity: LongWord;
 begin
@@ -641,6 +653,7 @@ begin
   end;
 end;
 
+{ How much a selector counts: first the number of ids, then classes, then names of elements. Each has 8 bits here. }
 function TCSSSelector.Specificity: LongWord;
 const
   kIdMask = $FF0000;
@@ -665,6 +678,7 @@ begin
   end;
 end;
 
+{  }
 function TCSSSelector.SpecificityForOneSelector: LongWord;
 
   function OfList: LongWord;
@@ -677,6 +691,7 @@ begin
     kId: Result := kIdSpecificity;
     kPseudoClass:
       case FPseudoType of
+        { :where() is there to count for nothing. }
         kPseudoWhere, kPseudoRelativeAnchor: Result := 0;
         kPseudoHost, kPseudoHostContext, kPseudoNthChild, kPseudoNthLastChild:
           Result := kClassLikeSpecificity + OfList;
@@ -716,6 +731,7 @@ begin
   end;
 end;
 
+{ The number under which the style of a pseudo-element is kept. Some have none. }
 class function TCSSSelector.GetPseudoId(PseudoType: TPseudoType): TPseudoId;
 begin
   case PseudoType of
@@ -763,6 +779,7 @@ begin
   end;
 end;
 
+{ In @page only three are known. }
 procedure TCSSSelector.UpdatePseudoPage(const Name: TAtomicString);
 begin
   SetValue(Name);
@@ -774,6 +791,7 @@ begin
   end;
 end;
 
+{ Finds out what a name means, and whether it was written with the right number of colons. }
 procedure TCSSSelector.UpdatePseudoType(const Name: TAtomicString; HasArguments: Boolean; Mode: TCSSParserMode);
 var Valid: Boolean;
 begin
@@ -808,6 +826,7 @@ begin
   if not Valid then FPseudoType := kPseudoUnknown;
 end;
 
+{ Stands for a selector in :is() that was not understood, so that it can be shown again. }
 procedure TCSSSelector.SetUnparsedPlaceholder(NestingType: TCSSNestingType; const Text: TAtomicString);
 begin
   FPseudoType := kPseudoUnparsed;
@@ -823,6 +842,7 @@ begin
   SetSelectorList(List);
 end;
 
+{ With MatchLowerCase there are two texts: the one that is compared, and the one that is shown. }
 procedure TCSSSelector.SetValue(const AValue: TAtomicString; MatchLowerCase: Boolean);
 begin
   if MatchLowerCase and HasAsciiUpper(AValue) then CreateRareData;
@@ -875,6 +895,7 @@ begin
   TRareData(FObject).ArgumentMatchInShadowTree := True;
 end;
 
+{ A * n + B, and what is in "of". }
 procedure TCSSSelector.SetNth(A, B: LongInt; List: TCSSSelectorList);
 begin
   CreateRareData;
@@ -883,6 +904,7 @@ begin
   TRareData(FObject).SelectorList := List;
 end;
 
+{ They stand one after the other in memory. }
 function TCSSSelector.NextSimpleSelector: PCSSSelector;
 begin
   if FIsLastInComplexSelector then Result := nil else Result := PCSSSelector(@Self) + 1;
@@ -899,6 +921,7 @@ begin
   end;
 end;
 
+{ Nothing if the selector does not depend on the rule around it. }
 function TCSSSelector.Renest(NewParent: TNestingParent): TOptional<TCSSSelector>;
 var
   NewObject: TGarbageCollected;
@@ -912,6 +935,7 @@ begin
   Result := Selector;
 end;
 
+{ The name shares its place with the attribute, as no part has both. }
 function TCSSSelector.TagQName: TQualifiedName;
 begin
   Result := FQName;
@@ -959,6 +983,7 @@ begin
   if (FObject <> nil) and not IsPseudoParent then Result := TRareData(FObject).SelectorList else Result := nil;
 end;
 
+{ For &, these are the selectors of the rule around it. }
 function TCSSSelector.SelectorListOrParent: PCSSSelector;
 begin
   Result := nil;
@@ -982,6 +1007,7 @@ begin
   Result := (FObject <> nil) and not IsPseudoParent and TRareData(FObject).ArgumentMatchInShadowTree;
 end;
 
+{ Is there an n from 0 on for which A * n + B is Count? }
 function TCSSSelector.MatchNth(Count: LongWord): Boolean;
 const
   { more would not fit when it is added or multiplied; no page needs it }
@@ -1020,9 +1046,12 @@ begin
   Text := Text + ')';
 end;
 
+{ Writes one part. With ExpandPseudoReferences & becomes what it stands for, and :scope gets a number: so two texts are
+  the same only if the selectors mean the same. }
 procedure TCSSSelector.SerializeSimpleSelector(var Text: UnicodeString; ExpandPseudoReferences: Boolean;
   ScopeId: PtrUInt);
 
+  { The selectors in the parentheses. }
   procedure SerializeList;
   var Selector: PCSSSelector;
   begin
@@ -1035,6 +1064,7 @@ procedure TCSSSelector.SerializeSimpleSelector(var Text: UnicodeString; ExpandPs
     end;
   end;
 
+  { As short as possible: n+1 instead of 1n+1. }
   procedure SerializeNth;
   var
     A, B: LongInt;
@@ -1176,6 +1206,7 @@ begin
   end;
 end;
 
+{ The last compound comes first in memory, so the text grows to the left. }
 function TCSSSelector.SelectorTextInternal(ExpandPseudoReferences: Boolean; ScopeId: PtrUInt): UnicodeString;
 var
   Text: UnicodeString;
@@ -1228,6 +1259,7 @@ begin
   Result := (ARelation = kDirectAdjacent) or (ARelation = kIndirectAdjacent);
 end;
 
+{ All kinds for attributes come at the end of the list of kinds. }
 function TCSSSelector.IsAttributeSelector: Boolean;
 begin
   Result := FMatch >= kAttributeExact;
@@ -1238,6 +1270,7 @@ begin
   Result := (FPseudoType = kPseudoHost) or (FPseudoType = kPseudoHostContext);
 end;
 
+{ Such a selector is about the element that a shadow tree belongs to. }
 function TCSSSelector.IsOrContainsHostPseudoClass: Boolean;
 var Selector: PCSSSelector;
 begin
@@ -1265,6 +1298,7 @@ begin
   Result := IsAttributeSelector or (FMatch = kId) or (FMatch = kClass);
 end;
 
+{ :is(:host) and the like, too. }
 function TCSSSelector.IsDeeplyHostPseudoClass: Boolean;
 begin
   case FPseudoType of
@@ -1280,6 +1314,7 @@ begin
   Result := (FMatch = kPseudoClass) and (FPseudoType = kPseudoParent);
 end;
 
+{ Is it only about the element itself, without looking at others? }
 function IsSubSelectorCompound(Selector: PCSSSelector): Boolean;
 var Part: PCSSSelector;
 begin
@@ -1299,6 +1334,7 @@ begin
   Result := True;
 end;
 
+{ No combinators anywhere, also not in :is(). }
 function TCSSSelector.IsFullyCompound: Boolean;
 var Part: PCSSSelector;
 begin
@@ -1311,6 +1347,7 @@ begin
   until False;
 end;
 
+{ Links have two styles, one of them for visited addresses, so such selectors are treated in a special way. }
 function HasLinkInSelector(First: PCSSSelector; OnlyVisited: Boolean): Boolean;
 var Part, Inner: PCSSSelector;
 begin
@@ -1339,6 +1376,7 @@ begin
   Result := HasLinkInSelector(@Self, True);
 end;
 
+{ Is the last compound a pseudo-element? }
 function TCSSSelector.MatchesPseudoElement: Boolean;
 var Part: PCSSSelector;
 begin
@@ -1357,6 +1395,7 @@ begin
   Result := not MatchesPseudoElement;
 end;
 
+{ Those that take part in the layout like an element. }
 function TCSSSelector.IsTreeAbidingPseudoElement: Boolean;
 begin
   if FMatch <> kPseudoElement then Exit(False);
@@ -1370,6 +1409,7 @@ begin
   end;
 end;
 
+{ There is a real element for these, in a tree that the browser made. }
 class function TCSSSelector.IsElementBacked(PseudoType: TPseudoType): Boolean;
 begin
   Result := (PseudoType = kPseudoDetailsContent) or (PseudoType = kPseudoPicker) or
@@ -1381,6 +1421,7 @@ begin
   Result := (FMatch = kPseudoElement) and IsElementBacked(FPseudoType);
 end;
 
+{ What may come after ::part(). Most may, but nothing that says where in its tree the part is. }
 function TCSSSelector.IsAllowedAfterPart: Boolean;
 begin
   if (FMatch <> kPseudoElement) and (FMatch <> kPseudoClass) then Exit(False);
@@ -1421,6 +1462,7 @@ begin
   end;
 end;
 
+{ Does it go from one tree into another, as with a shadow tree? }
 function TCSSSelector.CrossesTreeScopes: Boolean;
 var Part: PCSSSelector;
 begin
@@ -1436,6 +1478,7 @@ begin
   Result := False;
 end;
 
+{ Those that depend on the place among the other children: they may change when a child is added. }
 function TCSSSelector.IsChildIndexedSelector: Boolean;
 begin
   case FPseudoType of
@@ -1446,6 +1489,7 @@ begin
   end;
 end;
 
+{ Those that can become true or false while the page is shown. }
 class function TCSSSelector.SupportsPseudoStateChange(PseudoType: TPseudoType): Boolean;
 begin
   case PseudoType of
@@ -1505,6 +1549,7 @@ begin
   Result := PCSSSelector(FSelectors);
 end;
 
+{ The selector after this one in a list with commas; nil after the last. }
 class function TCSSSelectorList.Next(Current: PCSSSelector): PCSSSelector;
 begin
   while not Current.IsLastInComplexSelector do Inc(Current);
@@ -1526,6 +1571,7 @@ begin
   Result := Length(FSelectors);
 end;
 
+{ All selectors from there to the end of their list. }
 class function TCSSSelectorList.CopyOf(AFirst: PCSSSelector): TCSSSelectors;
 var
   Last: PCSSSelector;
@@ -1560,6 +1606,7 @@ begin
   Result := SelectorsText(First);
 end;
 
+{ False if nothing depended on the rule around them. }
 class function TCSSSelectorList.Renest(AFirst: PCSSSelector; NewParent: TNestingParent;
   out Selectors: TCSSSelectors): Boolean;
 var

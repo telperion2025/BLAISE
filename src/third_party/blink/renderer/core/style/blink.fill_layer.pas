@@ -65,6 +65,7 @@ uses
 type
   Kw = TCSSValueID;
 
+{ Of background-blend-mode. }
 function BlendModeOf(Word: TCSSValueID): TSkBlendMode;
 begin
   case Word of
@@ -109,6 +110,7 @@ begin
   end;
 end;
 
+{ Of background-clip, background-origin and the same for masks. }
 function FillBoxOf(Value: TCSSValue): TFillBox;
 begin
   if Value is TCSSValuePair then
@@ -127,6 +129,7 @@ begin
     end;
 end;
 
+{ The larger of the two. }
 function EnclosingFillBox(A, B: TFillBox): TFillBox;
 
   function IsOne(Box: TFillBox): Boolean;
@@ -151,6 +154,7 @@ begin
     Result := kContentFill;
 end;
 
+{ The keyword, or IfOther if it is something else. }
 function WordOf(Value: TCSSValue; IfOther: TCSSValueID): TCSSValueID;
 begin
   if Value is TCSSIdentifierValue then
@@ -159,6 +163,7 @@ begin
     Result := IfOther;
 end;
 
+{ Such as "center", "20%" or "right 10px". }
 procedure TakePosition(Value: TCSSValue; Zoom: Single; out Position: TLength; out IsFromEnd: Boolean);
 var
   Word: TCSSValueID;
@@ -183,6 +188,7 @@ begin
     Position := ComputedLength(Value, Zoom);
 end;
 
+{ A keyword here can only be auto. }
 function LengthOrAuto(Value: TCSSValue; Zoom: Single): TLength;
 begin
   if Value is TCSSIdentifierValue then
@@ -191,6 +197,7 @@ begin
     Result := ComputedLength(Value, Zoom);
 end;
 
+{ Of background-size. With a single length the height is auto. }
 procedure TakeSize(var Layer: TFillLayer; Value: TCSSValue; Zoom: Single);
 begin
   Layer.SizeType := kSizeLength;
@@ -209,6 +216,7 @@ begin
     Layer.Width := LengthOrAuto(Value, Zoom);
 end;
 
+{ Of background-repeat. }
 procedure TakeRepeat(var Layer: TFillLayer; Value: TCSSValue);
 begin
   Layer.RepeatX := Kw.kRepeat;
@@ -234,6 +242,7 @@ begin
     Result := Value;
 end;
 
+{ How many layers a list has. }
 function CountOf(Value: TCSSValue): LongInt;
 begin
   if (Value is TCSSValueList) and (TCSSValueList(Value).Separator = TCSSValueListSeparator.kComma) then
@@ -242,6 +251,7 @@ begin
     Result := 1;
 end;
 
+{ ClipMax is the largest box of a layer and those behind it. }
 procedure FinishLayers(var Layers: TFillLayers);
 var
   I: LongInt;
@@ -255,6 +265,8 @@ begin
   end;
 end;
 
+{ There are as many layers as background-image has pictures. The other lists start again from the beginning if they are
+  too short. The first layer lies in front. }
 function BackgroundLayersOf(Style: TComputedStyle; Images: TImageLoader): TFillLayers;
 var
   I: LongInt;
@@ -273,6 +285,7 @@ begin
     TakeRepeat(Result[I], ItemOf(Style.BackgroundRepeat, I));
     TakeSize(Result[I], ItemOf(Style.BackgroundSize, I), Zoom);
     Result[I].Clip := FillBoxOf(ItemOf(Style.BackgroundClip, I));
+    { This is the only box whose initial value is not the border. }
     Item := ItemOf(Style.BackgroundOrigin, I);
     if Item is TCSSWideKeywordValue then
       Result[I].Origin := kPaddingFill
@@ -285,6 +298,7 @@ begin
   FinishLayers(Result);
 end;
 
+{ The same for masks. }
 function MaskLayersOf(Style: TComputedStyle; Images: TImageLoader): TFillLayers;
 var
   I: LongInt;
@@ -297,6 +311,7 @@ begin
   begin
     Result[I].IsMask := True;
     Result[I].Image := TStyleImage.Create(ItemOf(Style.MaskImage, I), Images);
+    { url(#name) can mean a <mask> of this page. }
     if (ItemOf(Style.MaskImage, I) is TCSSURIValue) and TCSSURIValue(ItemOf(Style.MaskImage, I)).UrlData.IsLocal then
       Result[I].SVGMask := ItemOf(Style.MaskImage, I);
     TakePosition(ItemOf(Style.WebkitMaskPositionX, I), Zoom, Result[I].PositionX, Result[I].IsFromRight);
@@ -319,6 +334,7 @@ begin
   Result := ((RepeatX = Kw.kRepeat) or (RepeatX = Kw.kRound)) and ((RepeatY = Kw.kRepeat) or (RepeatY = Kw.kRound));
 end;
 
+{ Then what lies behind need not be drawn. }
 function TFillLayer.ImageOccludesNextLayers: Boolean;
 begin
   if Image.IsNone or not Image.CanRender or not ImageTiles then
@@ -334,6 +350,7 @@ begin
   Result := Clip = ClipMax;
 end;
 
+{ Is it simply drawn on top of the others? }
 function TFillLayer.IsPlacedOver: Boolean;
 begin
   Result := not IsMask or (Blend = kSkBlendSrcOver);

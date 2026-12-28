@@ -40,6 +40,7 @@ uses
 
 { --- operands --- }
 
+{ Operands without a sign, of 1, 2 or 4 bytes. They need not lie at even addresses. }
 function U1(P: PByte): LongInt; inline;
 begin
   Result := P^;
@@ -55,6 +56,7 @@ begin
   Result := unaligned(PLongInt(P)^);
 end;
 
+{ Registers and small numbers, which have a sign. }
 function R1(P: PByte): PtrInt; inline;
 begin
   Result := PShortInt(P)^;
@@ -81,6 +83,7 @@ begin
 end;
 
 
+{ A class can only be used with new. The error is one of the realm that the class is from. }
 procedure ThrowClassConstructorCalled(Callee: TTagged);
 begin
   CurrentNativeContext := FunctionRealm(Callee);
@@ -106,6 +109,7 @@ begin
     Feedback := At(PFeedbackCell(At(JSFunction(Callee).FeedbackCell)).Value)
   else
     Feedback := EnsureFeedback(Callee);
+  { Parameters that were not given are undefined. Those beyond the formal ones are kept too, for "arguments". }
   Slots := F.FormalParameterCount;
   if Slots < Count then
     Slots := Count;
@@ -125,6 +129,7 @@ begin
   end;
   { nothing below throws }
   P := ValueTop;
+  { The last argument goes first, so that the first one is next to the frame. }
   for I := Slots - 1 downto Count do
   begin
     P^ := UndefinedValue;
@@ -156,6 +161,7 @@ end;
 
 { --- calls --- }
 
+{ Calls a function that is written in Pascal. It gets an entry in the chain of activations, which stack traces show. }
 function CallBuiltin(Callee, Receiver, NewTarget: TTagged; Args: PTagged; Count: LongInt): TTagged;
 var
   A: TArguments;
@@ -194,6 +200,7 @@ begin
     Move(Args^, FixedArray(Result).Items[First.Length], Count * kTaggedSize);
 end;
 
+{ The arguments as an array. }
 function ListOf(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := NewFixedArray(Count);
@@ -237,6 +244,7 @@ begin
             PushFrame(S, Callee, Receiver, UndefinedValue, Args, Count, Link);
             Exit(True);
           end;
+        { From bind(): the function behind it is called, with the arguments that were given to bind() first. }
         TInstanceType.JS_BOUND_FUNCTION:
           begin
             if FixedArray(PJSBoundFunction(At(Callee)).BoundArguments).Length > 0 then
@@ -276,6 +284,7 @@ begin
   Result := False;
 end;
 
+{ The same for new. The new object is made here, except for a class that extends another: there super() makes it. }
 function EnterConstruct(var S: TActivation; Callee, NewTarget: TTagged; Args: PTagged; Count, Link: LongInt): Boolean;
 var
   F: PSharedFunctionInfo;
@@ -309,6 +318,7 @@ begin
             Args := @FixedArray(S.List).Items[0];
             Count := FixedArray(S.List).Length;
           end;
+          { new.target is never the bound function itself. }
           if NewTarget = Callee then
             NewTarget := PJSBoundFunction(At(Callee)).Target;
           Callee := PJSBoundFunction(At(Callee)).Target;
@@ -352,6 +362,8 @@ end;
 
 { --- the loop --- }
 
+{ Runs the bytecode until the frame that was entered from Pascal returns. Calls from script to script stay in this loop,
+  so they do not use the stack of the processor. }
 procedure Run(var S: TActivation);
 label
   Reload, Return_;
@@ -364,6 +376,7 @@ var
   Wide: Int64;
 begin
   Acc := S.Accumulator;
+{ Also when a function is entered or left, for then all of these are others. }
 Reload:
   Base := S.Base;
   Regs := Base + kRegisterFileStart;
@@ -373,6 +386,8 @@ Reload:
   repeat
     S.PC := PC;
     case TBytecode(PC^) of
+      { This prefix says that the operands of the next bytecode have two bytes each. The handlers are written once and
+        included three times, for each size of the operands. }
       TBytecode.kWide:
         begin
           Inc(PC);
@@ -407,8 +422,10 @@ Reload:
       RunError(216);
     end;
   until False;
+{ A function has returned Acc. }
 Return_:
   Link := SmiValue(Base[kFrameLink]);
+  { After new, what is no object is replaced by the new object. }
   if (Link and kLinkIsConstruct <> 0) and not IsReceiver(Acc) then
   begin
     if (Acc <> UndefinedValue) and
@@ -419,6 +436,7 @@ Return_:
     if Acc = TheHoleValue then
     begin
       { it is thrown where new is }
+      { Back into the function that called, behind the bytecode of the call. }
       if Link and kLinkIsEntry = 0 then
         CurrentNativeContext := MapOf(ValueStack[Link and kLinkBaseMask + kFrameClosure]).NativeContext;
       ThrowTypeError(TMessageTemplate.kDerivedConstructorReturnedNonObject);
@@ -463,6 +481,7 @@ var
 begin
   if IsTerminating then
     Exit(False);
+  { Goes from frame to frame until one has a handler for the place where it is. }
   Offset := S.PC - PByte(@FrameBytecode(S.Base).Bytes[0]);
   repeat
     H := FindHandler(S.Base, Offset);
@@ -474,6 +493,7 @@ begin
     S.Base := ValueStack + Link and kLinkBaseMask;
     Offset := SmiValue(S.Base[kFrameOffset]);
   until False;
+  { It goes on there, with what was thrown in the accumulator. }
   S.PC := PByte(@FrameBytecode(S.Base).Bytes[0]) + H.Target;
   S.Base[kFrameContext] := S.Base[H.Context];
   S.Accumulator := CaughtException;
@@ -501,6 +521,7 @@ begin
   Result := S.Accumulator;
 end;
 
+{ Makes an activation: one stay in the interpreter, which can run many frames. }
 procedure Begin_(var S: TActivation); inline;
 begin
   CheckStack;
@@ -511,6 +532,7 @@ begin
   S.List := 0;
 end;
 
+{ Calls anything from Pascal. This is what CallFunction does. }
 function CallAny(Callee, Receiver: TTagged; Args: PTagged; Count: LongInt): TTagged;
 var
   S: TActivation;
@@ -529,6 +551,7 @@ begin
   CurrentNativeContext := Native_;
 end;
 
+{ The same with new. }
 function ConstructAny(Callee: TTagged; Args: PTagged; Count: LongInt; NewTarget: TTagged): TTagged;
 var
   S: TActivation;
@@ -547,6 +570,7 @@ begin
   CurrentNativeContext := Native_;
 end;
 
+{ Calls a function with another context than the one it was made in. eval and modules need it. }
 function CallWithContext(Function_, Receiver, Context: TTagged): TTagged;
 var
   S: TActivation;
@@ -564,6 +588,7 @@ begin
   CurrentNativeContext := Native_;
 end;
 
+{ Goes on in a generator. Its registers were put away when it gave up control, and its own bytecode takes them back. }
 function ResumeGenerator(Generator, Value: TTagged; Mode: LongInt): TTagged;
 var
   S: TActivation;

@@ -78,6 +78,7 @@ begin
   FCount := 0;
 end;
 
+{ One declaration at the end of the list. Shorthand says what it was part of when written, kInvalid if it stood alone. }
 procedure TCSSPropertyValues.Add(ID: TCSSPropertyID; Value: TCSSValue; Shorthand: TCSSPropertyID; IsImplicit:
   Boolean);
 begin
@@ -90,6 +91,7 @@ begin
   Inc(FCount);
 end;
 
+{ A declaration of a variable, --name: value. }
 procedure TCSSPropertyValues.AddCustom(const Name: TAtomicString; Value: TCSSValue; IsImportant: Boolean);
 begin
   Add(TCSSPropertyID.kVariable, Value);
@@ -97,18 +99,21 @@ begin
   FItems[FCount - 1].IsImportant := IsImportant;
 end;
 
+{ The same value for every property that the shorthand stands for, as with "margin: inherit". }
 procedure TCSSPropertyValues.AddExpanded(Shorthand: TCSSPropertyID; Value: TCSSValue);
 var I: LongInt;
 begin
   for I := 0 to LonghandCount(Shorthand) - 1 do Add(LonghandOf(Shorthand, I), Value, Shorthand);
 end;
 
+{ For all from First on: "!important" is only met after the values were read. }
 procedure TCSSPropertyValues.SetImportant(First: SizeInt);
 var I: SizeInt;
 begin
   for I := First to FCount - 1 do FItems[I].IsImportant := True;
 end;
 
+{ Takes back what was added when the rest of the declaration turned out to be wrong. }
 procedure TCSSPropertyValues.Shrink(NewCount: SizeInt);
 begin
   FCount := NewCount;

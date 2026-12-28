@@ -105,6 +105,7 @@ function HashOfBytes(Data: Pointer; Count: SizeInt): LongWord;
 implementation
 
 {$push}{$R-}{$Q-}
+{ Eight bytes at a time. Overflow is wanted here. }
 function HashOfBytes(Data: Pointer; Count: SizeInt): LongWord;
 var P: PByte; I: SizeInt; X: QWord;
 begin
@@ -140,6 +141,7 @@ begin
   Result := FEntries.At(FIndex);
 end;
 
+{ In the order in which they were added. }
 function THashMap<K, V>.TEnumerator.MoveNext: Boolean;
 begin
   repeat
@@ -180,6 +182,7 @@ begin
   end;
 end;
 
+{ Throws out what was erased, and makes the index anew with twice the room or more. }
 procedure THashMap<K, V>.Rehash;
 var Old: TVector<TEntry>; I, P: SizeInt;
 begin
@@ -195,6 +198,7 @@ begin
   while FIndex.FSize < FCount * 3 do FIndex.FSize := FIndex.FSize * 2;
   FIndex.FPlaces := nil;
   SetLength(FIndex.FPlaces, FIndex.FSize);
+  { All places are -1, that is free. }
   FillChar(FIndex.FPlaces[0], FIndex.FSize * SizeOf(LongInt), $FF);
   for I := 0 to FEntries.Size - 1 do
   begin
@@ -217,6 +221,7 @@ begin
   Result := Find(Key) <> nil;
 end;
 
+{ The value, or an empty one if the key is not there. }
 function THashMap<K, V>.At(const Key: K): V;
 var E: PEntry;
 begin
@@ -224,6 +229,7 @@ begin
   if E = nil then Result := Default(V) else Result := E^.Value;
 end;
 
+{ Adds it only if the key is new. The result tells whether it was, and where the value lies now. }
 function THashMap<K, V>.Insert(const Key: K; const Value: V): TAddResult;
 var E: TEntry; P: SizeInt; Hash: LongWord;
 begin
@@ -246,6 +252,7 @@ begin
   Result.StoredValue := FEntries.At(FIndex.FPlaces[P]);
 end;
 
+{ Adds it or replaces what was there. }
 procedure THashMap<K, V>.Set_(const Key: K; const Value: V);
 var R: TAddResult;
 begin
@@ -253,6 +260,7 @@ begin
   if not R.IsNewEntry then R.StoredValue^.Value := Value;
 end;
 
+{ The entry stays as a hole until the next Rehash, for the places of the others must not move. }
 function THashMap<K, V>.Erase(const Key: K): Boolean;
 var E: PEntry;
 begin
@@ -265,6 +273,7 @@ begin
   Dec(FCount);
 end;
 
+{ Returns the value and erases it. }
 function THashMap<K, V>.Take(const Key: K): V;
 begin
   Result := At(Key);

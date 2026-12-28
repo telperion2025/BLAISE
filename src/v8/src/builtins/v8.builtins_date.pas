@@ -22,6 +22,7 @@ uses
   v8.message_template,
   v8.messages, v8.object_, v8.roots, v8.string_;
 
+{ A date is nothing but the milliseconds since the beginning of 1970 in UTC, or NaN if it is no date. }
 function DateValue(V: TTagged): Double; inline;
 begin
   Result := NumberValue(PJSPrimitiveWrapper(At(V)).Value);
@@ -44,7 +45,7 @@ end;
 
 { --- the constructor --- }
 
-{ of year, month, ... in A. What the clock shows }
+{  }
 function TimeOfArguments(const A: TArguments): Double;
 var
   { what is missing }
@@ -53,6 +54,7 @@ var
   Year: Double;
 begin
   Parts[0] := NumberValue(NaNValue);
+  { Without a day it is the first one; all else that is missing is 0. }
   for I := 1 to 6 do
     Parts[I] := Ord(I = 2);
   for I := 0 to 6 do
@@ -62,17 +64,20 @@ begin
   if not IsNaN(Year) then
   begin
     Year := DoubleToInteger(Year);
+    { As the first browsers had it: 95 stands for 1995. }
     if (Year >= 0) and (Year <= 99) then
       Parts[0] := 1900 + Year;
   end;
   Result := MakeDate(MakeDay(Parts[0], Parts[1], Parts[2]), MakeTime(Parts[3], Parts[4], Parts[5], Parts[6]));
 end;
 
+{  }
 function DateConstructor(const A: TArguments): TTagged;
 var
   Time: Double;
   Value: TTagged;
 begin
+  { Date() without new gives a text, whatever is between the brackets. }
   if not A.IsConstructCall then
     Exit(DateToString(CurrentTime, TDateText.kLocalDateAndTime));
   if A.Count = 0 then
@@ -83,6 +88,7 @@ begin
     Time := DateValue(A[0])
   else
   begin
+    { A text is read as a date, and everything else is taken for milliseconds. }
     Value := ToPrimitive(A[0]);
     if IsString(Value) then
       Time := ParseDateTime(Value)
@@ -103,6 +109,7 @@ begin
   Result := NewNumber(ParseDateTime(ToString(A[0])));
 end;
 
+{ The same numbers as for the constructor, but not in local time. }
 function DateUtc(const A: TArguments): TTagged;
 begin
   Result := NewNumber(TimeClip(TimeOfArguments(A)));
@@ -114,7 +121,8 @@ type
   { in the order of a date }
   TPart = (kYear, kMonth, kDay, kHour, kMinute, kSecond, kMillisecond);
 
-{ First and as many as MaxCount of those behind it are in A }
+{ All methods that set something: they break the date down, replace some parts, and put it together again. A month of 13
+  or a day of 0 goes over into the next or the last one. }
 function SetParts(const A: TArguments; Method: PAnsiChar; IsUtc: Boolean; First: TPart; MaxCount: LongInt;
   IsShortYear: Boolean = False): TTagged;
 var
@@ -129,6 +137,8 @@ begin
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(Method), A.Receiver);
   Time := DateValue(A.Receiver);
   Values[0] := ToNumberValue(A[0]);
+  { The argument may be an object whose valueOf() changes this very date. For the year the standard reads the date after
+    it, and for all others before. }
   if First = TPart.kYear then
     Time := DateValue(A.Receiver);
   Count := 1;
@@ -139,6 +149,7 @@ begin
   end;
   if IsNaN(Time) then
   begin
+    { What is no date can only become one by setting its year. }
     if First <> TPart.kYear then
       Exit(NaNValue);
     FillChar(D, SizeOf(D), 0);
@@ -262,6 +273,7 @@ end;
 type
   TField = (kYear, kMonth, kDay, kWeekday, kHour, kMinute, kSecond, kMillisecond, kShortYear);
 
+{ All methods that get something. }
 function GetField(const A: TArguments; Field: TField; IsUtc: Boolean): TTagged;
 var
   Time: Double;
@@ -386,6 +398,7 @@ begin
   Result := PJSPrimitiveWrapper(At(A.Receiver)).Value;
 end;
 
+{ In minutes, and positive to the west of Greenwich. }
 function DateGetTimezoneOffset(const A: TArguments): TTagged;
 var
   Time: Int64;
@@ -452,6 +465,7 @@ begin
     'Date.prototype.toLocaleTimeString');
 end;
 
+{ It works for any object with a toISOString. }
 function DateToJson(const A: TArguments): TTagged;
 var
   V, Name, F: TTagged;
@@ -467,6 +481,7 @@ begin
   Result := Call(F, V);
 end;
 
+{ Dates are the only objects for which + means putting texts together: "default" is a string here. }
 function DateToPrimitive(const A: TArguments): TTagged;
 var
   Hint: TTagged;

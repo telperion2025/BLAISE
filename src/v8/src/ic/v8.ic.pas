@@ -67,7 +67,9 @@ const
 
 { --- places --- }
 
-{ what to do with an object that has this map: 0 if it is not known }
+{ Every place in a script that reads or writes a property has a slot of two words. At first it remembers one map and
+  what to do with objects of that map; later perhaps a list of up to four. A line of a script nearly always sees the
+  same kind of object, so this answers most questions at once. }
 function FindHandler(Slot: PTagged; Map: TTagged): TTagged; inline;
 var
   List: PFixedArray;
@@ -88,12 +90,14 @@ begin
   end;
 end;
 
+{  }
 procedure Remember(Slot: PTagged; Map, Handler: TTagged);
 var
   List: PFixedArray;
   I: LongInt;
   New: TTagged;
 begin
+  { The hole says that this place has seen too many kinds of objects, and that it is not worth the effort. }
   if (Slot = nil) or (Slot^ = TheHoleValue) then
     Exit;
   if (Slot^ = 0) or (Slot^ = Map) then
@@ -120,6 +124,7 @@ begin
     end;
     Inc(I, 2);
   end;
+  { Longer lists take longer to search than the usual way does. }
   if List.Length >= 2 * kMaximumPolymorphism then
   begin
     Slot^ := TheHoleValue;
@@ -131,6 +136,7 @@ begin
   Slot^ := New;
 end;
 
+{ Fields are either in the object itself or, if that is full, in an array beside it. }
 function PlaceSlot(V: TTagged; Place: LongInt): PTagged; inline;
 begin
   if Place and kKindMask = kInObject then
@@ -139,6 +145,7 @@ begin
     Result := @FixedArray(JSObject(V).Properties).Items[Place shr kKindShift];
 end;
 
+{ Puts the place into a single small number, which is the handler then. }
 function PlaceOfField(Map: PMap; Field: LongInt): LongInt; inline;
 begin
   if Field < Map.InObjectCount then
@@ -147,6 +154,8 @@ begin
     Result := (Field - Map.InObjectCount) shl kKindShift or kOutOfObject;
 end;
 
+{ For a property that was found in a prototype. It holds as long as no prototype changes: whenever one does,
+  PrototypeEpoch goes up, and all these handlers are out of date at once. }
 function NewHandler(Holder: TTagged; Place: LongInt): TTagged;
 var
   P: PStruct;
@@ -158,6 +167,7 @@ begin
   P.Fields[kHandlerPlace] := Smi(Place);
 end;
 
+{ Proxies, typed arrays, strings and the objects of Blink have rules of their own for their properties. }
 function IsOrdinary(Map: PMap): Boolean; inline;
 var
   InstanceType: TInstanceType;
@@ -170,6 +180,7 @@ end;
 
 { --- reading --- }
 
+{ Goes through the object and its prototypes, and remembers how it got there. }
 function LoadNamedSlow(V, Name: TTagged; Slot: PTagged; Map: TTagged): TTagged;
 var
   Holder: TTagged;
@@ -210,9 +221,11 @@ begin
         Remember(Slot, Map, NewHandler(0, kNowhere));
       Exit(UndefinedValue);
     end;
+    { Marks it as a prototype, so that a change to it counts up PrototypeEpoch. }
     if not (TMapFlag.kIsPrototypeMap in MapOf(Holder).Flags) then
       MakePrototypeMap(Holder);
   until False;
+  { Found. Now in which of the places is it? }
   Result := P.Value;
   M := MapOf(Holder);
   Place := -1;
@@ -237,6 +250,7 @@ begin
     Remember(Slot, Map, NewHandler(Holder, Place));
 end;
 
+{  }
 function LoadNamed(V, Name: TTagged; Slot: PTagged): TTagged;
 var
   Map, Handler: TTagged;
@@ -250,6 +264,7 @@ begin
     Handler := Slot[1]
   else
     Handler := FindHandler(Slot, Map);
+  { A small number is a place in the object itself; an object is a handler for a prototype. }
   if Handler and 1 = 0 then
   begin
     if Handler = 0 then
@@ -282,6 +297,7 @@ begin
   Result := HasType(Key, TInstanceType.SYMBOL) and (PSymbol(At(Key)).Flags and kSymbolIsPrivateName <> 0);
 end;
 
+{  }
 function LoadKeyed(V, Key: TTagged; Slot: PTagged): TTagged;
 var
   Elements: PFixedArray;
@@ -289,6 +305,7 @@ var
   Index: LongInt;
   C: TChars;
 begin
+  { The quick way for a[i], with an array, a typed array or a string. }
   if (Key and 1 = 0) and (V and 1 <> 0) and (LongInt(Key) >= 0) then
   begin
     Map := MapOf(V);
@@ -311,6 +328,7 @@ begin
       Exit(StringFromCharCode(CharAt(C, Index)));
     end;
   end;
+  { A name that is no number, as in o["x"]. }
   if (Key and 1 <> 0) and (V and 1 <> 0) and IsInternalized(TypeOf(Key)) and
     (PName(At(Key)).Hash and (kHashIsKnown or kHashIsIndex) = kHashIsKnown) then
     Exit(LoadNamedSlow(V, Key, nil, 0));
@@ -327,6 +345,7 @@ end;
 
 { --- writing --- }
 
+{ The object gets another map, which has one property more, and the value goes into its field. }
 procedure RunTransition(V: TTagged; H: PStruct; Value: TTagged); inline;
 var
   Place: LongInt;
@@ -336,7 +355,7 @@ begin
   PlaceSlot(V, Place)^ := Value;
 end;
 
-{ adds a property that is not there, and remembers how }
+{ As in "this.x = 1" of a constructor: the next object takes the same way from one map to the next. }
 procedure AddAndRemember(V, Name, Value: TTagged; Slot: PTagged);
 var
   Map, New: TTagged;
@@ -350,6 +369,7 @@ begin
   Remember(Slot, Map, NewHandler(New, PlaceOfField(At(New), PMap(At(New)).FieldCount - 1)));
 end;
 
+{  }
 procedure StoreNamedSlow(V, Name, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
 const
   kThrows: array[Boolean] of TShouldThrow = (TShouldThrow.kDontThrow, TShouldThrow.kThrowOnError);
@@ -380,12 +400,15 @@ begin
       SetProperty(V, Key, Value, V, kThrows[IsStrict]);
       Exit;
     end;
+    { The usual case: the property is there, and can be written. }
     P.Slot^ := Value;
     if (Slot <> nil) and (M.Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] = []) then
       Remember(Slot, JSObject(V).Map, Smi(PlaceOfField(M, DescriptorDetails(FixedArray(M.Descriptors), P.Entry) shr
         kDetailsShift)));
     Exit;
   end;
+  { A setter or a value that cannot be written, in any of the prototypes, has a say in it. Without one the object gets a
+    property of its own. }
   Holder := M.Prototype;
   while Holder <> NullValue do
   begin
@@ -407,6 +430,7 @@ begin
     AddAndRemember(V, Name, Value, Slot);
 end;
 
+{  }
 procedure StoreNamed(V, Name, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
 var
   Map, Handler: TTagged;
@@ -423,6 +447,7 @@ begin
     Handler := FindHandler(Slot, Map);
   if Handler <> 0 then
   begin
+    { The property is there already. }
     if Handler and 1 = 0 then
     begin
       PlaceSlot(V, SmiValue(Handler))^ := Value;
@@ -437,6 +462,7 @@ begin
   StoreNamedSlow(V, Name, Value, Slot, IsStrict);
 end;
 
+{  }
 procedure StoreKeyed(V, Key, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
 const
   kThrows: array[Boolean] of TShouldThrow = (TShouldThrow.kDontThrow, TShouldThrow.kThrowOnError);
@@ -459,6 +485,7 @@ begin
           Elements.Items[Index] := Value;
           Exit;
         end;
+        { a[a.length] = x is what push() does. }
         if (Map.InstanceType = TInstanceType.JS_ARRAY) and (PJSArray(At(V)).Length = Key) and IsFastArray(V) and
           IsLengthWritable(V) and (TMapFlag.kIsExtensible in Map.Flags) then
         begin
@@ -483,6 +510,7 @@ begin
   SetProperty(V, ToPropertyKey(Key), Value, V, kThrows[IsStrict]);
 end;
 
+{ For the names in an object literal. Unlike an assignment this never asks the prototypes. }
 procedure DefineNamedOwn(V, Name, Value: TTagged; Slot: PTagged);
 var
   Map, Handler: TTagged;
@@ -513,6 +541,7 @@ end;
 
 { --- variables of scripts --- }
 
+{ let, const and class of all scripts of the page are in one table: name, context, place. }
 function FindScriptVariable(Name: TTagged): TTagged;
 var
   Table: TTagged;
@@ -525,6 +554,7 @@ begin
   Result := FixedArray(Table).Items[Entry + kEntryValue];
 end;
 
+{ Enters the new ones of a script that is about to run. }
 procedure AddScriptContext(Context: TTagged);
 var
   Info: PScopeInfo;
@@ -561,7 +591,8 @@ begin
   end;
 end;
 
-{ the cell of a property of the global object, or 0 if it is anything else than one with a value }
+{ Every property of the global object has a small cell of its own that holds the value. A script that knows the cell
+  need not look for the name again. }
 function FindCell(Name: TTagged): TTagged;
 var
   D: TTagged;
@@ -576,6 +607,7 @@ begin
     Result := 0;
 end;
 
+{  }
 function LoadGlobal(Name: TTagged; Slot: PTagged; IsInsideTypeof: Boolean): TTagged;
 var
   Found: TTagged;
@@ -594,6 +626,7 @@ begin
       if Result <> TheHoleValue then
         Exit;
     end;
+  { Variables of scripts come before properties of the global object. }
   Found := FindScriptVariable(Name);
   if Found <> 0 then
   begin
@@ -614,11 +647,13 @@ begin
   Key := KeyOfName(Name);
   if HasProperty(Native(TNativeSlot.sGlobalObject), Key) then
     Exit(GetProperty(Native(TNativeSlot.sGlobalObject), Key, Native(TNativeSlot.sGlobalProxy)));
+  { typeof is the only way to ask for a name that may not be there. }
   if not IsInsideTypeof then
     ThrowError(TErrorKind.kReferenceError, TMessageTemplate.kNotDefined, Name);
   Result := UndefinedValue;
 end;
 
+{  }
 procedure StoreGlobal(Name, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
 const
   kThrows: array[Boolean] of TShouldThrow = (TShouldThrow.kDontThrow, TShouldThrow.kThrowOnError);
@@ -673,6 +708,7 @@ begin
     end;
     Slot^ := 0;
   end;
+  { Otherwise writing to an unknown name makes a new property of the global object. }
   if IsStrict and not HasProperty(Native(TNativeSlot.sGlobalObject), KeyOfName(Name)) then
     ThrowError(TErrorKind.kReferenceError, TMessageTemplate.kNotDefined, Name);
   SetProperty(Native(TNativeSlot.sGlobalObject), KeyOfName(Name), Value, Native(TNativeSlot.sGlobalProxy),
@@ -681,6 +717,8 @@ end;
 
 { --- names with # --- }
 
+{ #x is a symbol that nobody else can get hold of. If the object does not have it, that is an error and not undefined. A
+  brand is a mark on objects of a class that has private methods. }
 function LoadPrivate(V, Symbol: TTagged): TTagged;
 var
   P: TOwnProperty;
@@ -705,6 +743,8 @@ begin
   P.Slot^ := Value;
 end;
 
+{ Two fields of the same name can only come about when a constructor returns an object that has been through it before.
+  }
 procedure DefinePrivate(V, Symbol, Value: TTagged);
 var
   P: TOwnProperty;

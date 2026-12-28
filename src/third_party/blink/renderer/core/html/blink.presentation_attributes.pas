@@ -54,6 +54,8 @@ type
   Kw = TCSSValueID;
   P = TCSSPropertyID;
 
+  { Collects for one element what its attributes say, such as bgcolor and align, as if it stood in a style sheet. Rules
+    of a style sheet go before it. }
   TCollector = record
     Element: TElement;
     Context: TCSSParserContext;
@@ -149,7 +151,8 @@ begin
   end;
 end;
 
-{ what browsers have always made of any text }
+{ Any other letter counts as a 0, the text is cut in three equal parts, and of each the first two digits that matter are
+  taken. So even "chucknorris" is a colour. }
 function LegacyColor(const Text: UnicodeString): TColor;
 const kMaxLength = 128;
 var
@@ -190,6 +193,7 @@ begin
   Result := TColor.FromRGB(Component(Red), Component(Green), Component(Blue));
 end;
 
+{ The colour of an attribute such as bgcolor. The usual ones with a # and the names are tried first. }
 function ParseLegacyColor(const Text: UnicodeString; out Color: TColor): Boolean;
 var Name: UnicodeString;
 begin
@@ -268,6 +272,7 @@ begin
   AddKeywords(kBorderStyles, Kw.kSolid);
 end;
 
+{ "auto" says that the picture's own ratio counts as soon as it is loaded. Until then this keeps the room for it. }
 procedure TCollector.AddAspectRatio(Width, Height: Double);
 var List: TCSSValueList;
 begin
@@ -310,6 +315,7 @@ end;
 
 { --- each kind of element }
 
+{ Attributes that every element has. }
 procedure TCollector.CollectGlobal(const Attr: TAttribute);
 var Text: UnicodeString;
 begin
@@ -387,6 +393,7 @@ begin
   end;
 end;
 
+{ An <embed> or an <object>. }
 procedure TCollector.CollectPlugin(const Attr: TAttribute);
 begin
   case Attr.Name.Impl.HTMLAttr of
@@ -402,6 +409,7 @@ begin
   end;
 end;
 
+{ type=image is like an <img>. }
 procedure TCollector.CollectInput(const Attr: TAttribute);
 var IsImage: Boolean;
 begin
@@ -413,6 +421,7 @@ begin
   end;
 end;
 
+{ A <hr>. It is drawn as the border of an empty box, so its height is without the two lines of that. }
 procedure TCollector.CollectRule(const Attr: TAttribute);
 const kGray = 128;
 var
@@ -481,6 +490,7 @@ begin
   Result := Value;
 end;
 
+{ <font size color face>. }
 procedure TCollector.CollectFont(const Attr: TAttribute);
 const
   kSizes: array[1..7] of TCSSValueID = (TCSSValueID.kXSmall, TCSSValueID.kSmall, TCSSValueID.kMedium,
@@ -500,6 +510,7 @@ begin
   end;
 end;
 
+{ The type of a list or of an item. In an <ol> small and capital letters are not the same. }
 procedure TCollector.CollectListType(const Text: UnicodeString; IsItem: Boolean);
 begin
   if (IsItem or (Element.HTMLTag = kOlTag)) and (Length(Text) = 1) then
@@ -556,6 +567,7 @@ begin
   else Result := Same(Text, 'void');
 end;
 
+{ rules="..." says where a table has lines between the cells. }
 function ParseTableRules(const Text: UnicodeString): TTableRules;
 begin
   if Same(Text, 'none') then Result := TTableRules.kNone
@@ -566,6 +578,7 @@ begin
   else Result := TTableRules.kUnset;
 end;
 
+{ What the cells need to know: their lines and their padding are attributes of the table. }
 function AttributesOfTable(Table: TElement): TTableAttributes;
 var
   Item: PAttribute;
@@ -599,6 +612,7 @@ var
 begin
   Text := UnicodeString(Attr.Value);
   case Attr.Name.Impl.HTMLAttr of
+    { A width of 0 counts as none. }
     kWidthAttr: AddLength(P.kWidth, Text, True, False);
     kHeightAttr: AddLength(P.kHeight, Text);
     kBorderAttr:
@@ -633,6 +647,7 @@ begin
   end;
 end;
 
+{ Cells, rows, groups of rows and columns. }
 procedure TCollector.CollectTablePart(const Attr: TAttribute);
 var Text: UnicodeString;
 begin
@@ -693,6 +708,7 @@ begin
   end;
 end;
 
+{ Goes to the right one of the others by the element. What none of them knows may still be a global attribute. }
 procedure TCollector.CollectHTML(const Attr: TAttribute);
 var
   Text: UnicodeString;
@@ -785,6 +801,7 @@ end;
 
 { --- SVG and MathML }
 
+{ Most attributes of SVG are properties of CSS with the same name. }
 function SVGAttributeProperty(Attr: TSVGAttr): TCSSPropertyID;
 begin
   case Attr of
@@ -911,6 +928,7 @@ begin
     else AddKeyword(P.kWhiteSpaceCollapse, Kw.kCollapse);
     AddKeyword(P.kTextWrapMode, Kw.kNowrap);
   end;
+  { The others all have no namespace. }
   if not Attr.NamespaceURI.IsEmpty then Exit;
   if Attr.Name.Impl.SVGAttr = kSVGLangAttr then
   begin
@@ -994,6 +1012,7 @@ end;
 
 { --- what others see }
 
+{ All that the attributes of an element say, as a list of properties. Nil if they say nothing. }
 function PresentationAttributeStyle(Element: TElement; Context: TCSSParserContext): TCSSPropertyValueSet;
 var
   Collector: TCollector;
@@ -1004,6 +1023,7 @@ begin
   if Attributes.Size = 0 then Exit(nil);
   Collector := Default(TCollector);
   Collector.Element := Element;
+  { In SVG a length needs no unit. }
   if Element.IsSVGElement then Collector.Context := Context.WithMode(TCSSParserMode.kSVGAttributeMode)
   else Collector.Context := Context.WithMode(TCSSParserMode.kHTMLStandardMode);
   for I := 0 to Attributes.Size - 1 do
@@ -1014,6 +1034,7 @@ begin
   Result := TCSSPropertyValueSet.Create(Collector.Style, Collector.Context.Mode);
 end;
 
+{ The width and height of the <source> that a <picture> has chosen. They take the place of those of its <img>. }
 function SizeStyleOfSource(Source: TElement): TCSSPropertyValueSet;
 var
   Collector: TCollector;
@@ -1030,12 +1051,15 @@ begin
   Result := TCSSPropertyValueSet.Create(Collector.Style, TCSSParserMode.kHTMLQuirksMode);
 end;
 
+{ Or nil if there is none. }
 function ParentTable(Element: TElement): TElement;
 begin
   Result := Element.ParentElement;
   while (Result <> nil) and (Result.HTMLTag <> kTableTag) do Result := Result.ParentElement;
 end;
 
+{ What an element gets from the attributes of the table around it. Without rules and border it is only the padding of
+  the cells. }
 function AdditionalPresentationAttributeStyle(Element: TElement): TCSSPropertyValueSet;
 var
   Collector: TCollector;
@@ -1112,6 +1136,7 @@ begin
     Result := TCSSPropertyValueSet.Create(Collector.Style, TCSSParserMode.kHTMLQuirksMode);
 end;
 
+{ A <bdi> has dir="auto" unless it says otherwise. }
 function HasDirectionAuto(Element: TElement): Boolean;
 var Text: UnicodeString;
 begin

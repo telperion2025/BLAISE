@@ -41,6 +41,7 @@ type
   Kw = TCSSValueID;
   P = TCSSPropertyID;
 
+{ kInvalid if it is no keyword. }
 function WordOf(Value: TCSSValue): TCSSValueID;
 begin
   if Value is TCSSIdentifierValue then Result := TCSSIdentifierValue(Value).ValueID else Result := Kw.kInvalid;
@@ -58,6 +59,7 @@ end;
 
 { --- lengths and widths }
 
+{ From the value in the rule to the one in the style. }
 function ConvertLength(State: TStyleResolverState; Value: TCSSValue): TLength;
 begin
   if Value is TCSSPrimitiveValue then
@@ -87,6 +89,7 @@ begin
   Result := Floor(EnsureRange(Width, 0, 33554431));
 end;
 
+{ thin, medium and thick are 1, 3 and 5 pixels. }
 function ConvertBorderWidth(State: TStyleResolverState; Value: TCSSValue): Single;
 begin
   case WordOf(Value) of
@@ -98,6 +101,7 @@ begin
   Result := ClampLineWidth(Result);
 end;
 
+{ This one may be below 0. }
 function ConvertOutlineOffset(State: TStyleResolverState; Value: TCSSValue): Single;
 var Offset: Double;
 begin
@@ -106,6 +110,8 @@ begin
   if Offset < 0 then Result := -Result;
 end;
 
+{ A number stays relative, and so do children compute theirs from their own size. A percentage becomes a length at once.
+  }
 function ConvertLineHeight(State: TStyleResolverState; Value: TCSSValue): TLength;
 var
   Primitive: TCSSPrimitiveValue;
@@ -160,6 +166,7 @@ end;
 
 { --- lists of words }
 
+{ The items of a list, or the value itself as the only one. }
 procedure Collect(Value: TCSSValue; out Words: TCSSValues);
 var I: SizeInt;
 begin
@@ -298,6 +305,8 @@ begin
   Result := List;
 end;
 
+{ Text that is put before or after an element with "content". What stands behind a slash is for people who cannot see
+  it. }
 function ComputeContent(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   Outer, Joined: TCSSValueList;
@@ -367,6 +376,7 @@ begin
   if IsOpen then Result := TCSSValueList.SpaceSeparatedOf([Word(Kw.kOpen), Result]);
 end;
 
+{ "reverse" is auto and half a turn. }
 function ComputeOffsetRotate(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   Words: TCSSValues;
@@ -389,6 +399,7 @@ begin
   if IsAuto then Result := TCSSValueList.SpaceSeparatedOf([Word(Kw.kAuto), Result]);
 end;
 
+{ Always as two numbers, even if only one was given. }
 function ComputeAspectRatio(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   Words, Numbers: TCSSValues;
@@ -419,6 +430,7 @@ begin
   if HasAuto then Result := TCSSValueList.SpaceSeparatedOf([Word(Kw.kAuto), Slashed]) else Result := Slashed;
 end;
 
+{ Angles are kept in quarters of a degree. }
 function ComputeFontStyle(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   List: TCSSValueList;
@@ -436,7 +448,7 @@ begin
   Result := TCSSFontStyleRangeValue.Create(TCSSPrimitiveValue(NumberValue(Angle, TUnitType.kDegrees)), nil);
 end;
 
-{ both have four letters }
+{ Compares two tags of features letter by letter. }
 function IsBefore(const A, B: TAtomicString): Boolean;
 var
   Left, Right: UnicodeString;
@@ -449,7 +461,8 @@ begin
   Result := False;
 end;
 
-{ in the order of their tags. Of those with the same tag only the last counts }
+{ Sorted by their tags, and of several with the same tag only the last stays. Computed values are compared as text by
+  scripts, so the order matters. }
 function ComputeFontFeatures(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   Source, List: TCSSValueList;
@@ -470,6 +483,7 @@ begin
   begin
     Tag := TCSSFontFeatureValue(Source[I]).Tag;
     J := 0;
+    { Sorted by insertion, because there are hardly ever more than a few. }
     while (J < Count) and IsBefore(Tags[J], Tag) do Inc(J);
     if (J = Count) or (Tags[J] <> Tag) then
     begin
@@ -544,6 +558,7 @@ begin
   if Count = 1 then Result := List[0] else Result := List;
 end;
 
+{ Words in a fixed order. All four that switch something off are none. }
 function ComputeLigatures(Value: TCSSValue): TCSSValue;
 begin
   Result := InOrder(Value, [Kw.kNoCommonLigatures, Kw.kCommonLigatures, Kw.kNoDiscretionaryLigatures,
@@ -574,6 +589,7 @@ begin
   Result := List;
 end;
 
+{ In a fixed order, and with the short words strict and content where they say the same. }
 function ComputeContain(Value: TCSSValue): TCSSValue;
 var Text: UnicodeString;
 begin
@@ -590,6 +606,8 @@ function InsetOf(State: TStyleResolverState; Value: TCSSBasicShapeBoxValue): TCS
 var
   Resolver: TCSSLengthResolver;
 
+  { The distance of one edge from the edge of the box. The right and lower ones are given from the left and top, so that
+    they are taken from 100 percent. Size is what an xywh() adds. }
   function Side(Edge: TCSSValue; IsEnd: Boolean; Size: TCSSValue = nil): TCSSValue;
   var Length: TLength;
   begin
@@ -634,6 +652,7 @@ var
   Command: TCSSShapeCommand;
   I: SizeInt;
 
+  { A place or a control point. Radius and angle are computed as usual. }
   function Place(Value: TCSSValue): TCSSValue;
   begin
     if Value = nil then Exit(nil);
@@ -656,6 +675,8 @@ begin
   Result := TCSSShapeValue.Create(Shape.IsEvenOdd, Place(Shape.Origin), Commands);
 end;
 
+{ Shapes of clip-path and its like. A path takes the form in which its places are absolute, and the center of an ellipse
+  becomes lengths. }
 function ComputeShape(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   List: TCSSValueList;
@@ -688,6 +709,7 @@ end;
 { the boxes that need not be said are left out }
 function ComputeBorderShape(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 
+  { Box is the one that is taken when none is said. }
   function Without(Shape: TCSSValue; Box: TCSSValueID): TCSSValue;
   begin
     if not (Shape is TCSSValuePair) then Exit(ComputeShape(State, Shape));
@@ -704,6 +726,7 @@ begin
   else Result := Without(Value, Kw.kHalfBorderBox);
 end;
 
+{ step-start and step-end are other names of steps(1, start) and steps(1). }
 function ComputeTimingFunctions(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   Source, List: TCSSValueList;
@@ -795,6 +818,7 @@ begin
         else if Primitive.IsPercentage then Amount := Primitive.ComputePercentage(State.Lengths) / 100
         else Amount := Primitive.ComputeNumber(State.Lengths);
         case Source.FunctionType of
+          { These may be more than the whole. The others are cut at 1. }
           Kw.kBrightness, Kw.kSaturate, Kw.kContrast: ;
           else Amount := Max(0, Min(Amount, 1));
         end;
@@ -819,6 +843,8 @@ begin
   end;
 end;
 
+{ Widths of rules between columns, snapped to whole pixels of the screen as those of borders are. There may be a list
+  with repeat() in it. }
 function ComputeLineWidths(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   List: TCSSValueList;
@@ -839,6 +865,7 @@ begin
   Result := State.Computer.Compute(Value, False);
 end;
 
+{ A reflection without a mask says none. }
 function ComputeReflection(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   Reflection: TCSSReflectValue;
@@ -873,6 +900,7 @@ begin
   end;
 end;
 
+{ The names with -webkit- are given as the ones that became standard. }
 function ComputeCursor(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   List: TCSSValueList;
@@ -910,6 +938,8 @@ begin
   Result := State.Computer.Compute(Value, False);
 end;
 
+{ The computed value of a property: what a script sees, and what children inherit. Most need only the general way at the
+  end, and the ones above have rules of their own for it. }
 function ComputeValueOf(ID: TCSSPropertyID; State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 begin
   case ID of
@@ -970,6 +1000,8 @@ end;
 
 { --- the properties that are more than a field }
 
+{ display as one of the values of an enumeration. A single word is the usual case. Several, such as inline flow-root,
+  name what is outside and what is inside separately. }
 function DisplayOf(Value: TCSSValue): TDisplay;
 var
   Words: TCSSValues;
@@ -977,6 +1009,7 @@ var
   Inside: TCSSValueID;
   IsBlock, IsInline, IsItem: Boolean;
 
+  { IsBlock was found out by then. }
   function Choose(Block, Inline_: TDisplay): TDisplay;
   begin
     if IsBlock then Result := Block else Result := Inline_;
@@ -1024,6 +1057,7 @@ begin
       Kw.kListItem: IsItem := True;
       else Inside := WordOf(Item);
     end;
+  { A list item is a block unless something else is said. }
   if IsItem then
   begin
     IsBlock := not IsInline;
@@ -1041,17 +1075,20 @@ begin
   end;
 end;
 
+{ The colour is kept twice: as the value that a script sees, and as the colour that currentcolor stands for. }
 procedure SetColor(Style: TComputedStyle; const Color: TColor);
 begin
   Style.SetColor(TCSSColor.Create(Color));
   Style.SetCurrentColor(Color);
 end;
 
+{ Black, or white where the page is dark. }
 function InitialColor(Style: TComputedStyle): TColor;
 begin
   Result := ColorFromKeyword(Kw.kCanvastext, Style.DarkColorScheme);
 end;
 
+{ currentcolor in the property color itself is the colour of the parent, so it is the same as inherit. }
 procedure ApplyColor(State: TStyleResolverState; Value: TCSSValue);
 var
   Parent: TColor;
@@ -1106,6 +1143,8 @@ begin
   Result := Power(0.71, B - A);
 end;
 
+{ The size that font-size asks for. A word such as large is kept as a word too, because what it means depends on the
+  family: monospace is smaller by default. IsAbsolute says that the user's own default had no part in it. }
 function ConvertFontSize(State: TStyleResolverState; Value: TCSSValue): TFontSize;
 var
   Parent: TFontSize;
@@ -1126,6 +1165,7 @@ begin
     Result.IsAbsolute := True;
     Exit;
   end;
+  { The eight steps are numbered from 1. The table for them is with the font builder. }
   ID := WordOf(Value);
   case ID of
     Kw.kXxSmall: Result.Keyword := 1;
@@ -1159,10 +1199,13 @@ begin
       (Literal.UnitType = TUnitType.kRems);
   end
   else Result.IsAbsolute := True;
+  { Else it is a calc() with percentages, which count from the size of the parent. }
   if Primitive.IsLength then Result.Value := Primitive.ComputeLength(State.Unzoomed)
   else Result.Value := Primitive.ConvertToLength(State.Unzoomed).AsCalculationValue.Evaluate(Parent.Value);
 end;
 
+{ A number from 1 to 1000, in quarters as the original keeps it. The steps of bolder and lighter are given by the
+  standard as a table: https://www.w3.org/TR/css-fonts-4/#relative-weights }
 function ConvertFontWeight(State: TStyleResolverState; Value: TCSSValue): Single;
 var Parent: Single;
 begin
@@ -1185,6 +1228,7 @@ begin
   end;
 end;
 
+{ The width of the letters in percent of the normal one. }
 function ConvertFontStretch(State: TStyleResolverState; Value: TCSSValue): Single;
 begin
   if Value is TCSSPrimitiveValue then
@@ -1202,6 +1246,7 @@ begin
   end;
 end;
 
+{ A list with a single family. }
 function FontFamilyOf(const Name: UnicodeString): TCSSValue;
 var List: TCSSValueList;
 begin
@@ -1210,6 +1255,7 @@ begin
   Result := List;
 end;
 
+{ What Chromium takes on Linux when nobody has chosen a font. }
 function InitialFontFamily: TCSSValue; inline;
 begin
   Result := FontFamilyOf('Times New Roman');
@@ -1217,6 +1263,8 @@ end;
 
 { --- text-align }
 
+{ match-parent takes over what start and end meant in the parent, even if the direction is another one here. The word
+  -internal-center is that of <th>, which gives way to any alignment that was inherited. }
 function ConvertTextAlign(State: TStyleResolverState; Value: TCSSValue): TCSSValueID;
 var
   Parent: TComputedStyle;
@@ -1240,6 +1288,8 @@ end;
 
 { --- one part of a property that holds several }
 
+{ Changes one part and leaves the others. The Index counts from 0. The value itself is not changed, since other styles
+  may share it, but replaced by a new one. }
 procedure SetPart(State: TStyleResolverState; ID: TCSSPropertyID; Index: SizeInt; Value: TCSSValue);
 var
   Old: TCSSValue;
@@ -1268,6 +1318,7 @@ begin
   State.Style.SetValue(ID, List);
 end;
 
+{ Reads one part. One that is not said is 0, such as the third of transform-origin. }
 function PartOf(Style: TComputedStyle; ID: TCSSPropertyID; Index: SizeInt): TCSSValue;
 var
   Value: TCSSValue;
@@ -1313,6 +1364,7 @@ var
   var
     Quad: TCSSQuadValue;
 
+    { Is it a plain length? A number or a percentage says nothing about the border itself. }
     function IsFixed(Side: TCSSValue; out Width: Single): Boolean;
     var
       Primitive: TCSSPrimitiveValue;
@@ -1362,6 +1414,7 @@ end;
 
 { --- numbers }
 
+{ Properties whose value is a number without a unit in the style. Most are cut to the range that they may have. }
 function ConvertNumber(ID: TCSSPropertyID; State: TStyleResolverState; Value: TCSSValue): Single;
 var Primitive: TCSSPrimitiveValue;
 begin
@@ -1385,6 +1438,7 @@ begin
   end;
 end;
 
+{ Properties that are whole numbers. }
 function ConvertInteger(ID: TCSSPropertyID; State: TStyleResolverState; Value: TCSSValue): LongInt;
 begin
   { none of -webkit-line-clamp }
@@ -1396,6 +1450,8 @@ begin
   end;
 end;
 
+{ How deep in fractions and exponents an element of a formula is. auto-add counts one deeper, but only within a parent
+  that is set compactly, and add(n) counts n deeper. }
 procedure ApplyMathDepth(State: TStyleResolverState; Value: TCSSValue);
 var Parent, Depth: LongInt;
 begin
@@ -1416,7 +1472,7 @@ end;
 
 { --- applying }
 
-{ words that mean the same as another }
+{ Older names of the same thing, from the time when the browsers each had their own. }
 function CanonicalWord(ID: TCSSPropertyID; Word: TCSSValueID): TCSSValueID;
 begin
   Result := Word;
@@ -1449,6 +1505,8 @@ begin
   end;
 end;
 
+{ Sets a property to a value of its own, which is not initial or inherit. The few with special rules come first. For all
+  others the table of fields says what kind of thing the style keeps. }
 procedure ApplyValue(ID: TCSSPropertyID; State: TStyleResolverState; Value: TCSSValue);
 var
   Style: TComputedStyle;
@@ -1509,6 +1567,7 @@ begin
       end;
       Field := FieldOf(ID);
       { font: menu }
+      { A system font has nothing to say about these, so they are as at the beginning. }
       if (Value is TCSSPendingSystemFontValue) and (Field.Kind <> TStyleFieldKind.kNoField) and
         (State.Settings.InitialStyle <> nil) then
       begin
@@ -1526,6 +1585,7 @@ begin
   end;
 end;
 
+{ The value a property has when nobody says anything. It is copied from the initial style, which was made once. }
 procedure ApplyInitial(ID: TCSSPropertyID; State: TStyleResolverState);
 var
   Style, Initial: TComputedStyle;
@@ -1568,6 +1628,7 @@ begin
   end;
 end;
 
+{ The value of the parent. }
 procedure ApplyInherit(ID: TCSSPropertyID; State: TStyleResolverState);
 var
   Style, Parent: TComputedStyle;
@@ -1635,6 +1696,8 @@ end;
 type
   TWideKind = (kNone, kIsInitial, kIsInherited);
 
+{ Is it initial, inherit or unset, and what does unset mean for this property? At the root there is nobody to inherit
+  from. }
 function WideKind(Value: TCSSValue; State: TStyleResolverState; IsInherited: Boolean): TWideKind;
 begin
   if not (Value is TCSSWideKeywordValue) then Exit(TWideKind.kNone);
@@ -1647,6 +1710,7 @@ begin
   if State.ParentStyle = nil then Result := TWideKind.kIsInitial;
 end;
 
+{ Sets a property, whatever kind of value it is. This is what the cascade calls. }
 procedure ApplyProperty(ID: TCSSPropertyID; State: TStyleResolverState; Value: TCSSValue);
 begin
   case WideKind(Value, State, TCSSPropertyFlag.kInherited in PropertyData(ID).Flags) of
@@ -1658,6 +1722,8 @@ end;
 
 { --- properties that the page made }
 
+{ Sets a custom property. One without registration keeps its text as it is. One that the page registered with a syntax
+  is parsed and computed here, and falls back to the parent or its initial value if it does not fit. }
 procedure ApplyCustomProperty(const Name: TAtomicString; State: TStyleResolverState; Value: TCSSValue);
 var
   Registration: TPropertyRegistration;
@@ -1667,6 +1733,7 @@ var
   Context: TCSSParserContext;
   Component: TCSSSyntaxComponent;
 
+  { One without registration has no initial value, so its variable stays empty. }
   procedure SetInitial;
   begin
     Variable := Default(TStyleVariable);
@@ -1734,6 +1801,8 @@ end;
 
 { --- the first style }
 
+{ The style with all properties at their initial values. All others are made as copies of it. The initial values stand
+  as text in the table of fields and go through the same parser as those of a page. }
 function CreateInitialStyle(const Settings: TStyleSettings): TComputedStyle;
 var
   State: TStyleResolverState;
@@ -1767,6 +1836,7 @@ begin
       if Value = nil then Value := Word(CssValueKeywordID(TStringView.Create(UnicodeString(FieldOf(ID).Initial))));
       Assert(not (Value is TCSSIdentifierValue) or (WordOf(Value) <> Kw.kInvalid),
         GetCSSPropertyName(ID) + ': ' + FieldOf(ID).Initial);
+      { Nothing else is special here. }
       case ID of
         { the word stays, as this one is not zoomed: it is always 3 pixels of the screen }
         P.kColumnRuleWidth, P.kRowRuleWidth: Result.SetValue(ID, Value);

@@ -174,6 +174,7 @@ begin
   if Result <> nil then Stream.ConsumeWhitespace;
 end;
 
+{ A layer without a name has one part, which is the empty name. }
 function UnnamedLayer: TLayerName;
 begin
   Result := nil;
@@ -193,6 +194,8 @@ begin
   if Name <> nil then Result := Name.Value;
 end;
 
+{ "from", "to", percentages, or places on the way of a scrolled element such as "entry 20%". nil if one of them is
+  wrong. }
 function ConsumeKeyframeKeyList(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TKeyframeOffsets;
 var Key: TKeyframeOffset; Token: PCSSParserToken; Range: TCSSIdentifierValue; Percent: TCSSPrimitiveValue;
 begin
@@ -254,7 +257,8 @@ begin
   Result := True;
 end;
 
-{ which rules may come after Rule at the top level }
+{ @charset must be the first, then come @import and then @namespace. Only the statement form of @layer may be among
+  them. }
 procedure UpdateAllowedRules(Rule: TStyleRuleBase; var Allowed: TCSSAtRuleIDs; var SeenImportOrNamespace: Boolean);
 begin
   Exclude(Allowed, A.kCharset);
@@ -277,6 +281,7 @@ begin
   FSheet := Sheet;
 end;
 
+{ What was read into FProperties from First on, as the declarations of a rule. }
 function TCSSParserImpl.TakeProperties(Mode: TCSSParserMode; First: SizeInt): TCSSPropertyValueSet;
 begin
   Result := TCSSPropertyValueSet.Create(FProperties, Mode, First);
@@ -289,6 +294,7 @@ begin
   Rules[High(Rules)] := Rule;
 end;
 
+{ What the reader of the selectors must know about the rule around them. }
 function TCSSParserImpl.SelectorOptions(NestingType: TCSSNestingType; Parent: TStyleRule): TSelectorParserOptions;
 begin
   Result.Context := Context;
@@ -312,6 +318,7 @@ begin
     Stream.Consume;
 end;
 
+{ For rules that end with a semicolon. With anything else the rule is dropped. }
 function TCSSParserImpl.ConsumeEndWithoutBlock(var Stream: TCSSParserTokenStream): Boolean;
 begin
   Stream.ConsumeWhitespace;
@@ -320,6 +327,7 @@ begin
   if Result then Stream.Consume else ConsumeErroneousAtRule(Stream);
 end;
 
+{ For rules that go on with a brace, which is not taken yet. }
 function TCSSParserImpl.ConsumeEndWithBlock(var Stream: TCSSParserTokenStream): Boolean;
 begin
   Stream.ConsumeWhitespace;
@@ -330,6 +338,8 @@ end;
 
 { --- lists of rules --- }
 
+{ All rules of a sheet, or of a group such as @media that is not within a style rule. Each routine for a rule goes to
+  its end even if the rule is wrong, and gives nil then: so one mistake costs one rule. }
 procedure TCSSParserImpl.ConsumeRuleList(var Stream: TCSSParserTokenStream; IsTopLevel: Boolean; NestingType:
   TCSSNestingType; Parent: TStyleRule; var Rules: TStyleRules);
 var
@@ -365,6 +375,7 @@ begin
   end;
 end;
 
+{ The @ and the name are gone already. }
 function TCSSParserImpl.ConsumeAtRule(ID: TCSSAtRuleID; var Stream: TCSSParserTokenStream; Allowed: TCSSAtRuleIDs;
   NestingType: TCSSNestingType; Parent: TStyleRule): TStyleRuleBase;
 var Name: UnicodeString; IsIdent: Boolean; Families: TCSSValue;
@@ -443,6 +454,7 @@ end;
 
 { --- groups --- }
 
+{ Within a style rule there may also be declarations between the rules. }
 function TCSSParserImpl.ConsumeGroup(var Stream: TCSSParserTokenStream; NestingType: TCSSNestingType; Parent:
   TStyleRule): TStyleRules;
 var Guard: TCSSParserTokenStream.TBlockGuard;
@@ -455,6 +467,7 @@ begin
     ConsumeRuleList(Stream, False, NestingType, Parent, Result);
 end;
 
+{ The reader of the queries is told to end at the brace or semicolon, so that a mistake in them goes no further. }
 function TCSSParserImpl.ConsumeMediaRule(var Stream: TCSSParserTokenStream; NestingType: TCSSNestingType; Parent:
   TStyleRule): TStyleRuleBase;
 var ToBrace, ToSemicolon: TCSSParserTokenStream.TBoundary; Queries: TMediaQuerySet;
@@ -469,6 +482,8 @@ begin
   Result := TStyleRuleMedia.Create(Queries, ConsumeGroup(Stream, NestingType, Parent));
 end;
 
+{ The condition is worked out here, once: what the browser can do does not change. The rules in it are kept even if it
+  is false, since scripts can see them. }
 function TCSSParserImpl.ConsumeSupportsRule(var Stream: TCSSParserTokenStream; NestingType: TCSSNestingType; Parent:
   TStyleRule): TStyleRuleBase;
 var Start, Finish: LongInt; Supported: TSupportsResult; Text: UnicodeString;
@@ -488,6 +503,7 @@ begin
     ConsumeGroup(Stream, NestingType, Parent));
 end;
 
+{ A wrong condition makes the whole rule wrong, which is different from @media. }
 function TCSSParserImpl.ConsumeContainerRule(var Stream: TCSSParserTokenStream; NestingType: TCSSNestingType; Parent:
   TStyleRule): TStyleRuleBase;
 var Queries: TContainerQueries;
@@ -502,6 +518,7 @@ begin
   Result := TStyleRuleContainer.Create(Queries, ConsumeGroup(Stream, NestingType, Parent));
 end;
 
+{ @layer a, b; only says the order. With braces it has rules, and then it may be without a name. }
 function TCSSParserImpl.ConsumeLayerRule(var Stream: TCSSParserTokenStream; NestingType: TCSSNestingType; Parent:
   TStyleRule): TStyleRuleBase;
 var Names: TLayerNames; Name: TLayerName; IsStatement: Boolean;
@@ -537,7 +554,7 @@ begin
   Result := TStyleRuleLayerBlock.Create(Name, ConsumeGroup(Stream, NestingType, Parent));
 end;
 
-{ (from) to (to). nil if there is neither }
+{  }
 function TCSSParserImpl.ConsumeStyleScope(var Stream: TCSSParserTokenStream; NestingType: TCSSNestingType; Parent:
   TStyleRule): TStyleScope;
 
@@ -562,6 +579,7 @@ begin
   if FromList <> nil then
   begin
     None.Clear;
+    { A rule with no declarations, so that a nested & in the scope has something it can stand for. }
     FromRule := TStyleRule.Create(FromList, TCSSPropertyValueSet.Create(None, kHTMLStandardMode));
   end;
   Stream.EnsureLookAhead;
@@ -596,6 +614,7 @@ end;
 
 { --- other rules --- }
 
+{ @import address layer(a) supports(b) media; }
 function TCSSParserImpl.ConsumeImportRule(var Stream: TCSSParserTokenStream): TStyleRuleBase;
 var
   Address, SupportsText: UnicodeString;
@@ -640,6 +659,7 @@ begin
     Stream.EnsureLookAhead;
     Start := Stream.Offset;
     State := Stream.Save;
+    { Here a declaration needs no parentheses of its own. }
     if not ((Stream.Peek.GetType = kIdentToken) and ConsumeSupportsDeclaration(Stream)) then
     begin
       Stream.EnsureLookAhead;
@@ -665,6 +685,7 @@ begin
   Result := Import;
 end;
 
+{ @namespace prefix address; where the prefix may be missing. }
 function TCSSParserImpl.ConsumeNamespaceRule(var Stream: TCSSParserTokenStream): TStyleRuleBase;
 var Prefix: TAtomicString; URI: UnicodeString; Modifiers: TCSSUrlRequestModifiers;
 begin
@@ -680,6 +701,7 @@ begin
   Result := TStyleRuleNamespace.Create(Prefix, TAtomicString.Create(URI));
 end;
 
+{ A block that has only declarations, in which other names are known than in a style rule. }
 function TCSSParserImpl.ConsumeDescriptorBlock(var Stream: TCSSParserTokenStream; Kind: TBlockKind; Mode:
   TCSSParserMode): TCSSPropertyValueSet;
 var Guard: TCSSParserTokenStream.TBlockGuard; None: TStyleRules;
@@ -690,6 +712,7 @@ begin
   Result := TakeProperties(Mode);
 end;
 
+{ @counter-style name }
 function TCSSParserImpl.ConsumeCounterStyleRule(var Stream: TCSSParserTokenStream): TStyleRuleBase;
 var Name: TAtomicString;
 begin
@@ -704,6 +727,8 @@ begin
     kCSSCounterStyleRuleMode));
 end;
 
+{ @property --name. Without a syntax and an answer for inherits it is wrong, and without a first value too, unless the
+  syntax is "*". }
 function TCSSParserImpl.ConsumePropertyRule(var Stream: TCSSParserTokenStream): TStyleRuleBase;
 var
   Name: TAtomicString;
@@ -731,12 +756,14 @@ begin
   if Value <> nil then
   begin
     Initial := Syntax.Parse(TCSSUnparsedDeclarationValue(Value).Data.Text, Context);
+    { The first value is the same everywhere, so it cannot depend on a font as 1em does. }
     if (Initial = nil) or not IsComputationallyIndependent(Initial) then Exit;
   end
   else if not Syntax.IsUniversal then Exit;
   Result := TStyleRuleProperty.Create(Name, Properties, Syntax, Inherits_, Initial);
 end;
 
+{ A name may be in quotes, and then it may even be one of the words that are reserved. }
 function TCSSParserImpl.ConsumeKeyframesRule(var Stream: TCSSParserTokenStream; IsVendorPrefixed: Boolean):
   TStyleRuleBase;
 var
@@ -772,6 +799,7 @@ begin
   Result := TStyleRuleKeyframes.Create(Name, IsVendorPrefixed, Rules);
 end;
 
+{ One block of @keyframes. A wrong one is skipped together with its block. }
 function TCSSParserImpl.ConsumeKeyframe(var Stream: TCSSParserTokenStream): TStyleRuleBase;
 var Keys: TKeyframeOffsets; Guard: TCSSParserTokenStream.TBlockGuard; None: TStyleRules;
 begin
@@ -791,9 +819,10 @@ begin
   Result := TStyleRuleKeyframe.Create(Keys, TakeProperties(kCSSKeyframeRuleMode));
 end;
 
-{ --name(--a <length>: 1px, --b) returns type(<color> | none) }
+{ What comes before the brace of @function. It is only checked, since this port does not run these functions. }
 function TCSSParserImpl.ConsumeFunctionPrelude(var Stream: TCSSParserTokenStream): Boolean;
 
+  { A type in type(), or a single one without it. }
   function FunctionType(out Syntax: TCSSSyntaxDefinition): Boolean;
   var Guard: TCSSParserTokenStream.TRestoringBlockGuard;
   begin
@@ -809,6 +838,7 @@ function TCSSParserImpl.ConsumeFunctionPrelude(var Stream: TCSSParserTokenStream
     Result := TCSSSyntaxDefinition.ConsumeComponent(Stream, Syntax);
   end;
 
+  { Each has a name that begins with --, perhaps a type, and perhaps a value to use if none is given. }
   function Parameters: Boolean;
   var
     Guard: TCSSParserTokenStream.TBlockGuard;
@@ -844,7 +874,7 @@ begin
   Result := FunctionType(Syntax);
 end;
 
-{ after what comes before the brace }
+{  }
 function TCSSParserImpl.ConsumeOtherRule(var Stream: TCSSParserTokenStream; Kind: TOtherRuleKind; IsValid: Boolean):
   TStyleRuleBase;
 var Guard: TCSSParserTokenStream.TBlockGuard;
@@ -855,12 +885,14 @@ begin
     Exit(nil);
   end;
   if not ConsumeEndWithBlock(Stream) then Exit(nil);
+  { The block is skipped, as Guard goes to its end. }
   Guard.Enter(Stream);
   Result := TStyleRuleOther.Create(Kind);
 end;
 
 { --- style rules --- }
 
+{ A rule with selectors. Nested says that it is in another block, where it may also turn out to be a declaration. }
 function TCSSParserImpl.ConsumeStyleRule(var Stream: TCSSParserTokenStream; NestingType: TCSSNestingType; Parent:
   TStyleRule; Nested: Boolean; out InvalidRuleError: Boolean): TStyleRule;
 var
@@ -886,6 +918,7 @@ begin
   end;
   if Stream.Peek.GetType <> kLeftBraceToken then Exit;
   if IsAmbiguous and Nested then Exit;
+  { From here on it is a rule. If it is wrong, Guard skips its block. }
   Guard.Enter(Stream);
   if IsAmbiguous then Exit;
   if Selectors = nil then
@@ -900,6 +933,7 @@ begin
   Result.Properties := TakeProperties(Context.Mode);
 end;
 
+{ The declarations of the rule around it are put aside while this one is read. }
 function TCSSParserImpl.ConsumeNestedRule(ID: TCSSAtRuleID; IsAtRule: Boolean; Kind: TBlockKind; var Stream:
   TCSSParserTokenStream; NestingType: TCSSNestingType; Parent: TStyleRule; out InvalidRuleError: Boolean):
   TStyleRuleBase;
@@ -926,6 +960,7 @@ begin
   FProperties := Outer;
 end;
 
+{ Declarations that come after a nested rule count as written after it. So they become a rule of their own. }
 procedure TCSSParserImpl.EmitDeclarationsRuleIfNeeded(NestingType: TCSSNestingType; Parent: TStyleRule; StartIndex:
   SizeInt; var Rules: TStyleRules);
 var Selectors: TCSSSelectorList; Inner: TStyleRule;
@@ -936,6 +971,8 @@ begin
   Append(Rules, TStyleRuleNestedDeclarations.Create(NestingType, Inner));
 end;
 
+{ Declarations and rules, in any order. What begins with a name is first tried as a declaration. If that fails, it is
+  read again as a rule, since "a:hover" could be either. }
 procedure TCSSParserImpl.ConsumeBlockContents(var Stream: TCSSParserTokenStream; Kind: TBlockKind; NestingType:
   TCSSNestingType; Parent: TStyleRule; StartIndex: SizeInt; var Rules: TStyleRules);
 
@@ -1000,6 +1037,7 @@ end;
 
 { --- declarations --- }
 
+{ name: value. The value ends at the semicolon, for which the caller has set a boundary. }
 function TCSSParserImpl.ConsumeDeclaration(var Stream: TCSSParserTokenStream; Kind: TBlockKind): Boolean;
 var
   Name: TCSSParserToken;
@@ -1012,6 +1050,7 @@ begin
   if Stream.Peek.GetType <> kColonToken then Exit(False);
   Stream.Consume;
   Stream.EnsureLookAhead;
+  { These have descriptors, with names of their own. }
   if Kind in [TBlockKind.kFontFace, TBlockKind.kProperty, TBlockKind.kCounterStyle] then
   begin
     Descriptor := Name.ParseAsAtRuleDescriptorID;
@@ -1036,6 +1075,7 @@ begin
   Result := ParsePropertyValue(ID, Kind <> TBlockKind.kKeyframe, Stream, Context, FProperties, Place);
 end;
 
+{ A custom property. Nothing with !important is allowed in keyframes. }
 function TCSSParserImpl.ConsumeVariableValue(var Stream: TCSSParserTokenStream; const Name: TAtomicString;
   InKeyframe: Boolean): Boolean;
 var Value: TCSSValue; Data: TCSSVariableData; Options: TUnparsedOptions; IsImportant: Boolean;
@@ -1053,6 +1093,7 @@ begin
   Result := True;
 end;
 
+{ It is read as usual and then thrown away: only whether it could be read matters. }
 function TCSSParserImpl.ConsumeSupportsDeclaration(var Stream: TCSSParserTokenStream): Boolean;
 var Before: SizeInt;
 begin
@@ -1063,6 +1104,7 @@ end;
 
 { --- what others call --- }
 
+{ All rules of Text go into Sheet. }
 procedure ParseStyleSheet(const Text: UnicodeString; Sheet: TStyleSheetContents);
 var Parser: TCSSParserImpl; Stream: TCSSParserTokenStream; None: TStyleRules;
 begin
@@ -1076,6 +1118,7 @@ begin
   end;
 end;
 
+{ The attribute style. }
 function ParseInlineStyle(const Text: UnicodeString; Context: TCSSParserContext): TCSSPropertyValueSet;
 var Parser: TCSSParserImpl; Stream: TCSSParserTokenStream; None: TStyleRules;
 begin
@@ -1090,6 +1133,7 @@ begin
   end;
 end;
 
+{ One rule for insertRule(). nil if it is wrong or if there is more than one. }
 function ParseRule(const Text: UnicodeString; Context: TCSSParserContext; Namespaces: TCSSNamespaces; NestingType:
   TCSSNestingType; Parent: TStyleRule): TStyleRuleBase;
 var Parser: TCSSParserImpl; Stream: TCSSParserTokenStream; Allowed: TCSSAtRuleIDs; Unused: Boolean;
@@ -1112,6 +1156,7 @@ begin
   if not Stream.AtEnd then Result := nil;
 end;
 
+{ For CSS.supports(). }
 function ParseSupportsCondition(const Text: UnicodeString; Context: TCSSParserContext): Boolean;
 var Parser: TCSSParserImpl; Stream: TCSSParserTokenStream;
 begin
@@ -1124,6 +1169,7 @@ begin
   end;
 end;
 
+{ For supports() within if(), which takes a declaration without parentheses too. False if it is written wrongly. }
 function ConsumeSupportsTest(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; out IsSupported: Boolean):
   Boolean;
 var

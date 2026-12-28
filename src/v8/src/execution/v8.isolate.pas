@@ -88,6 +88,8 @@ var
   Innermost: PEntry;
   StackLimit: PtrUInt;
 
+{ V8 unwinds the frames of its own stack itself. Here a longjmp does it: everything between the throw and the TryRun is
+  left as it is, without any "finally" of Pascal being run. }
 procedure Throw(V: TTagged);
 var
   Entry: PEntry;
@@ -114,6 +116,7 @@ begin
   Throw(CaughtException);
 end;
 
+{ v8.messages puts the maker of the objects into ThrowErrorObject, since it is itself built on this unit. }
 procedure ThrowError(Kind: TErrorKind; Template: TMessageTemplate; A, B, C: TTagged);
 begin
   ThrowErrorObject(Kind, Template, A, B, C);
@@ -129,6 +132,7 @@ begin
   ThrowErrorObject(TErrorKind.kRangeError, Template, A, B, C);
 end;
 
+{ Entry lives in this frame, and Innermost forms a chain from it to those further out. }
 function TryRun(P: TNestedProcedure): Boolean;
 var
   Entry: TEntry;
@@ -152,6 +156,7 @@ begin
   Result := Innermost <> nil;
 end;
 
+{ The stack grows downward, so the address of a local variable says how far it has come. }
 function IsStackLow: Boolean;
 var
   Here: LongInt;
@@ -170,6 +175,7 @@ begin
   Result := StackLimit;
 end;
 
+{ Two stacks: that of the processor, of which only the limit is set, and the one for the values of the interpreter. }
 procedure InitializeStacks;
 var
   Size: PtrUInt;

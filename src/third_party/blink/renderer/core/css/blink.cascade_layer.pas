@@ -56,6 +56,7 @@ begin
   TraceVector<TCascadeLayer>(Visitor, FSubLayers);
 end;
 
+{ Name may have several parts, a.b.c. A part without a name always makes a new layer. }
 function TCascadeLayer.GetOrAddSubLayer(const Name: TLayerName): TCascadeLayer;
 var
   Part: TAtomicString;
@@ -77,6 +78,7 @@ begin
   end;
 end;
 
+{ For the tests: all layers in it, separated by commas. }
 function TCascadeLayer.ToString: UnicodeString;
 
   procedure Add(Layer: TCascadeLayer; const Prefix: UnicodeString);
@@ -101,6 +103,8 @@ end;
 
 { --- TCascadeLayerMap }
 
+{ Every style sheet has its own tree of layers. Here they become one, and each layer gets its number: what comes later
+  wins, and what is in no layer wins over all. }
 constructor TCascadeLayerMap.Create(const Roots: TVector<TCascadeLayer>);
 type
   TLayers = THashMap<TCascadeLayer, TCascadeLayer>;
@@ -151,6 +155,7 @@ begin
   for Entry in FOrder do Visitor.Trace(Entry.Key);
 end;
 
+{ For rules in no layer Layer is nil. }
 function TCascadeLayerMap.GetLayerOrder(Layer: TCascadeLayer): Word;
 begin
   if Layer = nil then Result := kImplicitOuterLayerOrder else Result := FOrder.At(Layer);

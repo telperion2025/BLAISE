@@ -41,6 +41,7 @@ begin
   Result := (C = #13) or (C = #10) or (C = #12);
 end;
 
+{ What a name may begin with. Everything beyond ASCII is allowed. }
 function IsNameStartCodePoint(C: WideChar): Boolean;
 begin
   Result := IsAsciiAlpha(C) or (C = '_') or not IsAscii(C);
@@ -51,11 +52,13 @@ begin
   Result := IsNameStartCodePoint(C) or IsAsciiDigit(C) or (C = '-');
 end;
 
+{ A backslash before a line end is no escape. }
 function TwoCharsAreValidEscape(First, Second: WideChar): Boolean;
 begin
   Result := (First = '\') and not IsCSSNewLine(Second);
 end;
 
+{ Can it be written as a name without escapes? }
 function IsCSSTokenizerIdentifier(const S: TStringView): Boolean;
 var
   I: LongInt;
@@ -68,6 +71,7 @@ begin
   Result := True;
 end;
 
+{ Several names, as those of a font family. }
 function IsCSSTokenizerIdentSequence(const S: TStringView): Boolean;
 var
   I, Start: LongInt;
@@ -82,6 +86,7 @@ begin
   Result := True;
 end;
 
+{ The escape by number. The space at the end belongs to it. }
 procedure SerializeAsCodePoint(C: LongInt; var AppendTo: UnicodeString);
 const
   kDigits: array[0..15] of WideChar = '0123456789abcdef';
@@ -91,6 +96,7 @@ begin
   AppendTo := AppendTo + kDigits[C and 15] + ' ';
 end;
 
+{ https://drafts.csswg.org/cssom/#serialize-an-identifier }
 procedure SerializeIdentifier(const Identifier: UnicodeString; var AppendTo: UnicodeString; SkipStartChecks: Boolean);
 var
   I: SizeInt;
@@ -127,6 +133,7 @@ begin
   SerializeIdentifier(Identifier, Result);
 end;
 
+{ https://drafts.csswg.org/cssom/#serialize-a-string }
 procedure SerializeString(const S: UnicodeString; var AppendTo: UnicodeString);
 var
   C: WideChar;

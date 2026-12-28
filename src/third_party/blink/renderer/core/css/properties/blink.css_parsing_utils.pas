@@ -147,12 +147,15 @@ uses url.gurl, Math, base.strings.string_view, blink.string_view, blink.atomic_s
 
 { --- words }
 
+{ All the functions of this file work the same way: they read a value and the spaces after it, or they read nothing and
+  give nil. }
 function ConsumeIdent(var Stream: TCSSParserTokenStream): TCSSIdentifierValue;
 begin
   if Stream.Peek.GetType <> kIdentToken then Exit(nil);
   Result := TCSSIdentifierValue.Create(Stream.ConsumeIncludingWhitespace.Id);
 end;
 
+{ Is the word one of these? }
 function IdentMatches(ID: TCSSValueID; const IDs: array of TCSSValueID): Boolean;
 var I: SizeInt;
 begin
@@ -160,6 +163,7 @@ begin
   Result := False;
 end;
 
+{ Is the next token one of these words? It stays where it is. }
 function PeekedIdentMatches(var Stream: TCSSParserTokenStream; const IDs: array of TCSSValueID): Boolean;
 begin
   Result := (Stream.Peek.GetType = kIdentToken) and IdentMatches(Stream.Peek.Id, IDs);
@@ -170,6 +174,7 @@ begin
   if PeekedIdentMatches(Stream, IDs) then Result := ConsumeIdent(Stream) else Result := nil;
 end;
 
+{ At most one word of each group. AsWritten: in the order of the page, else in that of the groups. }
 function ConsumeWordsInAnyOrder(var Stream: TCSSParserTokenStream; const Groups: array of TCSSValueIDs;
   AsWritten: Boolean): TCSSValueList;
 var Found: array of TCSSValue; I: SizeInt; Word: TCSSValue;
@@ -191,11 +196,13 @@ begin
   if Result.Count = 0 then Result := nil;
 end;
 
+{ Any word that stands between two others in the list of all words, which is sorted so that this makes sense. }
 function ConsumeIdentRange(var Stream: TCSSParserTokenStream; Lower, Upper: TCSSValueID): TCSSIdentifierValue;
 begin
   if (Stream.Peek.Id < Lower) or (Stream.Peek.Id > Upper) then Result := nil else Result := ConsumeIdent(Stream);
 end;
 
+{ initial, inherit and the others that every property takes. }
 function ConsumeCSSWideKeyword(var Stream: TCSSParserTokenStream): TCSSValue;
 begin
   if not IsCSSWideKeyword(Stream.Peek.Id) then Exit(nil);
@@ -209,6 +216,7 @@ begin
   end;
 end;
 
+{ May a page give this name to something of its own? The words that every property takes may not be used. }
 function IsCustomIdent(ID: TCSSValueID): Boolean;
 begin
   Result := not IsCSSWideKeyword(ID) and (ID <> TCSSValueID.kDefault);
@@ -237,6 +245,7 @@ begin
     (Token.Value[1] = '-');
 end;
 
+{ A name that begins with two hyphens. }
 function ConsumeDashedIdent(var Stream: TCSSParserTokenStream): TCSSCustomIdentValue;
 begin
   if IsDashedIdent(Stream.Peek^) then Result := ConsumeCustomIdent(Stream) else Result := nil;
@@ -248,6 +257,7 @@ begin
   Result := TCSSStringValue.Create(Stream.ConsumeIncludingWhitespace.Value.ToString);
 end;
 
+{ A word that is not in the list of known ones, by its text. }
 function AtIdent(const Token: TCSSParserToken; const Ident: UnicodeString): Boolean;
 begin
   Result := (Token.GetType = kIdentToken) and EqualIgnoringAsciiCase(Token.Value.ToString, Ident);
@@ -277,6 +287,7 @@ begin
   Result := ConsumeIfDelimiter(Stream, '/');
 end;
 
+{ At least one value, and after each comma another one. }
 function ConsumeCommaSeparatedList(Consume: TConsumeFunction; var Stream: TCSSParserTokenStream;
   Context: TCSSParserContext): TCSSValueList;
 var Value: TCSSValue;
@@ -289,6 +300,7 @@ begin
   until not ConsumeCommaIncludingWhitespace(Stream);
 end;
 
+{ As many values as there are, but at least one. }
 function ConsumeSpaceSeparatedList(Consume: TConsumeFunction; var Stream: TCSSParserTokenStream;
   Context: TCSSParserContext): TCSSValueList;
 var Value: TCSSValue;
@@ -302,6 +314,7 @@ begin
   if Result.Count = 0 then Result := nil;
 end;
 
+{ Tokens that can never be in a value: a bracket without its other half, and strings or addresses that went wrong. }
 function IsTokenAllowedForAnyValue(const Token: TCSSParserToken): Boolean;
 begin
   case Token.GetType of
@@ -311,6 +324,7 @@ begin
   end;
 end;
 
+{ One token, or one pair of brackets with all that is in it, whatever it means. }
 function ConsumeAnyComponentValue(var Stream: TCSSParserTokenStream): Boolean;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard;
 begin
@@ -326,12 +340,14 @@ begin
   if Result then Stream.Consume;
 end;
 
+{ As many of them as there are. }
 procedure ConsumeAnyValue(var Stream: TCSSParserTokenStream);
 begin
   while not Stream.AtEnd do
     if not ConsumeAnyComponentValue(Stream) then Exit;
 end;
 
+{ top, right, bottom, left: what is missing is taken from the side across, and the right side from the top. }
 procedure Complete4Sides(var Side: array of TCSSValue);
 begin
   if Side[1] = nil then Side[1] := Side[0];
@@ -341,6 +357,8 @@ end;
 
 { --- numbers }
 
+{ calc(), min(), clamp() and the other functions that calculate. Categories: which kinds of results are good here.
+  Channels: the names of the parts of a colour that may be used in the calculation. }
 function ConsumeCalculation(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Range: TCSSValueRange;
   Categories: TCalculationResultCategories; Flags: TMathParsingFlags;
   const Channels: TCSSColorChannelMap): TCSSMathFunctionValue;
@@ -367,6 +385,7 @@ begin
   Result := TCSSNumericLiteralValue.Create(Stream.ConsumeIncludingWhitespace.NumericValue, UnitType);
 end;
 
+{ A whole number. 1.0 is none, although its value is whole. }
 function ConsumeInteger(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; MinimumValue: Double;
   IsPercentageAllowed: Boolean): TCSSPrimitiveValue;
 var Token: PCSSParserToken; Range: TCSSValueRange; Flags: TMathParsingFlags;
@@ -385,11 +404,13 @@ begin
   Result := ConsumeCalculation(Stream, Context, Range, kOnlyNumbers, Flags);
 end;
 
+{ From 1 on. }
 function ConsumePositiveInteger(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSPrimitiveValue;
 begin
   Result := ConsumeInteger(Stream, Context, 1);
 end;
 
+{ The same, but a calc() whose result is not whole is good too and is rounded later. }
 function ConsumeIntegerOrNumberCalc(var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   Range: TCSSValueRange): TCSSPrimitiveValue;
 var Minimum: Double;
@@ -404,6 +425,7 @@ begin
     Result := ConsumeCalculation(Stream, Context, Range, [TCalculationResultCategory.kCalcNumber]);
 end;
 
+{ A number without a unit. }
 function ConsumeNumber(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Range: TCSSValueRange):
   TCSSPrimitiveValue;
 var Token: PCSSParserToken;
@@ -414,6 +436,8 @@ begin
   Result := TakeNumber(Stream, Token.GetUnitType);
 end;
 
+{ A length. Without a unit only 0 is good, except in quirks mode, where some properties take pixels then, and in the
+  attributes of SVG. }
 function ConsumeLength(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Range: TCSSValueRange;
   Unitless: TUnitlessQuirk): TCSSPrimitiveValue;
 var Token: PCSSParserToken;
@@ -440,6 +464,7 @@ begin
   Result := ConsumeCalculation(Stream, Context, Range, [TCalculationResultCategory.kCalcLength]);
 end;
 
+{ A percentage. }
 function ConsumePercent(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Range: TCSSValueRange):
   TCSSPrimitiveValue;
 var Token: PCSSParserToken;
@@ -451,6 +476,7 @@ begin
   Result := TakeNumber(Stream, TUnitType.kPercentage);
 end;
 
+{ A percentage becomes a number here, so that 50% is 0.5. }
 function ConsumeNumberOrPercent(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Range: TCSSValueRange):
   TCSSPrimitiveValue;
 begin
@@ -462,11 +488,13 @@ begin
       TUnitType.kNumber);
 end;
 
+{ How opaque something is. }
 function ConsumeAlphaValue(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSPrimitiveValue;
 begin
   Result := ConsumeNumberOrPercent(Stream, Context, TCSSValueRange.kAll);
 end;
 
+{ AllowCalcSize: is calc-size() good, which can calculate with auto and its like? }
 function ConsumeLengthOrPercent(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Range: TCSSValueRange;
   Unitless: TUnitlessQuirk; AllowCalcSize: TAllowCalcSize): TCSSPrimitiveValue;
 var Flags: TMathParsingFlags; Categories: TCalculationResultCategories;
@@ -487,12 +515,14 @@ begin
   Result := ConsumeCalculation(Stream, Context, Range, Categories, Flags);
 end;
 
+{ x, r and so on are properties as well as attributes, and are read as attributes in both cases. }
 function ConsumeSVGGeometryPropertyLength(var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   Range: TCSSValueRange): TCSSPrimitiveValue;
 begin
   Result := ConsumeLengthOrPercent(Stream, Context.WithMode(kSVGAttributeMode), Range);
 end;
 
+{ UnitlessZero: some older properties take 0 without a unit. }
 function ConsumeAngle(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; UnitlessZero: Boolean):
   TCSSPrimitiveValue;
 var Token: PCSSParserToken;
@@ -506,6 +536,7 @@ begin
   Result := ConsumeCalculation(Stream, Context, TCSSValueRange.kAll, [TCalculationResultCategory.kCalcAngle], []);
 end;
 
+{ Seconds or milliseconds. Even 0 needs a unit. }
 function ConsumeTime(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Range: TCSSValueRange):
   TCSSPrimitiveValue;
 var Token: PCSSParserToken;
@@ -519,6 +550,7 @@ begin
   Result := TakeNumber(Stream, Token.GetUnitType);
 end;
 
+{ How dense the points are: 2x, 192dpi. }
 function ConsumeResolution(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSPrimitiveValue;
 var Token: PCSSParserToken;
 begin
@@ -531,6 +563,7 @@ begin
   Result := TakeNumber(Stream, Token.GetUnitType);
 end;
 
+{ 16 / 9. A single number is one to 1. }
 function ConsumeRatio(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var First, Second: TCSSPrimitiveValue; State: TCSSParserTokenStream.TState;
 begin
@@ -551,6 +584,7 @@ begin
   Result := TCSSRatioValue.Create(First, Second);
 end;
 
+{ The width of a border. }
 function ConsumeLineWidth(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Unitless: TUnitlessQuirk):
   TCSSValue;
 begin
@@ -560,6 +594,7 @@ end;
 
 { --- addresses }
 
+{ url("a.png" cross-origin(anonymous)). What is behind the string says how the file is asked for. }
 function ConsumeUrlRequestModifiers(var Stream: TCSSParserTokenStream; out Modifiers: TCSSUrlRequestModifiers):
   Boolean;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Seen: array of UnicodeString; ID: TCSSValueID; Good: Boolean;
@@ -632,6 +667,7 @@ begin
   Result := True;
 end;
 
+{ url(a.png) is a single token. url("a.png") is a function with a string in it. }
 function ConsumeUrlAsToken(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; out Token: TCSSParserToken;
   out Modifiers: TCSSUrlRequestModifiers): Boolean;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -657,6 +693,7 @@ begin
   if Result then Stream.ConsumeWhitespace;
 end;
 
+{ Makes the address absolute, and notes whether it points into the page itself. }
 function CollectUrlData(const Url: UnicodeString; const Modifiers: TCSSUrlRequestModifiers;
   Context: TCSSParserContext): TCSSUrlData;
 var
@@ -675,6 +712,8 @@ begin
       Result.UnresolvedUrl := TAtomicString.Create('#' + UnicodeString(Absolute.Ref));
     end;
   end;
+  { Someone may have smuggled in a tag that is not closed, so that the page after it becomes a part of the address and
+    is sent away. Such addresses are not fetched later. }
   Result.IsPotentiallyDanglingMarkup := (Pos('<', Url) > 0) and ((Pos(#10, Url) > 0) or (Pos(#13, Url) > 0) or
     (Pos(#9, Url) > 0));
   Result.Modifiers := Modifiers;
@@ -689,17 +728,20 @@ end;
 
 { --- colours }
 
+{ The names of colours and the colours of the system follow each other in the list of words. }
 function IsColorKeyword(ID: TCSSValueID): Boolean;
 begin
   Result := (ID >= TCSSValueID.kAqua) and (ID <= TCSSValueID.kInternalCurrentSearchTextColor) or
     (ID >= TCSSValueID.kAliceblue) and (ID <= TCSSValueID.kYellowgreen) or (ID = TCSSValueID.kMenu);
 end;
 
+{ Colours whose value depends on the system and on whether it is dark. }
 function IsSystemColorIncludingDeprecated(ID: TCSSValueID): Boolean;
 begin
   Result := (ID >= TCSSValueID.kActiveborder) and (ID <= TCSSValueID.kWindowtext) or (ID = TCSSValueID.kMenu);
 end;
 
+{ Those of them that the standard still knows. }
 function IsSystemColor(ID: TCSSValueID): Boolean;
 begin
   case ID of
@@ -714,6 +756,7 @@ begin
   end;
 end;
 
+{ The colour space that color() names with its first word. }
 function SpaceFromWord(ID: TCSSValueID): TColorSpace;
 begin
   case ID of
@@ -730,6 +773,7 @@ begin
   end;
 end;
 
+{ The colour space that belongs to a function. }
 function SpaceFromFunction(ID: TCSSValueID): TColorSpace;
 begin
   case ID of
@@ -744,6 +788,8 @@ begin
   end;
 end;
 
+{ in oklch longer hue: in which space colours are mixed, and which way round the hue goes. Space stays kNone if nothing
+  is there. False only if it is wrong. }
 function ConsumeColorInterpolationSpace(var Stream: TCSSParserTokenStream; out Space: TColorSpace;
   out Method: THueInterpolationMethod): Boolean;
 var HasMethod: Boolean;
@@ -777,6 +823,7 @@ begin
     not TCSSPrimitiveValue(Value).IsElementDependent;
 end;
 
+{ Is it known without knowing the element? }
 function IsLiteralPercentage(Value: TCSSPrimitiveValue; out Number: Double): Boolean;
 begin
   Result := Value is TCSSNumericLiteralValue;
@@ -787,6 +834,7 @@ end;
 function ColorMixArguments(var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   Allowed: TColorParserContext): TCSSValue;
 
+  { One of the two colours, with how much of it is taken. }
   function Part(out Color: TCSSValue; out Percentage: TCSSPrimitiveValue): Boolean;
   var Number: Double;
   begin
@@ -810,6 +858,7 @@ begin
   Result := TCSSColorMixValue.Create(Color1, Color2, P1, P2, Space, Method);
 end;
 
+{ Black or white, whichever can be read better on the colour. }
 function ContrastColorArguments(var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   Allowed: TColorParserContext): TCSSValue;
 begin
@@ -826,6 +875,7 @@ begin
     (TCSSMathFunctionValue(Channel).ExpressionNode is TCSSMathExpressionNumericLiteral);
 end;
 
+{ The number of a channel, for which ChannelIsResolvable was True. }
 function NumericLiteral(Value: TCSSValue): TCSSNumericLiteralValue;
 begin
   if Value is TCSSMathFunctionValue then
@@ -841,7 +891,7 @@ var Space: TColorSpace; Metadata: TColorFunctionMetadata; Origin, Alpha: TCSSVal
   Channels: array[0..2] of TCSSValue; Types: TColorChannelTypes; AlphaType: TColorChannelType;
   ChannelMap: TCSSColorChannelMap;
 
-  { a word such as r, or a calculation with it }
+  { Only after from: oklch(from red l c calc(h + 30)). }
   function RelativeChannel(Categories: TCalculationResultCategories): TCSSValue;
   var I: LongInt;
   begin
@@ -853,7 +903,7 @@ var Space: TColorSpace; Metadata: TColorFunctionMetadata; Origin, Alpha: TCSSVal
     Result := nil;
   end;
 
-  { IsHue: it may be an angle, but not a percentage }
+  { One of the three parts of a colour, or its alpha. ChannelType says in which way it was written. }
   function Channel(IsHue: Boolean; out Value: TCSSValue; out ChannelType: TColorChannelType): Boolean;
   begin
     ChannelType := TColorChannelType.kNone;
@@ -882,7 +932,7 @@ var Space: TColorSpace; Metadata: TColorFunctionMetadata; Origin, Alpha: TCSSVal
     Result := (Value <> nil) and IsAllowedValue(Value, Allowed);
   end;
 
-  { those of the old way of writing, with commas }
+  { There is no none and no mixing of numbers and percentages there. }
   function LegacyIsRight: Boolean;
   begin
     if (Origin <> nil) or HasNone then Exit(False);
@@ -894,6 +944,7 @@ var Space: TColorSpace; Metadata: TColorFunctionMetadata; Origin, Alpha: TCSSVal
     end;
   end;
 
+  { nil for none. }
   function Primitive(Value: TCSSValue): TCSSPrimitiveValue;
   begin
     if Value is TCSSPrimitiveValue then Result := TCSSPrimitiveValue(Value) else Result := nil;
@@ -929,6 +980,7 @@ begin
   end;
 
   if not Channel(ColorChannelIsHue(Space, 0), Channels[0], Types[0]) then Exit;
+  { The first comma decides: with one it is the old way, and all others must be there too. }
   IsLegacy := ConsumeCommaIncludingWhitespace(Stream);
   if not Channel(ColorChannelIsHue(Space, 1), Channels[1], Types[1]) or
     (ConsumeCommaIncludingWhitespace(Stream) <> IsLegacy) or
@@ -940,6 +992,7 @@ begin
   AlphaType := TColorChannelType.kNumber;
   if HasAlpha and not Channel(False, Alpha, AlphaType) or not Stream.AtEnd or IsLegacy and not LegacyIsRight then Exit;
 
+  { A colour made from another one is worked out when the style is computed. }
   if Origin <> nil then
     Exit(TCSSRelativeColorValue.Create(Origin, Space, Channels[0], Channels[1], Channels[2], Alpha));
   if not (ChannelIsResolvable(Channels[0], Space) and ChannelIsResolvable(Channels[1], Space) and
@@ -949,6 +1002,7 @@ begin
     Exit(TCSSUnresolvedColorValue.Create(Space, Primitive(Channels[0]), Primitive(Channels[1]), Primitive(Channels[2]),
       Types, Primitive(Alpha), AlphaType));
   end;
+  { From here on all numbers are known, and the colour can be made at once. }
   for I := 0 to 2 do
   begin
     if Types[I] = TColorChannelType.kNone then Continue;
@@ -970,6 +1024,7 @@ begin
   Result := TCSSColor.Create(ColorFromChannels(Space, Numbers, AlphaNumber));
 end;
 
+{ #rrggbb and the shorter ways. AcceptQuirkyColors: old pages may leave out the number sign. }
 function ConsumeHexColor(var Stream: TCSSParserTokenStream; AcceptQuirkyColors: Boolean): TCSSValue;
 var Token: PCSSParserToken; Color: TColor; Digits: UnicodeString;
 begin
@@ -1000,6 +1055,7 @@ begin
   Result := TCSSColor.Create(Color);
 end;
 
+{ One value for a light and one for a dark page. }
 function LightDarkArguments(Consume: TConsumeFunction; var Stream: TCSSParserTokenStream;
   Context: TCSSParserContext): TCSSValue;
 var Light, Dark: TCSSValue;
@@ -1011,6 +1067,7 @@ begin
   Result := TCSSLightDarkValuePair.Create(Light, Dark);
 end;
 
+{ light-dark(white, black), for whatever kind of value Consume reads. }
 function ConsumeLightDark(Consume: TConsumeFunction; var Stream: TCSSParserTokenStream; Context: TCSSParserContext):
   TCSSValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -1024,16 +1081,19 @@ begin
   if Result <> nil then Stream.ConsumeWhitespace;
 end;
 
+{ Without the last parameter, so that it can be handed over. }
 function ConsumeAnyColor(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeColor(Stream, Context);
 end;
 
+{ A colour for a place where there is no element, such as in a <canvas>. }
 function ConsumeElementlessColor(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeColor(Stream, Context, TColorParserContext.kNoElementNoProperty);
 end;
 
+{ All the ways to say a colour. Allowed says how much it may depend on the element. }
 function ConsumeColorInternal(var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   AcceptQuirkyColors: Boolean; Allowed: TColorParserContext): TCSSValue;
 var ID: TCSSValueID; Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -1081,6 +1141,7 @@ begin
   Result := ConsumeColorInternal(Stream, Context, False, Allowed);
 end;
 
+{ For the few properties that take colours without a number sign in quirks mode. }
 function ConsumeColorMaybeQuirky(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeColorInternal(Stream, Context, IsQuirksModeBehavior(Context.Mode), TColorParserContext.kAll);

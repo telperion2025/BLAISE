@@ -22,6 +22,7 @@ uses
   base.strings.string_view, blink.css_parser_mode, blink.css_tokenizer, blink.css_property_parser,
   blink.style_color, blink.media_values;
 
+{ For scripts and attributes that bring one value as text. "inherit" and its like are fine for every property. }
 function ParseValueText(Prop: TCSSPropertyID; const Text: UnicodeString; Context: TCSSParserContext): TCSSValue;
 var
   Stream: TCSSParserTokenStream;
@@ -40,6 +41,8 @@ begin
     Result := nil;
 end;
 
+{ For places outside of style sheets, such as a canvas. The size of the window does not matter to a color, so any will
+  do. }
 function ParseColorText(const Text: UnicodeString; const CurrentColor: TColor; out Color: TColor;
   IsDark: Boolean): Boolean;
 var
@@ -58,6 +61,7 @@ begin
   Context.IsDark := IsDark;
   Context.Resolver := TMediaValues.Create(TMediaValuesData.Create(800, 600));
   Color := ResolveColor(ComputeColor(Value, Context), CurrentColor);
+  Context.Resolver.Free;
   Result := True;
 end;
 

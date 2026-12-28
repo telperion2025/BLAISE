@@ -269,6 +269,7 @@ begin
   F.Quality := kFilterNone;
 end;
 
+{ For filling with a colour. All else is as usual. }
 class function TPaintFlags.Make(const Color: TSkColor4f; AntiAlias: Boolean): TPaintFlags;
 begin
   Result.Paint := Default(TSkPaint);
@@ -287,6 +288,8 @@ begin
   Result := Shader <> nil;
 end;
 
+{ Would drawing with this change nothing? With these blend modes a colour that cannot be seen leaves everything as it
+  is. }
 function TPaintFlags.NothingToDraw: Boolean;
 begin
   if Looper <> nil then
@@ -301,6 +304,7 @@ begin
   end;
 end;
 
+{ Can the alpha of a layer be multiplied into the colour instead of making the layer? }
 function TPaintFlags.SupportsFoldingAlpha: Boolean;
 begin
   Result := (Paint.BlendMode = kSkBlendSrcOver) and (Paint.ColorFilter = nil) and (ImageFilter = nil) and
@@ -310,6 +314,7 @@ end;
 { ---- shaders ----------------------------------------------------------------------- }
 
 type
+  { For gradients, which do not depend on the scale. }
   TPlainPaintShader = class(TInterfacedObject, IPaintShader)
   private
     FShader: ISkShader;
@@ -319,6 +324,7 @@ type
     function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
   end;
 
+  { Something that is repeated in both directions. }
   TTiledPaintShader = class(TInterfacedObject)
   private
     FTileX, FTileY: TSkTileMode;
@@ -327,6 +333,7 @@ type
     function IsOpaque: Boolean;
   end;
 
+  { A picture as a pattern. }
   TImagePaintShader = class(TTiledPaintShader, IPaintShader)
   private
     FImage: TPaintImage;
@@ -334,6 +341,7 @@ type
     function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
   end;
 
+  { A list of drawing steps as a pattern. }
   TRecordPaintShader = class(TTiledPaintShader, IPaintShader)
   private
     FRecord: IPaintRecord;
@@ -372,6 +380,8 @@ begin
   Result := CreatePaintImageShader(FImage, FTileX, FTileY, FLocal, CTM, Quality);
 end;
 
+{ Draws one tile into a picture and repeats that. The picture is made as large as it will come out on the screen, so
+  that it stays sharp. }
 function TRecordPaintShader.Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
 const
   kMaxTileArea = 2048 * 2048;
@@ -384,6 +394,7 @@ var
   Sampling: TSkSampling;
 begin
   Total := TSkMatrix.Concat(CTM, FLocal);
+  { Seen at an angle there is no scale. The area that the tile will cover has to do. }
   if not Total.DecomposeScale(SX, SY, Rest) then
   begin
     Area := Abs(Single(Total.ScaleX * Total.ScaleY) - Single(Total.SkewX * Total.SkewY));
@@ -407,6 +418,7 @@ begin
     Exit(nil);
   SX := TileWidth / FTile.Width;
   SY := TileHeight / FTile.Height;
+  { The tile is drawn anew only if the scale is another one. }
   if (FImage = nil) or (SX <> FScaleX) or (SY <> FScaleY) then
   begin
     Bitmap.Allocate(TileWidth, TileHeight, kSkRGBA);
@@ -496,6 +508,8 @@ begin
     Paint.AntiAlias := True;
 end;
 
+{ Draws once for each layer of the looper, that is for each shadow and at last for the thing itself. Without a looper it
+  is just the one time. }
 procedure TPaintOpWithFlags.RasterWithAlpha(Canvas: TSkCanvas; IsPattern: Boolean; Alpha: Single);
 var
   Paint, Layered: TSkPaint;
@@ -538,6 +552,7 @@ begin
         Layered.Shader := nil;
       end;
     end;
+    { Shadows on a canvas are moved by pixels of the screen, those of CSS turn with the element. }
     if FFlags.Looper[I].IsPostTransform then
     begin
       M := Canvas.CTM;
@@ -554,6 +569,7 @@ end;
 { ---- the steps --------------------------------------------------------------------- }
 
 type
+  { Each kind of step is a class that holds what its method of the canvas needs. }
   TSaveOp = class(TPaintOp)
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
@@ -743,6 +759,7 @@ begin
     FBounds := Bounds^;
 end;
 
+{ How much of the page the layer has to cover, or nil for all. }
 function TLayerOp.BoundsHint: PSkRect;
 begin
   Result := nil;
@@ -797,6 +814,8 @@ begin
   Canvas.ClipRRect(FRRect, FAntiAlias, FOp);
 end;
 
+{ How many paths this step has that would be slow for a graphics card. Why this is counted although there is none stands
+  at TPaintOpBuffer.Push. }
 function TPaintOp.SlowPaths: LongInt;
 begin
   Result := 0;
@@ -825,6 +844,7 @@ begin
   Inc(Result);
 end;
 
+{ Simple dashed lines are quick after all. }
 function TDrawLineOp.SlowPaths: LongInt;
 begin
   Result := inherited;
@@ -911,6 +931,7 @@ begin
       FIsStrict);
 end;
 
+{ A run for each font. }
 procedure TDrawTextOp.RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
 var
   I: LongInt;
@@ -1076,6 +1097,7 @@ begin
     Result := nil;
 end;
 
+{ Draws the steps, all of them or only those with the given indices, which a tile uses that needs only a few. }
 procedure TPaintOpBuffer.PlaybackSome(Canvas: TSkCanvas; IsPattern, KeepsState: Boolean;
   Indices: PLongInt; IndexCount: LongInt);
 var
@@ -1166,6 +1188,7 @@ begin
     or (Flags.ImageFilter <> nil) or not (Flags.Paint.BlendMode in [kSkBlendSrc, kSkBlendSrcOver]);
 end;
 
+{ Fills a shape with a single colour and nothing more. }
 function IsPlain(Op: TPaintOp): Boolean;
 begin
   Result := (Op is TPaintOpWithFlags) and not IsChanged(TPaintOpWithFlags(Op).FFlags)
@@ -1177,6 +1200,7 @@ begin
   Result := TRectF.Create(R.Left, R.Top, R.Width, R.Height);
 end;
 
+{ The part that this step surely covers entirely. What lies under it need not be drawn. }
 function OpaqueRectOfOp(Op: TPaintOp; const VisualRect: TRect): TRect;
 const
   { a corner is within this part of its radius }
@@ -1209,6 +1233,7 @@ begin
   end;
 end;
 
+{ The same for a list. It looks at the first few steps only, since backgrounds come first. }
 function OpaqueRectOf(const Rec: IPaintRecord; const VisualRect: TRect): TRect;
 const
   kMostSteps = 8;
@@ -1238,6 +1263,8 @@ begin
   end;
 end;
 
+{ A guess at the colour behind everything: that of the first rectangle. With GoesOn, steps of another kind before it are
+  passed over. }
 function BackgroundColorOf(const Rec: IPaintRecord; const VisualRect: TRect; GoesOn: Boolean): TBackgroundColor;
 var
   Steps: TPaintOpBuffer;
@@ -1270,6 +1297,7 @@ begin
   end;
 end;
 
+{ If the list draws one plain rectangle only, this is all of what it touches. }
 function TightVisualRect(const Rec: IPaintRecord; const VisualRect: TRect): TRect;
 var
   Op: TPaintOp;
@@ -1286,6 +1314,7 @@ begin
     Result := ToEnclosingRect(RectOf(TDrawRRectOp(Op).FRRect.Rect));
 end;
 
+{ Does it draw any text? The edges of letters are treated differently on a background that is not opaque. }
 function HasText(const Rec: IPaintRecord): Boolean;
 var
   Steps: TPaintOpBuffer;

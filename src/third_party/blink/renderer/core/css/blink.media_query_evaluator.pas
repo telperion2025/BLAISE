@@ -57,6 +57,7 @@ const
   kLayoutUnitEpsilon = 0.015625;
   kPrintDotsPerInch = 300;
 
+{ 100px < width is the same as width > 100px. }
 function ReverseOperator(Op: TMediaQueryOperator): TMediaQueryOperator;
 const
   kReversed: array[TMediaQueryOperator] of TMediaQueryOperator = (TMediaQueryOperator.kNone, TMediaQueryOperator.kEq,
@@ -93,6 +94,7 @@ begin
     Result := Trunc(Value);
 end;
 
+{ style(--size > 10px). Both sides must be plain values of the same kind. }
 function EvalStyleRange(ReferenceValue, QueryValue: TCSSValue; Op: TMediaQueryOperator): TKleeneValue;
 var
   Reference, Query: TCSSNumericLiteralValue;
@@ -128,12 +130,14 @@ begin
   FMediaValues := MediaValues;
 end;
 
+{ screen, print or all. }
 function TMediaQueryEvaluator.MediaTypeMatch(const MediaType: UnicodeString): Boolean;
 begin
   Result := (MediaType = '') or EqualIgnoringAsciiCase(MediaType, 'all') or
     EqualIgnoringAsciiCase(MediaType, FMediaValues.Data.MediaType);
 end;
 
+{ Something unknown stays unknown with not in front of it, so it is false either way. }
 function TMediaQueryEvaluator.Eval(Query: TMediaQuery): TKleeneValue;
 begin
   if not MediaTypeMatch(Query.MediaType) then Result := TKleeneValue.kFalse
@@ -152,11 +156,13 @@ begin
   Result := False;
 end;
 
+{ Only a container query knows an element whose style it could ask about. }
 function TMediaQueryEvaluator.EvalStyleFeature(Node: TMediaQueryFeatureExpNode): TKleeneValue;
 begin
   Result := TKleeneValue.kUnknown;
 end;
 
+{  }
 function TMediaQueryEvaluator.EvaluateFeature(ANode: TConditionalExpNode): TKleeneValue;
 var
   Node: TMediaQueryFeatureExpNode;
@@ -165,12 +171,14 @@ var
 begin
   Node := ANode as TMediaQueryFeatureExpNode;
   if (Node.ReferenceValue <> nil) or (Node.Feature = F.kCustomProperty) then Exit(EvalStyleFeature(Node));
+  { A container may be one that does not tell its size in this direction. }
   if ((Node.IsWidthDependent or ((Node.Feature = F.kInlineSize) and FMediaValues.IsHorizontal) or
     ((Node.Feature = F.kBlockSize) and not FMediaValues.IsHorizontal)) and not FMediaValues.GetWidth(Unused)) or
     ((Node.IsHeightDependent or ((Node.Feature = F.kBlockSize) and FMediaValues.IsHorizontal) or
     ((Node.Feature = F.kInlineSize) and not FMediaValues.IsHorizontal)) and not FMediaValues.GetHeight(Unused))
     then Exit(TKleeneValue.kUnknown);
   Matches := True;
+  { min-width: 5px is width >= 5px. There may be a comparison on both sides. }
   if not Node.IsRange or Node.Right.IsValid then
   begin
     case Node.Prefix of
@@ -185,25 +193,28 @@ begin
   if Matches then Result := TKleeneValue.kTrue else Result := TKleeneValue.kFalse;
 end;
 
-{ Value may be that of (color), which is none: is there any colour? }
+{ Is Feature Op Value true? }
 function TMediaQueryEvaluator.EvalBound(Feature: TMediaFeature; const Value: TMediaQueryExpValue; Op:
   TMediaQueryOperator): Boolean;
 var
   HasValue: Boolean;
   Id: TCSSValueID;
 
+  { WithoutValue is the answer to the question in its short form, such as (color). }
   function EvalInteger(Actual: LongInt; WithoutValue: Boolean): Boolean;
   begin
     if not HasValue then Exit(WithoutValue);
     Result := Value.IsNumber and CompareNumbers(Actual, ClampToInteger(Value.Number(FMediaValues)), Op);
   end;
 
+  {  }
   function EvalLength(Actual: Double; WithoutValue: Boolean): Boolean;
   var Size: Double;
   begin
     if not HasValue then Exit(WithoutValue);
     if Value.IsRatio or Value.IsId then Exit(False);
     Size := Value.Number(FMediaValues);
+    { A number without a unit is right only if it is 0, except in old pages. }
     if Value.IsNumber then
     begin
       Size := ClampToInteger(Size);
@@ -212,6 +223,7 @@ var
     Result := CompareSizes(Actual, Size, Op);
   end;
 
+  { Multiplied out, so that nothing is divided by 0. }
   function EvalRatio(Width, Height: Double): Boolean;
   begin
     if not HasValue then Exit(True);
@@ -219,6 +231,7 @@ var
       Value.Numerator(FMediaValues), Op);
   end;
 
+  { How many dots there are to an inch or a pixel. A resolution in dpcm rarely comes out even, so it is rounded. }
   function EvalResolution: Boolean;
   var Actual, Query: Single;
   begin
@@ -244,11 +257,13 @@ var
     if HasValue then Result := Id = Actual else Result := WithoutValue;
   end;
 
+  { For features that are either so or so. }
   function OneOrOther(Actual: Boolean; IfTrue, IfFalse: TCSSValueID): Boolean;
   begin
     if Actual then Result := Matches(IfTrue, True) else Result := Matches(IfFalse, False);
   end;
 
+  { A finger is coarse and a mouse is fine. }
   function WordOfPointer(Pointer: TPointerKind): TCSSValueID;
   begin
     case Pointer of
@@ -259,6 +274,7 @@ var
     end;
   end;
 
+  { There may be several, for example a mouse and a touch screen. }
   function EvalAnyPointer: Boolean;
   var Pointer: TPointerKind;
   begin

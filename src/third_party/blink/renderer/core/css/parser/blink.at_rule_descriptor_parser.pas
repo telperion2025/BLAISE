@@ -54,6 +54,7 @@ begin
   Result := List;
 end;
 
+{ The characters that a font is for. U+ is a token of its own only while Enable is there. }
 function ConsumeUnicodeRange(var Stream: TCSSParserTokenStream): TCSSValue;
 var
   List: TCSSValueList;
@@ -71,6 +72,7 @@ begin
   Result := List;
 end;
 
+{ A few old names in quotes are good as well as the words. }
 function IsSupportedFontFormat(const Format: UnicodeString): Boolean;
 var Name: UnicodeString;
 begin
@@ -79,6 +81,7 @@ begin
   Result := IsSupportedKeywordFormat(CssValueKeywordID(TStringView.Create(Format)));
 end;
 
+{ format() of a font. False if this browser cannot read such a font: then it is not even fetched. }
 function ConsumeFormat(var Stream: TCSSParserTokenStream; Value: TCSSFontFaceSrcValue): Boolean;
 var Guard: TCSSParserTokenStream.TBlockGuard; Word: TCSSValue; Format: UnicodeString;
 begin
@@ -95,6 +98,7 @@ begin
   Result := IsSupportedFontFormat(Format) and Stream.AtEnd;
 end;
 
+{ tech(). It must be able to do all of them. }
 function ConsumeTechnologies(var Stream: TCSSParserTokenStream; Value: TCSSFontFaceSrcValue): Boolean;
 var Guard: TCSSParserTokenStream.TBlockGuard; Word: TCSSIdentifierValue;
 begin
@@ -111,6 +115,7 @@ begin
   Result := True;
 end;
 
+{ A font at an address. }
 function ConsumeSrcUri(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSFontFaceSrcValue;
 var Uri: TCSSURIValue;
 begin
@@ -126,6 +131,7 @@ begin
     if not ConsumeTechnologies(Stream, Result) then Exit(nil);
 end;
 
+{ A font that may be installed on this computer. }
 function ConsumeSrcLocal(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSFontFaceSrcValue;
 var Guard: TCSSParserTokenStream.TBlockGuard; Family: TCSSValue;
 begin
@@ -155,6 +161,7 @@ begin
   Result := List;
 end;
 
+{ The value of a descriptor of @font-face. }
 function ParseFontFaceDescriptor(ID: TAtRuleDescriptorID; var Stream: TCSSParserTokenStream; Context:
   TCSSParserContext): TCSSValue;
 begin
@@ -163,6 +170,7 @@ begin
   Result := nil;
   case ID of
     TAtRuleDescriptorID.kFontFamily:
+      { serif and the like without quotes stand for a font of the system, and cannot be defined. }
       if ConsumeIdentRange(Stream, Kw.kSerif, Kw.kMath) = nil then Result := ConsumeFamilyName(Stream, Context);
     TAtRuleDescriptorID.kSrc: Result := ConsumeSrc(Stream, Context);
     TAtRuleDescriptorID.kUnicodeRange: Result := ConsumeUnicodeRange(Stream);
@@ -186,6 +194,7 @@ end;
 
 { --- @counter-style --- }
 
+{ What is shown for a number: a text in quotes or a name. }
 function ConsumeSymbol(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeString(Stream);
@@ -197,6 +206,7 @@ begin
   Result := TCSSValuePair.Create(First, Second, TIdenticalValuesPolicy.kKeepIdenticalValues);
 end;
 
+{ How numbers are made out of the symbols. }
 function ConsumeSystem(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Word: TCSSValue; Number: TCSSPrimitiveValue;
 begin
@@ -224,6 +234,7 @@ begin
       Kw.kInternalLowerArmenian, Kw.kInternalUpperArmenian, Kw.kInternalEthiopicNumeric]);
 end;
 
+{ What comes before a number below 0, and perhaps after it. }
 function ConsumeNegative(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var After: TCSSValue;
 begin
@@ -246,8 +257,10 @@ begin
   end;
 end;
 
+{ For which numbers this style is meant. }
 function ConsumeRange(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 
+  { One end of a range, or infinite. }
   function Bound: TCSSValue;
   var Number: TCSSPrimitiveValue;
   begin
@@ -287,6 +300,7 @@ begin
   Result := Pair(Number, Symbol);
 end;
 
+{ All symbols, from the first number on. }
 function ConsumeSymbols(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var List: TCSSValueList; Symbol: TCSSValue;
 begin
@@ -301,6 +315,7 @@ begin
   Result := List;
 end;
 
+{ For systems like the Roman numbers: symbols that are added up, each with what it is worth. }
 function ConsumeAdditiveSymbols(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var List: TCSSValueList; Item: TCSSValue; Number, Last: TCSSPrimitiveValue;
 begin
@@ -317,6 +332,7 @@ begin
   Result := List;
 end;
 
+{ The value of a descriptor of @counter-style. }
 function ParseAtCounterStyleDescriptor(ID: TAtRuleDescriptorID; var Stream: TCSSParserTokenStream; Context:
   TCSSParserContext): TCSSValue;
 var Unused: TCSSPrimitiveValue;
@@ -343,6 +359,7 @@ end;
 
 { --- @property --- }
 
+{ The value of a descriptor of @property. The first value is kept as text, since the syntax may only come after it. }
 function ParseAtPropertyDescriptor(ID: TAtRuleDescriptorID; var Stream: TCSSParserTokenStream; Context:
   TCSSParserContext): TCSSValue;
 var Data: TCSSVariableData; Syntax: TCSSSyntaxDefinition; Unused: Boolean;

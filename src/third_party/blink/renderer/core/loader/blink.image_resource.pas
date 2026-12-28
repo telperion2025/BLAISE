@@ -113,6 +113,8 @@ type
 
 { TEncodedPaintImage }
 
+{ A photo may say that it was taken with the camera turned. From 5 on the orientations of EXIF lie on their side, so
+  width and height change places. }
 constructor TEncodedPaintImage.Create(const Data: TBytes; const Info: TImageInfo);
 begin
   if Info.Orientation >= 5 then
@@ -123,6 +125,7 @@ begin
   FInfo := Info;
 end;
 
+{ Can be asked for a smaller size, which for JPEG is much less work. }
 function TEncodedPaintImage.Decode(Width, Height: LongInt): ISkImage;
 var
   Bitmap: TSkBitmap;
@@ -144,6 +147,7 @@ begin
   FOrientation := Orientation;
 end;
 
+{ Fetches each pixel from where it is in the picture as it was taken. 2 to 8 are the numbers of EXIF. }
 function TTurnedPaintImage.Decode(Width, Height: LongInt): ISkImage;
 var
   Src: TSkPixmap;
@@ -177,6 +181,7 @@ end;
 
 { TNaturalSizing }
 
+{ For pictures made of pixels, which always have a size. A drawing may only have a proportion, or nothing at all. }
 class function TNaturalSizing.Create(const AWidth, AHeight: Single): TNaturalSizing;
 begin
   Result.HasWidth := True;
@@ -189,6 +194,8 @@ end;
 
 { TImageResource }
 
+{ Only the size is read at first; the pixels come when the picture is painted, which most pictures of a long page never
+  are. }
 constructor TImageResource.Create(const Data: TBytes; const Fragment: RawByteString);
 begin
   inherited Create;
@@ -198,11 +205,13 @@ begin
   else
   begin
     FIsBroken := True;
+    { What is no picture made of pixels may be a drawing. The type that the server gives is not asked. }
     if FInfo.Kind = TImageKind.kUnknown then
       ReadSvg(Fragment);
   end;
 end;
 
+{ Stands for one that is still on its way. }
 constructor TImageResource.CreateEmpty;
 begin
   FSizing := TNaturalSizing.Create(0, 0);
@@ -222,6 +231,7 @@ begin
   inherited;
 end;
 
+{ Size and Zoom matter for drawings only, which are laid out anew for each size. }
 function TImageResource.GetImage(const Size: TSizeF; Zoom: Single): IImage;
 begin
   if FSvg <> nil then
@@ -238,6 +248,7 @@ begin
   Result := TBitmapImage.Create(FRaw, FUpright, FInfo.Orientation, False);
 end;
 
+{ Fragment is what comes after the # in the address: it can name a part of the drawing. }
 procedure TImageResource.ReadSvg(const Fragment: RawByteString);
 var
   Svg: TSVGImage;
@@ -285,6 +296,7 @@ begin
     Result := FKnown.At(Key);
 end;
 
+{ Each address is only read once for a page. }
 function TImageLoader.Load(const Url: TGURL): TImageResource;
 var
   Key: RawByteString;
@@ -295,6 +307,7 @@ begin
   if FKnown.Contains(Key) then
     Exit(FKnown.At(Key));
   Data := nil;
+  { It is not entered under its address, so the next question for it finds out whether it has come. }
   if Url.IsValid and Assigned(FOnComesLater) and FOnComesLater(Url) then
   begin
     if FNotYet = nil then
@@ -313,6 +326,7 @@ end;
 
 {$I blink.icons.inc}
 
+{ The small torn picture that is part of the browser. }
 function TImageLoader.BrokenImage: TImageResource;
 var
   Data: TBytes;
@@ -327,6 +341,8 @@ begin
   Result := FBrokenImage;
 end;
 
+{ For a value of CSS. image-set() names several for screens of different density, and Scale says how much too large the
+  one chosen is. }
 function TImageLoader.ImageOf(Value: TCSSValue; out Scale: Double): TImageResource;
 var
   Option: TCSSImageSetOptionValue;

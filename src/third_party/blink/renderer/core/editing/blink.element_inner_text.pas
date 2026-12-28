@@ -151,12 +151,28 @@ begin
   Result := False;
 end;
 
+{ Is the node in a slot whose content is not shown? That is so in a closed details element. The walk goes through the
+  children as they are in the document, and does not meet the slot. }
+function IsInHiddenSlot(Node: TNode): Boolean;
+var
+  Around: TElement;
+begin
+  Around := FlatParentElement(Node);
+  while (Around <> nil) and (Around <> Node.ParentNode) do
+  begin
+    if (StyleOf(Around) <> nil) and (StyleOf(Around).ContentVisibility = Kw.kHidden) then Exit(True);
+    Around := FlatParentElement(Around);
+  end;
+  Result := False;
+end;
+
 { Adds what a node shows. How it is separated from its neighbours depends on its box. }
 procedure TCollector.GoThrough(Node: TNode);
 var
   Box: TLayoutObject;
   Element: TElement;
 begin
+  if IsInHiddenSlot(Node) then Exit;
   Box := LayoutObjectOf(Node);
   if Node.IsTextNode then
   begin

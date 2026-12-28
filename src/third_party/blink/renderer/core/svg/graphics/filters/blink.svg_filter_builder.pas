@@ -56,6 +56,7 @@ type
 
 { --- attributes. Default is for those that are missing or wrong --- }
 
+{ An attribute that is there but empty is 0, as in Chromium, and not the default. }
 function NumberOf(Element: TElement; Attr: TSVGAttr; Default: Single): Single;
 var
   Text: UnicodeString;
@@ -71,6 +72,7 @@ begin
     Result := Default;
 end;
 
+{ One number is for both directions. }
 procedure NumbersOf(Element: TElement; Attr: TSVGAttr; Default: Single; out X, Y: Single);
 begin
   if Element.HasAttribute(TQualifiedName(Attr)) and ParseNumberOptionalNumber(SVGAttribute(Element, Attr), X, Y) then
@@ -79,6 +81,7 @@ begin
   Y := Default;
 end;
 
+{ One mistake makes the whole list worth nothing. }
 function NumberListOf(Element: TElement; Attr: TSVGAttr): TSkSingles;
 var
   Text: UnicodeString;
@@ -133,6 +136,7 @@ begin
   Result := Element.TagQName.Impl.SVGTag;
 end;
 
+{ Elements in a <filter> need not have a style of their own, and then that of the nearest one outside counts. }
 function StyleOf(Element: TElement): TComputedStyle;
 begin
   Result := nil;
@@ -174,6 +178,7 @@ type
     constructor Create(AFilter: TFilter);
   end;
 
+{ A picture from a file is always in sRGB. }
 constructor TFEImage.Create(AFilter: TFilter);
 begin
   inherited Create(AFilter);
@@ -186,6 +191,7 @@ begin
   Result := Filter.MapLocalRectToAbsoluteRect(Subregion);
 end;
 
+{ What it paints does not depend on R, since it has no input. }
 function TFEImage.MapInputs(const R: TRectF): TRectF;
 var
   Source: TRectF;
@@ -197,7 +203,7 @@ begin
   FRatio.TransformRect(Result, Source);
 end;
 
-{ in pixels of its own }
+{ A drawing is painted into a picture as large as it says. }
 function PixelsOf(const Image: IImage): ISkImage;
 var
   Bitmap: TSkBitmap;
@@ -219,6 +225,7 @@ begin
   Result := SkMakeImage(Bitmap);
 end;
 
+{ Where R lies in To_, if it lies in From as given. }
 function MapRectBetween(const R, From, To_: TRectF): TRectF;
 var
   X, Y: Single;
@@ -659,6 +666,7 @@ begin
   end;
 end;
 
+{ Twenty numbers for a matrix, one for the others. }
 function TBuilder.MakeColorMatrix: TFilterEffect;
 begin
   Result := TFEColorMatrix.Create(FFilter, TColorMatrixType(WordOf(FElement, kSVGTypeAttr, ['matrix', 'saturate',
@@ -666,6 +674,7 @@ begin
   Result.AddInput(Input);
 end;
 
+{ Each of the four channels has a function of its own. One without an element stays as it is. }
 function TBuilder.MakeComponentTransfer: TFilterEffect;
 var
   Red, Green, Blue, Alpha: TComponentTransferFunction;
@@ -714,6 +723,7 @@ begin
   Result.AddInput(Input(kSVGIn2Attr));
 end;
 
+{  }
 function TBuilder.MakeConvolveMatrix: TFilterEffect;
 const
   kModes: array[0..2] of TSkTileMode = (kSkTileClamp, kSkTileRepeat, kSkTileDecal);
@@ -727,6 +737,7 @@ begin
   if FElement.HasAttribute(TQualifiedName(kSVGOrderAttr)) and ParseNumberOptionalNumber(SVGAttribute(FElement,
     kSVGOrderAttr), X, Y) and (FloatSaturateToInt(X) > 0) and (FloatSaturateToInt(Y) > 0) then
     Order := TSize.Create(FloatSaturateToInt(X), FloatSaturateToInt(Y));
+  { Which of the numbers belongs to the pixel itself. Usually it is the one in the middle. }
   Target := TPoint.Create(Order.Width div 2, Order.Height div 2);
   if FElement.HasAttribute(TQualifiedName(kSVGTargetXAttr)) then
     Target.X := IntegerOf(FElement, kSVGTargetXAttr, 0);
@@ -741,6 +752,7 @@ begin
   Result.AddInput(Input);
 end;
 
+{  }
 function TBuilder.MakeImage: TFilterEffect;
 const
   kAligns: array[TSVGAlign] of RawByteString = ('Min', 'Mid', 'Max');
@@ -757,6 +769,8 @@ var
 begin
   Href := HrefOfSVG(FElement);
   Url := ResolveIn(FContext.View.BaseUrl, Href, string(FElement.GetDocument.CharacterSet));
+  { It names an element of this page. That could show something that the page may not find out, so the result counts as
+    tainted. }
   if ((Href <> '') and (Href[1] = '#')) or Url.EqualsIgnoringRef(FContext.View.BaseUrl) then
   begin
     Drawn := TFEElementImage.Create(FFilter);
@@ -795,6 +809,7 @@ begin
   Image.FImage := Resource.GetImage(Region.Size, FFilter.Scale);
 end;
 
+{ The first child that is a light is the one that shines. }
 function TBuilder.MakeLighting: TFilterEffect;
 var
   Light: TLightSource;
@@ -855,6 +870,7 @@ begin
   Result.IsTainted := Result.IsTainted or DependsOnCurrentColor(FStyle.LightingColor);
 end;
 
+{ Puts all inputs on top of each other, the last one in front. }
 function TBuilder.MakeMerge: TFilterEffect;
 var
   Child: TElement;
@@ -869,6 +885,8 @@ begin
   end;
 end;
 
+{ Makes the chain of effects that the elements in a <filter> describe. Unless it says otherwise it reaches a tenth
+  beyond the box on all sides, so that a blur has some room. }
 function BuildSVGFilter(Element: TElement; const Context: TSVGFilterContext): TFilter;
 var
   Builder: TBuilder;

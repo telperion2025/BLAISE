@@ -50,11 +50,14 @@ begin
   Result := ConsumeDashedIdent(Stream);
 end;
 
+{ A name of the page's own. none has a meaning already. }
 function ConsumeNameExceptNone(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeCustomIdent(Stream, [Kw.kNone]);
 end;
 
+{ The next functions read one entry of a list. They are functions of their own because the reader of lists is handed
+  one. }
 function ConsumeTransitionBehavior(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kNormal, Kw.kAllowDiscrete]);
@@ -80,6 +83,7 @@ begin
   Result := ConsumeIdent(Stream, [Kw.kRunning, Kw.kPaused]);
 end;
 
+{ background-position-x and its like. }
 function ConsumeHorizontalPosition(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeBackgroundPositionLonghand(Stream, Context, Kw.kLeft, Kw.kRight);
@@ -90,12 +94,15 @@ begin
   Result := ConsumeBackgroundPositionLonghand(Stream, Context, Kw.kTop, Kw.kBottom);
 end;
 
+{ not, and and or have a meaning in the condition of @container. }
 function ConsumeContainerNamePart(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   if AtIdent(Stream.Peek^, 'not') or AtIdent(Stream.Peek^, 'and') or AtIdent(Stream.Peek^, 'or') then Exit(nil);
   Result := ConsumeCustomIdent(Stream, [Kw.kNone]);
 end;
 
+{ Which looks the page is made for: light, dark, or names that may come in the future. only says that the browser must
+  not make it dark by itself. }
 function ConsumeColorScheme(var Stream: TCSSParserTokenStream): TCSSValue;
 var Schemes: TCSSValueList; Only, Scheme: TCSSValue;
 begin
@@ -123,6 +130,7 @@ begin
   Result := Schemes;
 end;
 
+{ What of an element has no effect outside of it. }
 function ConsumeContain(var Stream: TCSSParserTokenStream): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kNone]);
@@ -132,6 +140,7 @@ begin
   Result := ConsumeWordsInAnyOrder(Stream, [[Kw.kSize, Kw.kInlineSize], [Kw.kLayout], [Kw.kStyle], [Kw.kPaint]]);
 end;
 
+{ Whether items go on in a new line, and balance, which makes the lines about equally full. }
 function ConsumeFlexWrap(var Stream: TCSSParserTokenStream): TCSSValue;
 var Words: TCSSValueList;
 begin
@@ -167,12 +176,14 @@ begin
   else Result := TCSSValueList.SpaceSeparatedOf([Words[0]]);
 end;
 
+{ When something that is fastened to an anchor disappears. }
 function ConsumePositionVisibility(var Stream: TCSSParserTokenStream): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kAlways]);
   if Result = nil then Result := ConsumeWordsInAnyOrder(Stream, [[Kw.kAnchorsVisible], [Kw.kNoOverflow]]);
 end;
 
+{ Where the points that stand for the pages of a scroller are, and whether they behave as tabs or as links. }
 function ConsumeScrollMarkerGroup(var Stream: TCSSParserTokenStream): TCSSValue;
 var Position: TCSSIdentifierValue; Kind: TCSSValue;
 begin
@@ -183,6 +194,7 @@ begin
   Result := TCSSValuePair.Create(Position, Kind, TIdenticalValuesPolicy.kKeepIdenticalValues);
 end;
 
+{ Always two colours: the part that moves, and what it moves on. }
 function ConsumeScrollbarColor(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Thumb, Track: TCSSValue;
 begin
@@ -194,6 +206,7 @@ begin
   if Track <> nil then Result := TCSSValueList.SpaceSeparatedOf([Thumb, Track]);
 end;
 
+{ Whether there is room for a scrollbar even when there is none. }
 function ConsumeScrollbarGutter(var Stream: TCSSParserTokenStream): TCSSValue;
 var Words: TCSSValueList;
 begin
@@ -205,6 +218,7 @@ begin
   else if TCSSIdentifierValue(Words[0]).ValueID = Kw.kStable then Result := Words[0];
 end;
 
+{ One word for each direction, or one for both. }
 function ConsumeScrollSnapAlign(var Stream: TCSSParserTokenStream): TCSSValue;
 var Second: TCSSValue;
 
@@ -220,6 +234,7 @@ begin
   if Second <> nil then Result := TCSSValuePair.Create(Result, Second, TIdenticalValuesPolicy.kDropIdenticalValues);
 end;
 
+{ Along which direction scrolling stops at the items, and whether it must. }
 function ConsumeScrollSnapType(var Stream: TCSSParserTokenStream): TCSSValue;
 var Strictness: TCSSIdentifierValue;
 begin
@@ -255,6 +270,7 @@ begin
   if not AfterComma then Result := Dashes;
 end;
 
+{ What a finger may do without the page being asked. }
 function ConsumeTouchAction(var Stream: TCSSParserTokenStream): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kAuto, Kw.kNone, Kw.kManipulation]);
@@ -264,6 +280,7 @@ begin
       [Kw.kPanY, Kw.kPanDown, Kw.kPanUp], [Kw.kPinchZoom]]);
 end;
 
+{ A property that is about to change, by name, or one of two other things. }
 function ConsumeWillChangePart(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   if Stream.Peek.GetType <> kIdentToken then Exit(nil);
@@ -285,9 +302,12 @@ end;
 
 { --- all }
 
+{ Which way of reading belongs to which longhand. A value that does not fit gives nil. Shorthand: the shorthand that is
+  being read, or kInvalid. UseAlias: the property was written with an old name, which may allow other values. }
 function ParseLonghand(Prop: TCSSPropertyID; var Stream: TCSSParserTokenStream; Context: TCSSParserContext;
   Shorthand: TCSSPropertyID; UseAlias: Boolean): TCSSValue;
 
+  { One or more, with commas between them. }
   function List(Consume: TConsumeFunction): TCSSValue;
   begin
     Result := ConsumeCommaSeparatedList(Consume, Stream, Context);
@@ -306,11 +326,13 @@ function ParseLonghand(Prop: TCSSPropertyID; var Stream: TCSSParserTokenStream; 
     Result := Word <> nil;
   end;
 
+  { One of these words, or a colour. }
   function ColorOr(const IDs: array of TCSSValueID): TCSSValue;
   begin
     if not WordOr(IDs, Result) then Result := ConsumeColor(Stream, Context);
   end;
 
+  { One of these words, or a length or percentage. }
   function SizeOr(const IDs: array of TCSSValueID; Range: TCSSValueRange): TCSSValue;
   begin
     if not WordOr(IDs, Result) then Result := ConsumeLengthOrPercent(Stream, Context, Range);
@@ -328,6 +350,7 @@ function ParseLonghand(Prop: TCSSPropertyID; var Stream: TCSSParserTokenStream; 
     Result := (Context.Mode = kHTMLQuirksMode) and ((Shorthand = P.kInvalid) or (Shorthand = Own));
   end;
 
+  { In old pages a number without a unit counts as pixels. }
   function LineWidth(Quirky: Boolean): TCSSValue;
   begin
     if Quirky then Result := ConsumeLineWidth(Stream, Context, kUnitlessAllowed)
@@ -336,6 +359,7 @@ function ParseLonghand(Prop: TCSSPropertyID; var Stream: TCSSParserTokenStream; 
 
 begin
   Result := nil;
+  { Properties that have nothing but words need no case of their own. A table knows their words. }
   if IsHandledByKeywordFastPath(Prop) then
   begin
     if IsValidKeywordPropertyAndValue(Prop, Stream.Peek.Id, Context.Mode) then Result := ConsumeIdent(Stream);
@@ -370,6 +394,7 @@ begin
       Result := ConsumeMaxWidthOrHeight(Stream, Context, kUnitlessAllowed);
     P.kMaxInlineSize, P.kMaxBlockSize:
       Result := ConsumeMaxWidthOrHeight(Stream, Context, kUnitlessForbidden);
+    { With inset the unit cannot be left out, as that shorthand is newer than the quirks. }
     P.kTop, P.kRight, P.kBottom, P.kLeft:
       if Shorthand = P.kInvalid then Result := ConsumeMarginOrOffset(Stream, Context, kUnitlessAllowed)
       else Result := ConsumeMarginOrOffset(Stream, Context, kUnitlessForbidden);

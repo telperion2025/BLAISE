@@ -120,12 +120,14 @@ const
   kStateClasses: array[TMediaState] of UnicodeString = ('phase-pre-ready state-no-source',
     'phase-pre-ready state-no-metadata', 'phase-ready state-stopped');
 
+{ Nothing is known about it yet. }
 function NoMedia: TMediaInfo;
 begin
   Result := Default(TMediaInfo);
   Result.Duration := NaN;
 end;
 
+{ Such as 0:05 or 1:02:03. }
 function FormatMediaTime(Time: Double): UnicodeString;
 var
   Sign: string;
@@ -148,6 +150,7 @@ begin
     Result := UnicodeString(Format('%s%d:%.2d', [Sign, Minutes, Seconds]));
 end;
 
+{ At first all of them are hidden: what has room is known only after a layout. }
 class operator TMediaControlsState.Initialize(var A: TMediaControlsState);
 begin
   A.Width := 0;
@@ -206,6 +209,8 @@ function TMediaControls.AddButton(Parent: TContainerNode; Control: TMediaControl
 begin
   Result := AddInput(Parent, 'button', Pseudo, Classes, IsDisabled);
   FParts[Control] := Result;
+  { Every button but this one has a grey circle that appears under the mouse. The mute button shares that of the volume.
+    }
   HideIfNeeded(Control);
   if Control <> TMediaControl.kMuteButton then
     Add(Result.AttachShadow, '-internal-media-controls-button-hover-background');
@@ -223,7 +228,7 @@ begin
   Result := UnicodeString('width: ' + IntToStr(Width) + 'px; left: 0px;');
 end;
 
-{ Before and After are the widths of what was played and what is loaded }
+{ A slider is an <input type=range> with bars drawn into its track. }
 function TMediaControls.AddSlider(Parent: TContainerNode; const Pseudo, Classes: UnicodeString; IsDisabled: Boolean;
   Before, After: LongInt): TElement;
 var
@@ -248,11 +253,13 @@ begin
   Result := ShadowHost.HTMLTag = kVideoTag;
 end;
 
+{ A <video> with a file that has sound only looks like an <audio>. }
 function TMediaControls.HasVideoControls: Boolean;
 begin
   Result := IsVideo and not (FInfo.HasAudio and not FInfo.HasVideo);
 end;
 
+{ Would it be shown if there were room for it? }
 function TMediaControls.IsWanted(Control: TMediaControl): Boolean;
 begin
   case Control of
@@ -266,6 +273,7 @@ begin
   end;
 end;
 
+{ It is shown, but does nothing. }
 function TMediaControls.IsDisabled(Control: TMediaControl): Boolean;
 begin
   case Control of
@@ -284,6 +292,8 @@ begin
   Result := '/ ' + FormatMediaTime(FInfo.Duration);
 end;
 
+{ Makes all elements of the controls in the shadow tree. Their names are those of Chromium, as its style sheet goes by
+  them. }
 procedure TMediaControls.Build;
 var
   Classes: UnicodeString;
@@ -354,6 +364,7 @@ begin
   Box := nil;
   if FParts[Control] <> nil then
     Box := LayoutObjectOf(FParts[Control]);
+  { What was laid out tells it exactly. }
   if (Box <> nil) and Box.IsBox then
     Exit(LaidOutSizeOf(TLayoutBox(Box)).Width.Round);
   Result := kDefaultButtonSize;
@@ -428,6 +439,8 @@ begin
     Include(Result, Last);
 end;
 
+{ Looks after a layout whether the size asks for other controls. True if so: then styles and layout have to be done
+  again. }
 function TMediaControls.Update: Boolean;
 var
   Box: TLayoutBox;
@@ -443,6 +456,7 @@ begin
   begin
     FState.Width := Width;
     FState.Rounds := 1;
+    { Hiding one control can change the room for the others, which could go back and forth for ever. }
     if FInfo.State = TMediaState.kStopped then
       FState.Rounds := kMostRounds;
     Exit(True);
@@ -465,6 +479,7 @@ begin
   end;
 end;
 
+{ Puts the controls into the shadow tree of an <audio> or <video>. }
 procedure BuildMediaControls(Media: TElement; const Info: TMediaInfo; const State: TMediaControlsState);
 var
   Controls: TMediaControls;
@@ -476,6 +491,7 @@ begin
   Controls.Build;
 end;
 
+{ Or nil if it has none. }
 function MediaControlsOf(Media: TElement): TMediaControls;
 begin
   if (Media.ShadowRoot <> nil) and (Media.ShadowRoot.FirstChild is TMediaControls) then
@@ -484,6 +500,7 @@ begin
     Result := nil;
 end;
 
+{ Does this for all of a page. True if any has changed. }
 function UpdateMediaControls(Document: TDocument): Boolean;
 var
   Element: TElement;

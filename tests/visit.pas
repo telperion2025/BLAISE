@@ -92,6 +92,10 @@ begin
   WriteLn;
 end;
 
+const
+  { microseconds between two pictures of the page while it is still changing }
+  kFrame = 500000;
+
 procedure SaveText(const Name: string; const Text: RawByteString);
 var
   F: file;
@@ -101,6 +105,23 @@ begin
   if Text <> '' then
     BlockWrite(F, Text[1], Length(Text));
   Close(F);
+end;
+
+{ What a window does now and then: only what is about to be painted has its fonts and backgrounds loaded. }
+procedure PaintOnly(Window: TDOMWindow);
+var
+  Layout: TPageLayout;
+  Artifact: TPaintArtifact;
+begin
+  Layout := LaidOut(Window.Document);
+  if Layout = nil then
+    Exit;
+  Artifact := TPaintArtifact.Create;
+  try
+    PaintPage(Layout.View, Layout.Result_.Box, Layout.Engine.Images, Artifact, True);
+  finally
+    Artifact.Free;
+  end;
 end;
 
 { The window from its corner down, with all pictures and frames of the page that have come. }
@@ -154,7 +175,7 @@ end;
 procedure Visit_(Number: LongInt; const Address: string);
 var
   Page: TFrame;
-  Start, Loaded, Stop, Quiet: Int64;
+  Start, Loaded, Stop, Quiet, NextFrame: Int64;
   Text: UnicodeString;
 begin
   Errors := 0;
@@ -166,6 +187,7 @@ begin
   Loaded := 0;
   { After it has loaded, scripts may go on for a little while to put in the rest. }
   Quiet := 0;
+  NextFrame := 0;
   while PlatformMicros < Stop do
   begin
     if (Loaded = 0) and not Page.Window.IsInitial and (Page.Navigation = nil) and
@@ -176,6 +198,11 @@ begin
       Quiet := Loaded + StrToIntDef(GetEnvironmentVariable('VISIT_QUIET'), 2) * Int64(1000000);
       if Quiet < Stop then
         Stop := Quiet;
+    end;
+    if (Loaded > 0) and (PlatformMicros >= NextFrame) then
+    begin
+      PaintOnly(Page.Window);
+      NextFrame := PlatformMicros + kFrame;
     end;
     if not RunTask then
       Break;

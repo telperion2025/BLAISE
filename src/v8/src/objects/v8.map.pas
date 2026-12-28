@@ -68,6 +68,7 @@ uses
   v8.isolate, v8.roots, v8.heap;
 
 type
+  { Where a map has a property, remembered from the last time that somebody asked. }
   TLookupCacheEntry = record
     Map: PMap;
     Name: TTagged;
@@ -78,11 +79,15 @@ var
   LookupCache: array[0..1023] of TLookupCacheEntry;
   HasCallback: Boolean;
 
+{ Has to happen after each collection of garbage, as another map may then lie in the same place, and when a map changes.
+  }
 procedure ClearLookupCache;
 begin
   FillChar(LookupCache, SizeOf(LookupCache), 0);
 end;
 
+{ The map says of an object how large it is, what its properties are called and where they lie. All objects of the same
+  shape share one. }
 function NewMap(InstanceType: TInstanceType; InstanceSize, InObjectCount: LongInt; Prototype: TTagged;
   Flags: TMapFlags): TTagged;
 var
@@ -111,6 +116,7 @@ begin
   P.Flags := Flags;
 end;
 
+{ A map with the same properties, which nothing leads to yet. }
 function CopyMap(Map: TTagged): TTagged;
 var
   P: PMap;
@@ -124,6 +130,7 @@ begin
   Exclude(P.Flags, TMapFlag.kIsPrototypeMap);
 end;
 
+{ The field holds the map that this one came from. At the beginning of that chain stands the constructor. }
 function MapConstructor(Map: TTagged): TTagged;
 begin
   repeat
@@ -134,6 +141,8 @@ end;
 
 { --- descriptors --- }
 
+{ A descriptor has three parts: the name, details such as whether it can be written, and a value or a pair of functions
+  if it is not in the object itself. }
 function DescriptorKey(D: PFixedArray; Index: LongInt): TTagged;
 begin
   Result := D.Items[kDescriptorsHeader + Index * kDescriptorSize];
@@ -159,6 +168,7 @@ begin
   D.Items[I + 2] := Value;
 end;
 
+{ For maps with many properties, where searching takes long. That a name is not there is remembered as well. }
 function FindWithCache(Map: PMap; Name: TTagged): LongInt;
 var
   D: PFixedArray;
@@ -180,6 +190,8 @@ begin
   LookupCache[Hash].Index := Result;
 end;
 
+{ The number of a property, or -1. Names are always the same object if they have the same text, so comparing addresses
+  is enough. }
 function FindDescriptor(Map: PMap; Name: TTagged): LongInt;
 var
   P: PTagged;
@@ -198,6 +210,7 @@ begin
   Result := -1;
 end;
 
+{ Item 0 counts how many are in use. Several maps share an array as long as each only adds to the end of it. }
 function CopyDescriptors(D: PFixedArray; Count, Capacity: LongInt): TTagged;
 begin
   Result := NewFixedArrayOf(kDescriptorsHeader + Capacity * kDescriptorSize, 0, TInstanceType.DESCRIPTOR_ARRAY);
@@ -208,6 +221,8 @@ end;
 
 { --- transitions --- }
 
+{ A transition leads from one map to the one with a further property. Two objects that get the same properties in the
+  same order so end up with the same map. }
 function TransitionHash(Key: TTagged; Details: LongInt): LongWord; inline;
 begin
   Result := LongWord((Key shr 3 + LongWord(Details)) * $9E3779B1);
@@ -245,6 +260,7 @@ begin
     Result := SmiValue(FixedArray(Map.Transitions).Items[0]);
 end;
 
+{ A table with open places, which grows when three quarters are full. }
 procedure AddTransition(Map, Key: TTagged; Details: LongInt; Target: TTagged);
 var
   P: PMap;
@@ -309,6 +325,7 @@ begin
   end;
 end;
 
+{ Inline caches that found something in a prototype remember the epoch. When it goes on, they look again. }
 procedure NotePrototypeChange(Map: PMap);
 begin
   if TMapFlag.kIsPrototypeMap in Map.Flags then
@@ -317,6 +334,7 @@ end;
 
 { --- maps that differ in something --- }
 
+{ Adds a property at the end. Info is 0 if the value lies in the object. }
 procedure AppendDescriptor(P: PMap; Name: TTagged; IsAccessor: Boolean; Attributes: LongInt; Info: TTagged);
 var
   D: PFixedArray;
@@ -339,6 +357,8 @@ begin
     Inc(P.FieldCount);
 end;
 
+{ The map for an object that gets one more property, or 0 if there would be too many. Then the object gets a dictionary.
+  }
 function MapWithProperty(Map, Name: TTagged; IsAccessor: Boolean; Attributes: LongInt; Info: TTagged): TTagged;
 var
   P: PMap;
@@ -348,6 +368,7 @@ begin
   if (P.OwnDescriptorCount >= kMaximumDescriptors) or
     (LongInt(P.FieldCount) - P.InObjectCount >= kMaximumOutOfObjectFields) then
     Exit(0);
+  { A prototype has its map to itself, so the map can just be changed. }
   if TMapFlag.kIsPrototypeMap in P.Flags then
   begin
     AppendDescriptor(P, Name, IsAccessor, Attributes, Info);
@@ -370,6 +391,7 @@ begin
   AppendDescriptor(At(Result), Name, IsAccessor, Attributes, Info);
 end;
 
+{ The map for when a property that is there becomes, say, read-only, or an accessor. }
 function MapWithDetails(Map: TTagged; Index: LongInt; IsAccessor: Boolean; Attributes: LongInt;
   Info: TTagged): TTagged;
 var
@@ -394,6 +416,7 @@ begin
   P.Flags := P.Flags + PMap(At(Map)).Flags * [TMapFlag.kIsPrototypeMap];
   P.Descriptors := CopyDescriptors(D, P.OwnDescriptorCount, P.OwnDescriptorCount);
   Details := DescriptorDetails(D, Index) shr kDetailsShift;
+  { What was a pair of functions becomes a value and needs a field for it. }
   if (Old <> 0) and (Info = 0) then
   begin
     Details := P.FieldCount;
@@ -404,6 +427,7 @@ begin
   NotePrototypeChange(P);
 end;
 
+{ For Object.preventExtensions, seal and freeze. }
 function MapWithIntegrity(Map: TTagged; Attributes: LongInt): TTagged;
 var
   P: PMap;
@@ -444,6 +468,7 @@ begin
   NotePrototypeChange(P);
 end;
 
+{ For Object.setPrototypeOf, and for __proto__. }
 function MapWithPrototype(Map, Prototype: TTagged): TTagged;
 var
   P: PMap;
@@ -466,6 +491,7 @@ begin
   PMap(At(Result)).Prototype := Prototype;
 end;
 
+{ For an object whose properties are in a dictionary, so that the map has none. }
 function NormalizedMap(Map: TTagged): TTagged;
 var
   P: PMap;
@@ -482,6 +508,7 @@ begin
   NotePrototypeChange(P);
 end;
 
+{ Gives an object a map of its own as soon as it is the prototype of another. }
 procedure MakePrototypeMap(V: TTagged);
 var
   Map: TTagged;
@@ -496,6 +523,7 @@ end;
 
 { --- fields --- }
 
+{ The first fields lie in the object, the others in an array beside it. }
 function FieldSlot(V: TTagged; Map: PMap; Field: LongInt): PTagged;
 begin
   if Field < Map.InObjectCount then
@@ -504,6 +532,7 @@ begin
     Result := @FixedArray(JSObject(V).Properties).Items[Field - Map.InObjectCount];
 end;
 
+{ Gives an object a new map and, if that has more fields, the room for them. }
 procedure MigrateToMap(V, Map: TTagged);
 var
   P: PMap;

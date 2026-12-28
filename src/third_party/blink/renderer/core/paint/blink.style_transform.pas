@@ -63,6 +63,7 @@ type
     function Pixels(Index: LongInt): Double;
   end;
 
+{ A property with a single value has no list around it. }
 function TArguments.Count: LongInt;
 begin
   if Value is TCSSValueList then
@@ -94,6 +95,7 @@ begin
   Result := TCSSPrimitiveValue(At(Index)).ComputeDegrees(Resolver);
 end;
 
+{ Whole is what a percentage refers to: the width or the height of the box. }
 function TArguments.Length(Index: LongInt; Whole: Single): Single;
 begin
   Result := FloatValueForLength(TCSSPrimitiveValue(At(Index)).ConvertToLength(Resolver), Whole);
@@ -107,14 +109,17 @@ end;
 function ArgumentsOf(Value: TCSSValue; Style: TComputedStyle): TArguments;
 begin
   Result.Value := Value;
-  Result.Resolver := NewPixelResolver(Style.EffectiveZoom);
+  Result.Resolver := PixelResolver(Style.EffectiveZoom);
 end;
 
+{ No value at all is the same as the word none. }
 function IsNone(Value: TCSSValue): Boolean;
 begin
   Result := (Value = nil) or IsWordValue(Value, Kw.kNone);
 end;
 
+{ The properties translate, rotate and scale come before transform, in this order, whatever order the style sheet has
+  them in. }
 procedure ApplyTranslate(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
 var
   A: TArguments;
@@ -133,6 +138,7 @@ begin
   M.Translate3d(X, Y, Z);
 end;
 
+{ One number turns in the plane of the page; four are an axis and an angle. }
 procedure ApplyRotate(Style: TComputedStyle; var M: TTransform);
 var
   A: TArguments;
@@ -146,6 +152,7 @@ begin
     M.RotateAbout(A.Number(0), A.Number(1), A.Number(2), A.Degrees(3));
 end;
 
+{ One number is for both directions, but not for the depth. }
 procedure ApplyScale(Style: TComputedStyle; var M: TTransform);
 var
   A: TArguments;
@@ -164,6 +171,7 @@ begin
   M.Scale3d(X, Y, Z);
 end;
 
+{ One of the functions of the property transform. Each of them works within what those before it have done. }
 procedure ApplyFunction(F: TCSSFunctionValue; Zoom: Single; const Size: TSizeF; var M: TTransform);
 var
   A: TArguments;
@@ -172,7 +180,7 @@ var
   I: LongInt;
 begin
   A.Value := F;
-  A.Resolver := NewPixelResolver(Zoom);
+  A.Resolver := PixelResolver(Zoom);
   case F.FunctionType of
     Kw.kScale:
       begin
@@ -214,6 +222,7 @@ begin
         Y := A.Length(1, Size.Height);
         M.Translate3d(X, Y, A.Pixels(2));
       end;
+    { The form with three numbers is only there in SVG, where a drawing can turn about any point. }
     Kw.kRotate:
       begin
         X := 0;
@@ -269,10 +278,12 @@ begin
       end;
     Kw.kPerspective:
       if not IsWordValue(A.At(0), Kw.kNone) then
+        { Less than a pixel counts as one, or the picture would grow without limit. }
         M.ApplyPerspectiveDepth(Max(Single(A.Pixels(0)), Single(1)));
   end;
 end;
 
+{ A single function, or a list of them. }
 procedure ApplyTransformValue(Value: TCSSValue; Zoom: Single; const Size: TSizeF; var M: TTransform);
 var
   I: LongInt;
@@ -291,6 +302,7 @@ begin
   ApplyTransformValue(Style.Transform, Style.EffectiveZoom, Size, M);
 end;
 
+{ Does the style name anything three-dimensional? Whether it has an effect is another question. }
 function Has3dTransform(Style: TComputedStyle): Boolean;
 var
   Value: TCSSValue;
@@ -321,6 +333,7 @@ begin
       Exit(True);
 end;
 
+{ This and the next two ask whether anything really moves out of the plane. }
 function TranslatesInDepth(Style: TComputedStyle): Boolean;
 var
   A: TArguments;
@@ -351,6 +364,8 @@ begin
   Result := (A.Count > 2) and (A.Factor(2) <> 1);
 end;
 
+{ translateZ(0) does nothing to the picture, but pages use it to ask for a layer of its own, and Chromium treats it
+  differently from nothing. }
 function DepthOf(F: TCSSFunctionValue; Style: TComputedStyle): TTransformDepth;
 var
   A: TArguments;
@@ -374,6 +389,7 @@ begin
     Result := kDepthThatDoesNothing;
 end;
 
+{ The largest of them all. }
 function DepthOfTransformList(Style: TComputedStyle): TTransformDepth;
 var
   Value: TCSSValue;
@@ -410,7 +426,7 @@ begin
   Result := False;
 end;
 
-{ left, center, 30% and so on are lengths by now }
+{ Without a value it is the middle of the box. }
 function PointOf(Value: TCSSValue; Style: TComputedStyle; const Size: TSizeF; out Z: Single): TPointF;
 var
   A: TArguments;
@@ -440,6 +456,7 @@ begin
     Result.Y := FloatValueForLength(ComputedLength(Second, Style.EffectiveZoom), Size.Height);
 end;
 
+{ Counted from the corner of Box, and given in the coordinates that Box is in. }
 function TransformOriginOf(Style: TComputedStyle; const Box: TRectF; out Z: Single): TPointF;
 begin
   Result := PointOf(Style.TransformOrigin, Style, Box.Size, Z);
@@ -454,6 +471,7 @@ begin
   Result := PointOf(Style.PerspectiveOrigin, Style, Size, Z);
 end;
 
+{ In pixels, and at least one. }
 function UsedPerspective(Style: TComputedStyle): Single;
 begin
   Result := ComputedLength(Style.Perspective, Style.EffectiveZoom).Pixels;

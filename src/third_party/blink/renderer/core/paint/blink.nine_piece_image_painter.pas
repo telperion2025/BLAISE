@@ -165,16 +165,12 @@ end;
 
 { a number, which is Factor. False if it is something else }
 function TakesNumber(Value: TCSSValue; Zoom: Single; out Factor: Double): Boolean;
-var
-  Resolver: TCSSLengthResolver;
 begin
   Result := (Value is TCSSPrimitiveValue) and TCSSPrimitiveValue(Value).IsNumber;
   Factor := 0;
   if not Result then
     Exit;
-  Resolver := NewPixelResolver(Zoom);
-  Factor := TCSSPrimitiveValue(Value).ComputeNumber(Resolver);
-  Resolver.Free;
+  Factor := TCSSPrimitiveValue(Value).ComputeNumber(PixelResolver(Zoom));
 end;
 
 { how far it goes beyond the box on each side }

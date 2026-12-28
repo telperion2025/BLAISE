@@ -44,7 +44,8 @@ begin
   Result := TCSSNumericLiteralValue.Create(Value, UnitType);
 end;
 
-{ in pixels of the page. Value is in those of the screen }
+{ Styles are kept in pixels of the screen, with the zoom of the page in them. Scripts must not notice the zoom, so it is
+  taken out again here. }
 function Pixels(Value: Single; Style: TComputedStyle): TCSSValue;
 begin
   Result := Number(Single(Value / Style.EffectiveZoom), TUnitType.kPixels);
@@ -73,6 +74,7 @@ end;
 
 { --- the kinds of fields }
 
+{  }
 function LengthOf(Style: TComputedStyle; ID: TCSSPropertyID): TCSSValue;
 var
   Length: TLength;
@@ -82,6 +84,8 @@ begin
   Auto := Kw.kAuto;
   case ID of
     P.kColumnGap, P.kRowGap: Auto := Kw.kNormal;
+    { auto is only something of its own for the items of flex boxes and grids. Elsewhere it has always been given as 0.
+      }
     P.kMinWidth, P.kMinHeight: if Length.IsAuto and (not Style.IsFlexOrGridItem or Style.IsEnsuredInDisplayNone)
       then Exit(Pixels(0, Style));
     P.kLetterSpacing: if Length.IsZero then Exit(Word(Kw.kNormal));
@@ -93,6 +97,7 @@ begin
   Result := LengthValue(Length, Style.EffectiveZoom, Auto);
 end;
 
+{ Single numbers, with or without a unit. }
 function NumberOf(Style: TComputedStyle; ID: TCSSPropertyID): TCSSValue;
 
   { a border that has no style takes no space }
@@ -118,6 +123,7 @@ begin
   end;
 end;
 
+{ z-index can also be auto, and that is kept beside the number. }
 function IntegerOf(Style: TComputedStyle; ID: TCSSPropertyID): TCSSValue;
 begin
   if (ID = P.kZIndex) and Style.HasAutoZIndex then Exit(Word(Kw.kAuto));
@@ -125,6 +131,7 @@ begin
   Result := Number(Style.Integer(ID), TUnitType.kInteger);
 end;
 
+{ Always the shortest way of writing it: "inline-block" and not "inline flow-root". }
 function DisplayValue(Display: TDisplay): TCSSValue;
 const
   kWords: array[TDisplay.kInline..TDisplay.kMath] of TCSSValueID = (
@@ -179,6 +186,7 @@ begin
   Result := List;
 end;
 
+{ Only what is not as it would be anyway is written down. }
 function TextDecorationOf(Style: TComputedStyle): TCSSValue;
 var List: TCSSValueList;
 begin
@@ -191,6 +199,7 @@ begin
   Result := List;
 end;
 
+{  }
 function FontVariantOf(Style: TComputedStyle): TCSSValue;
 const
   kParts: array[0..6] of TCSSPropertyID = (P.kFontVariantLigatures, P.kFontVariantCaps, P.kFontVariantAlternates,
@@ -210,6 +219,7 @@ begin
     if IsKeyword(Value, Kw.kNone) then HasNoLigatures := True;
     if not IsKeyword(Value, Kw.kNormal) then List.Append(Value);
   end;
+  { A shorthand that cannot say what the parts are is empty. }
   if HasNoLigatures and (List.Count > 1) then Exit(nil);
   if List.Count = 0 then List.Append(Word(Kw.kNormal));
   Result := List;
@@ -341,6 +351,8 @@ begin
     Result := TCSSValueList.SpaceSeparatedOf([Result, Style.ContainIntrinsicHeight]);
 end;
 
+{ What getComputedStyle() gives for a property, for all those that are not simply kept as a value of CSS. The width and
+  height of a box are not from here; they are asked of the layout. }
 function ComputedStyleValue(Style: TComputedStyle; ID: TCSSPropertyID): TCSSValue;
 var Zoom: Single;
 begin

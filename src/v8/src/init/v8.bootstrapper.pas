@@ -42,6 +42,7 @@ uses
 var
   IsInitialized: Boolean;
 
+{ These things belong to no page: maps, names that are often needed, and tables. }
 procedure InitializeV8;
 begin
   if IsInitialized then
@@ -54,11 +55,13 @@ begin
   InitializeModules;
 end;
 
+{ Function.prototype is a function too, and does nothing. }
 function EmptyFunction(const A: TArguments): TTagged;
 begin
   Result := UndefinedValue;
 end;
 
+{ For arguments.callee and the like, which strict mode forbids. }
 function ThrowRestricted(const A: TArguments): TTagged;
 begin
   ThrowTypeError(TMessageTemplate.kStrictPoisonPill);
@@ -69,11 +72,13 @@ const
   kConstructorFlags = [TMapFlag.kIsExtensible, TMapFlag.kIsCallable, TMapFlag.kIsConstructor];
   kFunctionFlags = [TMapFlag.kIsExtensible, TMapFlag.kIsCallable];
 
-{ of functions. Those with a prototype have it under a name that scripts may or may not change }
+{  }
 function FunctionMap(Prototype: TTagged; Flags: TMapFlags; HasPrototype: Boolean; PrototypeAttributes: LongInt):
   TTagged;
 begin
   Result := NewMap(TInstanceType.JS_FUNCTION, SizeOf(TJSFunction), 0, Prototype, Flags);
+  { Every function has its length and its name, always in this order, and most never have them read. So nothing is
+    stored for them. }
   Result := MapWithProperty(Result, Str[sLength], True, kDontEnum or kReadOnly, NewNativeInfo(Str[sLength],
     Ord(TNativeProperty.kFunctionLength)));
   Result := MapWithProperty(Result, Str[sName], True, kDontEnum or kReadOnly, NewNativeInfo(Str[sName],
@@ -83,6 +88,8 @@ begin
       Ord(TNativeProperty.kFunctionPrototype)));
 end;
 
+{ One map for each kind of function: with or without a prototype, strict or not, async, generator, class. All later
+  functions share them. }
 procedure MakeFunctionMaps;
 var
   Root, P, Generators, AsyncGenerators, Asyncs: TTagged;
@@ -130,6 +137,8 @@ begin
     kConstructorFlags));
 end;
 
+{ Maps for objects that the engine itself makes over and over, such as the results of iterators and regular expressions.
+  With a map that is there already they are made at once. }
 procedure MakeOtherMaps;
 var
   Root, Map: TTagged;
@@ -162,6 +171,8 @@ begin
     kDontDelete), Sym[yIterator], False, kDontEnum));
 end;
 
+{ There are two objects. G holds the names. Scripts only ever see the proxy in front of it, which stays the same when a
+  frame gets another page, while G goes with the old one. }
 procedure MakeGlobalObject(Proxy: TTagged);
 var
   G, Map: TTagged;
@@ -200,6 +211,7 @@ begin
     kTaggedSize, 0, NewObjectWithPrototype(NullValue), [TMapFlag.kIsExtensible, TMapFlag.kIsAccessCheckNeeded]));
 end;
 
+{ One function for all, which the standard calls %ThrowTypeError%. }
 procedure MakeThrower;
 var
   F: TTagged;
@@ -210,6 +222,7 @@ begin
   SetNative(TNativeSlot.sStrictArgumentsCallee, NewAccessorPair(F, F));
 end;
 
+{ The order matters: whatever a step needs must have been made before. }
 function CreateNativeContext(GlobalProxy: TTagged): TTagged;
 var
   Root, Map: TTagged;
@@ -276,12 +289,15 @@ begin
   InstallSharedArrayBuffer;
 end;
 
+{  }
 function RunScript(Source, Name: TTagged): TTagged;
 var
   Info, F, Context: TTagged;
 begin
   Info := CompileScript(NewScript(Source, Name, 0));
   Context := CurrentNativeContext;
+  { let, const and class at the top of a script are seen by all later scripts, but are no properties of the global
+    object. They are in a context of their own. }
   if FixedArray(ScopeInfoOf(Shared(Info).ScopeInfo).LocalNames).Length > 0 then
     Context := NewScriptContext(Shared(Info).ScopeInfo);
   F := NewFunction(Info, CurrentNativeContext, 0);

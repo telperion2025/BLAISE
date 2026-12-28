@@ -78,6 +78,7 @@ begin
   Result := Ord(C) < 128;
 end;
 
+{ Setting this bit makes small letters of capitals. Anything below "a" becomes a very large number. }
 function IsAsciiAlpha(C: WideChar): Boolean;
 begin
   Result := LongWord((Ord(C) or $20) - Ord('a')) < 26;
@@ -118,11 +119,13 @@ begin
   if IsAsciiLower(C) then Result := WideChar(Ord(C) - $20) else Result := C;
 end;
 
+{ C must be a hexadecimal digit. }
 function ToAsciiHexValue(C: WideChar): LongInt;
 begin
   if C < 'A' then Result := Ord(C) - Ord('0') else Result := (Ord(C) - Ord('A') + 10) and $F;
 end;
 
+{ What HTML calls a space: these five and no others. }
 function IsHTMLSpace(C: WideChar): Boolean;
 begin
   Result := (C <= ' ') and ((C = ' ') or (C = #10) or (C = #9) or (C = #13) or (C = #12));
@@ -141,6 +144,7 @@ begin
   Result := True;
 end;
 
+{ Without the spaces at both ends. }
 function StripLeadingAndTrailingHTMLSpaces(const S: UnicodeString): UnicodeString;
 var First, Last: SizeInt;
 begin
@@ -151,6 +155,7 @@ begin
   if (First = 1) and (Last = Length(S)) then Result := S else Result := Copy(S, First, Last - First + 1);
 end;
 
+{ Also turns each run of spaces within into a single one. }
 function SimplifyWhiteSpace(const S: UnicodeString): UnicodeString;
 var C: WideChar; Count: SizeInt; IsPending: Boolean;
 begin
@@ -181,6 +186,7 @@ begin
   Result := False;
 end;
 
+{ Only the letters A to Z change, as HTML and CSS want it. If there are none, the text is not copied. }
 function ToAsciiLowerString(const S: UnicodeString): UnicodeString;
 var I: SizeInt;
 begin
@@ -244,12 +250,14 @@ begin
   Result := False;
 end;
 
+{ Adds a character, in two halves if it is beyond $FFFF. }
 procedure AppendCodePoint(var S: UnicodeString; C: LongInt);
 begin
   if C < $10000 then S := S + WideChar(C)
   else S := S + WideChar($D7C0 + C shr 10) + WideChar($DC00 or (C and $3FF));
 end;
 
+{ The character at I, and I moves behind it. A half without its other half counts as a character. }
 function NextCodePoint(const S: UnicodeString; var I: SizeInt): LongInt;
 begin
   Result := Ord(S[I]);
@@ -261,16 +269,19 @@ begin
   end;
 end;
 
+{ The first half of a character beyond $FFFF. }
 function IsLead(C: LongInt): Boolean;
 begin
   Result := C and $FFFFFC00 = $D800;
 end;
 
+{ The second half of such a character. }
 function IsTrail(C: LongInt): Boolean;
 begin
   Result := C and $FFFFFC00 = $DC00;
 end;
 
+{ The character that two halves make. }
 function Supplementary(Lead, Trail: LongInt): LongInt;
 begin
   Result := (Lead - $D800) shl 10 + (Trail - $DC00) + $10000;
@@ -283,6 +294,7 @@ begin
     Result := Supplementary(Result, Ord(Text.Data[I + 1]));
 end;
 
+{ As a number is written in CSS and SVG, with so many digits at most. }
 function NumberToText(Value: Double; Precision: LongInt): UnicodeString;
 begin
   Result := UnicodeString(NumberToPrecisionString(Value, Precision));

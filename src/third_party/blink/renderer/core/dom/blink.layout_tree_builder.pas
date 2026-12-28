@@ -131,6 +131,7 @@ end;
 
 { --- the property content --- }
 
+{ "normal" means: the children, or for ::before and ::after nothing at all. }
 function ContentIsNormal(Style: TComputedStyle): Boolean;
 begin
   Result := (Style.Content = nil) or IsWordValue(Style.Content, Kw.kNormal);
@@ -152,6 +153,7 @@ begin
   if Value is TCSSValueList then Result := TCSSValueList(Value) else Result := nil;
 end;
 
+{ Whatever is no text, no counter and no quotation mark: url(), a gradient, image-set() and so on. }
 function IsImageValue(Value: TCSSValue): Boolean;
 begin
   Result := not (Value is TCSSStringValue) and not (Value is TCSSCounterContentValue) and
@@ -168,6 +170,8 @@ end;
 
 { --- containment, as asked for by a style alone --- }
 
+{ contain: ... keeps things within an element. Then what the body says about its overflow does not go out to the window.
+  }
 function AppliesAnyContainment(Style: TComputedStyle): Boolean;
 var IsTablePart: Boolean;
 begin
@@ -198,7 +202,8 @@ begin
   inherited;
 end;
 
-{ for the style of what is in Element, or is a pseudo-element of it }
+{ An element with display: contents has no box, so for the layout the next one outside takes its place, though the style
+  is still inherited from it. }
 function TLayoutTreeBuilder.Surroundings(Parent: TComputedStyle; Element: TElement): TStyleSurroundings;
 begin
   while (Element <> nil) and (StyleOf(Element).Display = TDisplay.kContents) do
@@ -210,6 +215,7 @@ begin
   Result.RootStyle := FRootStyle;
 end;
 
+{ For ::first-line: an element in the first line is asked for its style again, with another parent. }
 function TLayoutTreeBuilder.InheritingStyle(Element: TElement; PseudoId: TPseudoId; Parent: TComputedStyle):
   TComputedStyle;
 begin
@@ -220,7 +226,8 @@ end;
 
 { --- boxes }
 
-{ Element may be nil if Box is an image with a source }
+{ How large a picture, a film, a canvas or an svg is by itself, and in which proportion. CSS can overrule each of them.
+  }
 procedure TLayoutTreeBuilder.SetNaturalSize(Box: TLayoutReplaced; Element: TElement);
 const
   kDefaultWidth = 300;
@@ -264,12 +271,14 @@ begin
       end;
       if (Box is TLayoutMedia) and ((Element.HTMLTag = kAudioTag) or (EmbeddedUrl(Element) = '')) then Exit;
       Image := FEngine.ImageOf(Element, Density);
+      { A picture from srcset may have twice as many pixels as it is meant to take up. }
       Scale := Density;
       { a video is not as large as a picture that cannot be shown }
       if Image.IsBroken and (Element.HTMLTag = kVideoTag) then Exit;
     end;
     TLayoutImage(Box).Image := Image;
     Sizing := Image.Sizing;
+    { A picture that failed takes no room. }
     if Image.IsBroken then Sizing := TNaturalSizing.Create(0, 0);
   end
   else if Element.HTMLTag = kCanvasTag then
@@ -284,7 +293,7 @@ begin
   Box.NaturalRatioHeight := Sizing.RatioHeight;
 end;
 
-{ what the control or a part of it is laid out as, or nil if that depends on display alone }
+{ Controls are laid out as Chromium does it, and display only decides whether they stand in a line. }
 function ClassOfControl(Element: TElement; Style: TComputedStyle): TLayoutObjectClass;
 var IsPlainInline: Boolean;
 begin
@@ -334,13 +343,14 @@ begin
   Result := (Select <> nil) and (StyleOf(TElement(Select)).EffectiveAppearance = TAppearance.kBaseSelect);
 end;
 
-{ Item is the list item, if this is its marker }
+{  }
 function TLayoutTreeBuilder.CreateBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle;
   Item: TLayoutObject): TLayoutObject;
 var
   Kind: TLayoutObjectClass;
   Replaced: Boolean;
 begin
+  { First what the element is by itself, and only then what display asks for. }
   Kind := nil;
   Replaced := False;
   if PseudoId = kPseudoIdNone then
@@ -413,7 +423,7 @@ begin
   end;
 end;
 
-{ nil if none is needed, or may be there }
+{ Pictures and frames have no children of their own; a film has, for its buttons. }
 function TLayoutTreeBuilder.InsertBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle;
   const Context: TContext; Item: TLayoutObject): TLayoutObject;
 begin
@@ -443,6 +453,7 @@ begin
     (Element.HTMLTag = kEmbedTag) and (KindOfEmbedded(Element, True) = TEmbeddedKind.kNothing);
 end;
 
+{ Asks for them early, so that they are there when the page is painted. }
 procedure TLayoutTreeBuilder.LoadImages(Value: TCSSValue);
 var
   I: LongInt;
@@ -466,6 +477,8 @@ begin
   LoadImages(Style.Cursor);
 end;
 
+{ The heart of it: makes the box of the element, and goes on with all that is in it. Context says where the box goes,
+  and is told what came last. }
 procedure TLayoutTreeBuilder.AttachElement(Element: TElement; var Context: TContext);
 var
   Style: TComputedStyle;
@@ -486,7 +499,10 @@ begin
     Inner.PreviousInFlow := nil;
     Inner.Next := nil;
   end
+  { Without a box nothing inside is shown either, except with display: contents, whose children go right into the box
+    outside. }
   else if Style.Display <> TDisplay.kContents then Exit;
+  { With contain: style, quotation marks opened in here do not count outside. }
   Depth := FQuoteDepth;
   if Box <> nil then
   begin
@@ -498,6 +514,7 @@ begin
     end;
     FCounters.EnterObject(Box);
   end;
+  { The order is that of the page: the marker of a list, ::before, the children, ::after. }
   if (Box = nil) or IncludingHiddenContent or (Style.ContentVisibility <> Kw.kHidden) then
   begin
     if (Box <> nil) and (Box.ListItem <> nil) then
@@ -515,6 +532,7 @@ begin
     if kPseudoIdAfter in Style.PseudoElementStyles then AttachPseudo(Element, kPseudoIdAfter, Style, nil, Inner);
     if (kPseudoIdPickerIcon in Style.PseudoElementStyles) and (Element.HTMLTag = kSelectTag) then
       AttachPseudo(Element, kPseudoIdPickerIcon, Style, nil, Inner);
+    { Only now are all texts there that the first letter could be in. }
     if (kPseudoIdFirstLetter in Style.PseudoElementStyles) and (Box <> nil) then AttachFirstLetter(Element);
   end;
   if Box <> nil then
@@ -528,7 +546,7 @@ end;
 
 { --- svg }
 
-{ does an svg in a page have a box for it? Then what it is }
+{  }
 function KindOfSVG(Element: TElement; Parent: TLayoutObject; IsUsed: Boolean; out Kind: TSVGKind): Boolean;
 begin
   Result := True;
@@ -558,6 +576,7 @@ begin
   end;
   { shapes that nobody sees there may be named by a feImage. A page in a pattern,
     a mask and such is not drawn. One that a use put there is }
+  { Goes outwards, and looks for something hidden around it. }
   if Result and (Kind = TSVGKind.kForeignObject) then
     while Result and (Parent <> nil) and (Parent.SVG <> nil) and (Parent.Element <> nil) do
     begin
@@ -568,7 +587,8 @@ begin
     end;
 end;
 
-{ systemLanguage and requiredExtensions }
+{ For <switch>, which shows the first of its children that this browser understands and whose language the user reads.
+  An attribute that is there but empty never fits. }
 function IsForUs(Element: TElement): Boolean;
 
   function NextPart(var Rest: UnicodeString; Separator: WideChar): UnicodeString;
@@ -610,7 +630,7 @@ begin
   Result := Found;
 end;
 
-{ nil if there is none }
+{  }
 function TLayoutTreeBuilder.CreateSVG(Element: TElement; Parent: TLayoutObject): TLayoutObject;
 var
   Kind: TSVGKind;
@@ -624,6 +644,7 @@ begin
   Result.SVG := TSVGLayoutData.Create(Kind);
   if IsUsed then Result.SVG.UseElement := Parent.Element;
   if Kind <> TSVGKind.kImage then Exit;
+  { A picture in another file is named from where that file is. }
   if FEngineOfUse = nil then Result.SVG.Image := FEngine.ImageOf(Element)
   else Result.SVG.Image := FEngine.Images.Load(ResolveIn(FEngineOfUse.BaseUrl, EmbeddedUrl(Element),
     string(Element.GetDocument.CharacterSet)));
@@ -638,7 +659,7 @@ begin
     kSVGTitleTag, kSVGTSpanTag, kSVGUseTag]);
 end;
 
-{ nil if it is not for us }
+{ In a copy made for <use> no style has been worked out yet, so it is done here. }
 function TLayoutTreeBuilder.StyleOfSVG(Element: TElement; ParentStyle: TComputedStyle): TComputedStyle;
 var
   Above: TElement;
@@ -669,6 +690,7 @@ begin
   end;
 end;
 
+{ <tspan>, <textPath> and <a> in a <text>. Whatever else stands there shows nothing. }
 procedure TLayoutTreeBuilder.AttachInlineOfSVG(Element: TElement; ParentStyle: TComputedStyle; var Context: TContext);
 var
   Style: TComputedStyle;
@@ -699,6 +721,7 @@ begin
   if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
 end;
 
+{  }
 procedure TLayoutTreeBuilder.AttachSVG(Element: TElement; ParentStyle: TComputedStyle; Parent: TLayoutObject);
 var
   Style: TComputedStyle;
@@ -715,6 +738,7 @@ begin
     Exit;
   end;
   { these are there for others although nobody can see them }
+  { A <marker> that is not shown can still be used by a line. }
   IsHidden := (Style.Display = TDisplay.kNone) and (Element.TagQName.Impl.SVGTag in [kSVGGTag, kSVGMarkerTag]);
   if (Style.Display in [TDisplay.kNone, TDisplay.kContents]) and not IsHidden then Exit;
   Box := CreateSVG(Element, Parent);
@@ -725,6 +749,7 @@ begin
   Parent.InsertChild(Box, nil);
   case Box.SVG.Kind of
     TSVGKind.kShape, TSVGKind.kImage, TSVGKind.kGradient, TSVGKind.kFilter: ;
+    { Ordinary HTML within a drawing. }
     TSVGKind.kForeignObject:
       begin
         Context := Default(TContext);
@@ -775,7 +800,8 @@ begin
   end;
 end;
 
-{ what is named by it stands in it, with a style that depends on where it stands now }
+{ Drawings can use parts of other files, as in <use href="icons.svg#cross">. Such a file is read, styled and laid out
+  once, as a page of its own. }
 function TLayoutTreeBuilder.ViewOfFile(const Url: TGURL): TLayoutView;
 var
   Name: string;
@@ -807,11 +833,12 @@ begin
   Result := FFiles[I].Builder.Build(Document);
   LayoutPage(Result);
   FFiles[I].View := Result;
+  { They have to live as long as the page that points into them. }
   FView.Kept.PushBack(FFiles[I].Engine);
   FView.Kept.PushBack(Result);
 end;
 
-{ without what cannot be used }
+{ A copy of the element and all in it that <use> may show. Scripts, pictures of HTML and the like are left out. }
 function TLayoutTreeBuilder.CopyForUse(Element: TElement): TElement;
 var
   Child: TNode;
@@ -832,6 +859,7 @@ begin
   end;
 end;
 
+{  }
 procedure TLayoutTreeBuilder.AttachUse(Use: TElement; Style: TComputedStyle; Box: TLayoutObject);
 var
   Target: TElement;
@@ -855,6 +883,7 @@ var
   end;
 
 begin
+  { A <use> within a copy means what it would mean where it was copied from. }
   Original := Use;
   for I := 0 to High(FCopiedUses) do
     if FCopiedUses[I].Copied = Use then Original := FCopiedUses[I].Original;
@@ -871,6 +900,8 @@ begin
   end;
   if (Target = nil) or not CanBeUsed(Target) then Exit;
   { one within itself }
+  { A drawing that contains itself would go on without end, so it is not shown. That also holds if it does so in a
+    roundabout way, which the second loop finds. }
   Outer := Original;
   while Outer <> nil do
   begin
@@ -900,6 +931,7 @@ begin
       FResolverOfUse := FFiles[I].Builder.FResolver;
       FEngineOfUse := FFiles[I].Engine;
     end;
+  { The rules for the copy are those of the file that it comes from, while its style is inherited from the <use>. }
   AttachSVG(CopyForUse(Target), Style, Box);
   FResolverOfUse := Resolver;
   FEngineOfUse := Engine;
@@ -917,6 +949,7 @@ begin
   Result := (S <> '') and (AnsiChar(S[Length(S)]) in [#9..#13, ' ']) and (Ord(S[Length(S)]) < 128);
 end;
 
+{  }
 procedure TLayoutTreeBuilder.AttachText(Text: TText; var Context: TContext);
 
   { do spaces between other things matter? }
@@ -934,6 +967,7 @@ procedure TLayoutTreeBuilder.AttachText(Text: TText; var Context: TContext);
     if (Parent.SVG <> nil) and Parent.SVG.IsText and Style.ShouldPreserveWhiteSpaces and Style.ShouldWrapLine then
       Exit(False);
     if Style.ShouldPreserveBreaks then Exit(True);
+    { Spaces at the beginning of a block are never seen, and get no box. Between two words in a line they are. }
     if Previous = nil then Exit(Parent.IsLayoutInline);
     if Previous.IsText then Exit(not EndsWithWhitespace(Previous));
     Result := Previous.IsInline and not Previous.IsBR;
@@ -944,6 +978,8 @@ var
   Parent, Next, Wrapper: TLayoutObject;
   Box: TLayoutText;
 begin
+  { A page is full of texts that are only a line break and some spaces between two tags; leaving them out saves much
+    work. }
   Text.LayoutObject := nil;
   Style := StyleOf(FlatParentElement(Text));
   if not IsNeeded(Style) then Exit;
@@ -976,7 +1012,7 @@ end;
 
 { --- pseudo-elements }
 
-{ Parent is the style of Element, or if Item is a pseudo-element that has a marker then of that }
+{ ::before, ::after, ::marker and others that the page asks for in its style sheet. }
 procedure TLayoutTreeBuilder.AttachPseudo(Element: TElement; PseudoId: TPseudoId; Parent: TComputedStyle;
   Item: TLayoutObject; var Context: TContext);
 var
@@ -986,6 +1022,7 @@ var
 begin
   Style := FResolver.StyleForPseudoElement(Element, PseudoId, Surroundings(Parent, Element));
   if (Style = nil) or (Style.Display = TDisplay.kNone) or ContentIsNone(Style) then Exit;
+  { Without "content" there is no ::before; a marker has a content of its own, unless list-style is none. }
   if ContentIsNormal(Style) and ((PseudoId <> kPseudoIdMarker) or
     IsWordValue(Parent.ListStyleType, Kw.kNone) and not Parent.GeneratesMarkerImage) then Exit;
   LoadImagesOf(Style);
@@ -1006,6 +1043,7 @@ begin
   end;
   FCounters.EnterObject(Box);
   if Item <> nil then Item.ListItem.Marker := Box;
+  { A ::before with display: list-item has a marker itself. }
   if (PseudoId <> kPseudoIdMarker) and (Box.ListItem <> nil) then
   begin
     Inner := Default(TContext);
@@ -1018,6 +1056,7 @@ begin
   if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
 end;
 
+{  }
 function TLayoutTreeBuilder.QuoteText(Style: TComputedStyle; Word: TCSSValueID): UnicodeString;
 
   function Mark(Depth, Which: LongInt): UnicodeString;
@@ -1026,12 +1065,14 @@ function TLayoutTreeBuilder.QuoteText(Style: TComputedStyle; Word: TCSSValueID):
     List: TCSSValueList;
     Pairs: LongInt;
   begin
+    { More were closed than opened. }
     if Depth < 0 then Exit('');
     if Style.Quotes is TCSSValueList then
     begin
       List := TCSSValueList(Style.Quotes);
       Pairs := List.Count div 2;
       if Pairs = 0 then Exit('');
+      { Deeper than there are pairs: the last one is used again. }
       if Depth >= Pairs then Depth := Pairs - 1;
       Exit(TCSSStringValue(List[2 * Depth + Which]).Value);
     end;
@@ -1052,7 +1093,7 @@ begin
   end;
 end;
 
-{ what the property content says }
+{  }
 procedure TLayoutTreeBuilder.AttachContent(Box: TLayoutObject);
 
   procedure AddText(Parent: TLayoutObject; Style: TComputedStyle; const Text: UnicodeString;
@@ -1079,6 +1120,8 @@ procedure TLayoutTreeBuilder.AttachContent(Box: TLayoutObject);
     I: SizeInt;
     Text: UnicodeString;
   begin
+    { counters() gives those of all lists around as well, as in "2.1.3". The innermost comes first here, so they are put
+      together from the back. }
     Values := FCounters.GetCounterValues(Box, Counter.Identifier, Counter.Separator = '');
     if Counter.ListStyle.Text = 'none' then
     begin
@@ -1112,6 +1155,7 @@ var
 begin
   Items := ContentItems(Box.Style);
   if Items = nil then Exit;
+  { Each part of "content" gets a box of its own, one behind the other. }
   for I := 0 to Items.Count - 1 do
     if Items[I] is TCSSStringValue then AddText(Box, Box.Style, TCSSStringValue(Items[I]).Value)
     else if Items[I] is TCSSCounterContentValue then
@@ -1134,7 +1178,7 @@ begin
     end;
 end;
 
-{ a disc, a number, or the picture of list-style-image }
+{  }
 procedure TLayoutTreeBuilder.AttachMarkerContent(Box: TLayoutObject);
 var
   Item: TLayoutObject;
@@ -1155,6 +1199,8 @@ begin
     Exit;
   end;
   Kind := Item.Style.ListStyleType;
+  { list-style-type is either a text in quotation marks or the name of a counter style, which the page can also define
+    itself with @counter-style. }
   if IsWordValue(Kind, Kw.kNone) then Exit;
   if Kind is TCSSStringValue then
   begin
@@ -1165,6 +1211,7 @@ begin
   begin
     CounterStyle := FEngine.CounterStyles.Find(TAtomicString.Create(Kind.CssText));
     if CounterStyle = nil then CounterStyle := DecimalCounterStyle;
+    { Disc, circle and square are drawn; the text is only for those who have the page read to them. }
     if CounterStyle.IsPredefinedSymbolMarker then
     begin
       Text := CounterStyle.GenerateRepresentationWithPrefixAndSuffix(0);
@@ -1185,7 +1232,8 @@ end;
 
 { --- ::first-letter }
 
-{ with the punctuation around it. 0 if the text has none }
+{ CSS counts quotation marks and brackets around the letter as part of it. What belongs together, such as a letter and
+  its accents, is never taken apart. }
 function TLayoutTreeBuilder.FirstLetterLength(const Text: UnicodeString; PreserveBreaks: Boolean;
   var Punctuation: TPunctuation): SizeInt;
 
@@ -1234,13 +1282,14 @@ begin
   while (Result < Length(Text)) and IsPunctuationAt(Result) do Inc(Result, LengthOfGraphemeCluster(View, Result));
 end;
 
+{ As it is in the document, without text-transform. }
 function OriginalText(Text: TLayoutText): UnicodeString;
 begin
   if Text is TLayoutTextFragment then Result := TLayoutTextFragment(Text).CompleteText
   else Result := Text.OriginalText;
 end;
 
-{ in which the first letter of a block is, or nil }
+{  }
 function TLayoutTreeBuilder.FirstLetterText(Box: TLayoutObject): TLayoutText;
 
   function FirstInline: TLayoutObject;
@@ -1265,6 +1314,8 @@ begin
   Current := FirstInline;
   if Current = nil then Exit;
   StayWithin := Current.Parent;
+  { In <q>"</q>Hello the mark is in another text than the letter. Then the text with the mark is the one looked for, if
+    a letter follows at all. }
   WithPunctuation := nil;
   Punctuation := TPunctuation.kNotSeen;
   while Current <> nil do
@@ -1293,6 +1344,7 @@ begin
   end;
 end;
 
+{ Cuts the letter out of its text and puts it into a box of its own before the rest. }
 procedure TLayoutTreeBuilder.AttachFirstLetter(Element: TElement);
 var
   Text: TLayoutText;
@@ -1334,7 +1386,8 @@ end;
 
 { --- the page }
 
-{ whose overflow is that of the window }
+{ Usually a page scrolls as a whole. If its root or else its body says something about overflow, that is meant for the
+  window and not for the element. }
 function TLayoutTreeBuilder.ViewportElement: TElement;
 var Root, Body: TElement;
 begin
@@ -1347,7 +1400,7 @@ begin
   Result := Body;
 end;
 
-{ the window has the background, the direction and the overflow of the root or the body }
+{  }
 procedure TLayoutTreeBuilder.PropagateStyles;
 
   function Scrolls(Overflow: TCSSValueID): TCSSValueID;
@@ -1372,6 +1425,8 @@ begin
   Body := FView.Document.Body;
   if (Body <> nil) and (Body.HTMLTag = kBodyTag) and (Body.LayoutObject <> nil) and
     not AppliesAnyContainment(RootStyle) and not AppliesAnyContainment(StyleOf(Body)) then BodyStyle := StyleOf(Body);
+  { The three things come from different elements: the direction from the body if it can, the background from the root
+    unless it has none, and the overflow as ViewportElement says. }
   Style := TComputedStyle.Copy(FView.Style);
   if BodyStyle <> nil then From := BodyStyle else From := RootStyle;
   Style.SetWritingMode(From.WritingMode);
@@ -1403,6 +1458,7 @@ begin
   Style := TComputedStyle.Copy(RootStyle);
   Style.SetWritingMode(BodyStyle.WritingMode);
   Style.SetDirection(BodyStyle.Direction);
+  { Its texts have no style of their own, so they are told as well. }
   RootBox := LayoutObjectOf(Root);
   RootBox.SetStyle(Style);
   Child := Root.FirstChild;
@@ -1413,6 +1469,7 @@ begin
   end;
 end;
 
+{  }
 function TLayoutTreeBuilder.Build(Document: TDocument): TLayoutView;
 var
   Style: TComputedStyle;
@@ -1428,6 +1485,7 @@ begin
   FView.WindowHeight := Trunc(FEngine.MediaValues.Data.ViewportHeight);
   Style := TComputedStyle.Copy(FView.InitialStyle);
   Style.SetDisplay(TDisplay.kBlock);
+  { The window is a box that everything else is placed in, and which nothing surrounds. }
   Style.SetPosition(Kw.kAbsolute);
   Style.SetOverflowX(Kw.kAuto);
   Style.SetOverflowY(Kw.kAuto);

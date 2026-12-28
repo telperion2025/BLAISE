@@ -146,11 +146,13 @@ begin
   Visitor.Trace(LayerMap);
 end;
 
+{ They are made by the style engine, and kept with the root of the shadow tree. }
 function RulesOfScope(Root: TNode): TScopeRules;
 begin
   Result := TScopeRules(Root.Parts['rules']);
 end;
 
+{ @container rules can stand in one another; Parent is the one around. }
 constructor TContainerCondition.Create(const Queries: TContainerQueries; Parent: TContainerCondition);
 begin
   FQueries := Queries;
@@ -202,7 +204,8 @@ end;
 procedure ExtractBestBucketingValues(Component: PCSSSelector; Scope: TStyleScope; var Values: TBucketingValues);
   forward;
 
-{ False: nothing else is to be looked at }
+{ Notes what this simple selector asks for. With :is(.a) or a nested & it looks into the brackets too, if there is only
+  one selector in there. }
 function ExtractBucketingValues(Selector: PCSSSelector; Scope: TStyleScope; var Values: TBucketingValues): Boolean;
 
   procedure ExtractFrom(List: PCSSSelector; ListScope: TStyleScope);
@@ -243,6 +246,7 @@ begin
   Result := True;
 end;
 
+{ Goes through the simple selectors that are about the element itself, as .a and .b in "p .a.b". }
 procedure ExtractBestBucketingValues(Component: PCSSSelector; Scope: TStyleScope; var Values: TBucketingValues);
 begin
   while (Component <> nil) and ExtractBucketingValues(Component, Scope, Values) and
@@ -250,6 +254,7 @@ begin
     Component := Component.NextSimpleSelector;
 end;
 
+{ Only some properties count for ::first-line, ::marker, ::selection and others. }
 function DetermineValidPropertyFilter(Selector: PCSSSelector): TValidPropertyFilter;
 begin
   while Selector <> nil do
@@ -270,6 +275,8 @@ end;
 
 { --- TRuleSet }
 
+{ The rules of one style sheet, sorted by what an element must have for them to fit. A page may have ten thousand rules,
+  but an element only has one id, a few classes and a tag, and only the lists under these are gone through. }
 constructor TRuleSet.Create;
 begin
   FLinkRules := TRuleDataList.Create;
@@ -309,6 +316,7 @@ begin
   end;
 end;
 
+{ Under the same key there may be many rules, which stay in the order of the style sheet. }
 procedure AddTo(var Map: TRuleMap; const Key: TAtomicString; const Data: TRuleData);
 var Added: TRuleMap.TAddResult;
 begin
@@ -317,11 +325,14 @@ begin
   Added.StoredValue.Value.Rules.PushBack(Data);
 end;
 
+{ For names of tags and attributes. In HTML they are found whatever their case, and the checker looks more closely
+  afterwards. }
 function LowerCase(const Name: TAtomicString): TAtomicString;
 begin
   Result := TAtomicString.Create(ToAsciiLowerString(UnicodeString(Name)));
 end;
 
+{ Each of the selectors between commas gets an entry of its own. }
 procedure TRuleSet.AddStyleRule(Rule: TStyleRule; Layer: TCascadeLayer; Container: TContainerCondition; Scope:
   TStyleScope);
 var
@@ -344,9 +355,12 @@ begin
     Values := Default(TBucketingValues);
     Values.PseudoType := kPseudoUnknown;
     ExtractBestBucketingValues(Data.Selector, Scope, Values);
+    { For the filter: "nav .a" can only fit if there is a nav somewhere around. }
     Data.Around := CollectIdentifierHashes(Data.Selector);
     IsAlone := Data.Selector.IsLastInComplexSelector and (Scope = nil);
     Data.IsCoveredByBucketing := IsAlone and (Data.Selector.Match in [kId, kClass]);
+    { The list is chosen that will be asked for by the fewest elements: an id is rarer than a class, and a class is
+      rarer than a tag. }
     if Values.IsPart then FPartRules.Rules.PushBack(Data)
     else if Values.IsSlotted then FSlottedRules.Rules.PushBack(Data)
     else if Values.IsOfHost then FHostRules.Rules.PushBack(Data)
@@ -367,6 +381,8 @@ begin
   end;
 end;
 
+{ Layers are a tree: @layer a.b is b in a. They exist from the first time that they are named, and that order decides
+  which one wins. }
 function TRuleSet.SubLayer(Layer: TCascadeLayer; const Name: TLayerName): TCascadeLayer;
 begin
   if FRootLayer = nil then FRootLayer := TCascadeLayer.Create(TAtomicString.Create(''));
@@ -374,6 +390,8 @@ begin
   Result := Layer.GetOrAddSubLayer(Name);
 end;
 
+{ Goes into the rules that hold others. What is in an @media or @supports that does not hold is left out here, so nobody
+  has to ask about it again; if the window changes its size, all this is done once more. }
 procedure TRuleSet.AddRules(const Rules: TStyleRules; Medium: TMediaQueryEvaluator; Layer: TCascadeLayer; Container:
   TContainerCondition; Scope: TStyleScope; Owner: TElement);
 var
@@ -419,6 +437,7 @@ begin
     end;
 end;
 
+{ The rules of imported sheets come at the place of their @import, which is before all others. }
 procedure TRuleSet.AddRulesFromSheet(Sheet: TStyleSheetContents; Medium: TMediaQueryEvaluator; Owner: TElement; Layer:
   TCascadeLayer);
 var

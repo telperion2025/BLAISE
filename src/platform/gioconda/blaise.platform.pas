@@ -265,6 +265,8 @@ begin
 end;
 
 function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
+const
+  kFirstRead = 64 * 1024;
 var h, Got, Size: LongInt;
 begin
   Bytes := '';
@@ -272,19 +274,21 @@ begin
   if Length(Name) > 255 then Exit(False);
   h := fdopen(Name, O_RDONLY);
   if h < 0 then Exit(False);
-  { one byte more than allowed, so that a file that is too big shows }
-  SetLength(Bytes, MaxSize + 1);
+  { It grows as it is read. Room for the largest size that is allowed would take all the memory of a small computer: on
+    GIOCONDA memory counts as used as soon as it is asked for. }
   Size := 0;
   repeat
-    Got := fdread(h, Bytes[Size + 1], MaxSize + 1 - Size);
-    if (Got < 0) and (errno = EINTR) then Continue;
+    { one byte more than allowed, so that a file that is too big shows }
+    if Size = Length(Bytes) then SetLength(Bytes, Min(Max(2 * Size, kFirstRead), Int64(MaxSize) + 1));
+    Got := fdread(h, Bytes[Size + 1], Length(Bytes) - Size);
     if Got > 0 then Inc(Size, Got);
-  until (Got <= 0) or (Size > MaxSize);
+  until (Got = 0) or (Got < 0) and (errno <> EINTR) or (Size > MaxSize);
   fdclose(h);
   { Got is 0 only at the real end }
   Result := (Got = 0) and (Size <= MaxSize);
   if not Result then Size := 0;
-  SetLength(Bytes, Size);
+  { a copy, as making it shorter could keep the memory behind it }
+  Bytes := Copy(Bytes, 1, Size);
 end;
 
 { ---- connections ---- }
@@ -461,4 +465,9 @@ initialization
   { as in C++, x / 0 is infinity and 0 / 0 no number, and not an error. Holds
     for the threads made later too }
   SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
+  { GIOCONDA's own programs are small, so its heap grows by 64 KB at a time. But then each piece of 32 KB or more is
+    asked for by itself, and what is smaller than 128 KB can never be given back to the system. A browser needs such
+    pieces all the time: a page of 60 MB took 330. So the heap has here the steps that it has in Free Pascal elsewhere,
+    and uses these pieces again itself. }
+  GrowHeapSize2 := 1024 * 1024;
 end.

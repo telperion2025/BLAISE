@@ -52,6 +52,7 @@ uses SysUtils, icu.ucnv, base.strings.string_view, url.url_canon, url.url_canon_
 const
   kReplacementCharacter = #$FFFD;
 
+{ Asks the converters, which know all other names of a set as well: "latin1" and "ascii" both lead to windows-1252. }
 constructor TTextEncoding.Create(const Name: string);
 var Converter: UConverter;
 begin
@@ -72,12 +73,15 @@ begin
   Result := A.FName = B.FName;
 end;
 
+{ Whoever could read <meta charset="utf-16"> did not need UTF-16 for it, so the page is wrong about itself. }
 function TTextEncoding.ClosestByteBasedEquivalent: TTextEncoding;
 begin
   if (Self = Utf16LittleEndianEncoding) or (Self = Utf16BigEndianEncoding) then Result := Utf8Encoding
   else Result := Self;
 end;
 
+{ Two bytes a character. Lead is the first half of a pair, while the second is waited for; one that never comes becomes
+  U+FFFD. }
 function DecodeUtf16(const Data: TByteSpan; IsLittleEndian: Boolean; out SawError: Boolean): UnicodeString;
 var
   I, N: SizeInt;
@@ -92,6 +96,7 @@ var
 
 begin
   SawError := False;
+  { Room enough for all of it, and for one wrong half at each end. }
   SetLength(Result, Data.Len div 2 + 2);
   N := 0;
   Lead := 0;
@@ -120,12 +125,15 @@ begin
   SetLength(Result, N);
 end;
 
+{  }
 function TTextEncoding.Decode(const Data: TByteSpan; out SawError: Boolean): UnicodeString;
 var Converter: UConverter;
 begin
   if (FName = 'UTF-16LE') or (FName = 'UTF-16BE') then Exit(DecodeUtf16(Data, FName = 'UTF-16LE', SawError));
   Result := '';
   SawError := False;
+  { Sets such as HZ and ISO-2022-CN can hide a script from whoever checks a page, so the standard has them read as a
+    single U+FFFD. }
   if FName = 'replacement' then
   begin
     { nothing that is in one of these sets is ever read }
@@ -145,17 +153,21 @@ begin
   Result := Decode(Data, SawError);
 end;
 
+{ What a form sends for a character that the set does not have. }
 function Entity(CodePoint: LongWord): RawByteString;
 begin
   Result := '&#' + IntToStr(CodePoint) + ';';
 end;
 
+{  }
 function TTextEncoding.Encode(const Text: UnicodeString): RawByteString;
 var Converter: UConverter;
 begin
   if (FName = '') or (FName = 'UTF-8') or (FName = 'UTF-16LE') or (FName = 'UTF-16BE') or (FName = 'replacement') then
   begin
     Result := UTF8Encode(Text);
+    { Otherwise Pascal would take the bytes for a text in some character set, and convert them once more when they are
+      assigned. }
     SetCodePage(Result, CP_NONE, False);
     Exit;
   end;
@@ -170,6 +182,7 @@ var
   LastCharset: string;
   LastConverter: TCharsetConverter;
 
+{ Only the query of an address is in the character set of the page. All else is always in UTF-8. }
 function ResolveIn(const Base: TGURL; const Text: UnicodeString; const Charset: string): TGURL;
 var
   Encoding: TTextEncoding;

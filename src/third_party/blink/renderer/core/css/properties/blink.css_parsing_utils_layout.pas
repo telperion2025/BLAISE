@@ -78,6 +78,7 @@ const
 
 { --- alignment }
 
+{ Is the word one of the places that an item can be aligned to? More names those that only some properties know. }
 function IsPosition(ID: TCSSValueID; More: TPositionWords): Boolean;
 begin
   case ID of
@@ -89,6 +90,8 @@ begin
   end;
 end;
 
+{ For align-self and its like: a word, a baseline, or a place with safe or unsafe before it. safe means that what is too
+  large is aligned to the start, so that nothing of it is cut off. }
 function ConsumeSelfPositionOverflowPosition(var Stream: TCSSParserTokenStream; More: TPositionWords): TCSSValue;
 var First, Second: TCSSIdentifierValue;
 begin
@@ -108,6 +111,7 @@ begin
     Result := TCSSValuePair.Create(First, Result, TIdenticalValuesPolicy.kDropIdenticalValues);
 end;
 
+{ For align-content and justify-content, which can also spread the room between the lines or items. }
 function ConsumeContentDistributionOverflowPosition(var Stream: TCSSParserTokenStream; LeftOrRight: Boolean):
   TCSSValue;
 var State: TCSSParserTokenStream.TState; Overflow: TCSSIdentifierValue; OverflowID: TCSSValueID; More: TPositionWords;
@@ -135,6 +139,7 @@ begin
   Result := nil;
 end;
 
+{ legacy is there for <center>: it is inherited together with the word beside it. }
 function ConsumeJustifyItems(var Stream: TCSSParserTokenStream): TCSSValue;
 var State: TCSSParserTokenStream.TState; Legacy, Position: TCSSValue;
 begin
@@ -155,6 +160,7 @@ end;
 
 { --- sizes }
 
+{ Margins, and top, left and so on. They may be negative. }
 function ConsumeMarginOrOffset(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Unitless:
   TUnitlessQuirk): TCSSValue;
 begin
@@ -162,12 +168,14 @@ begin
   if Result = nil then Result := ConsumeLengthOrPercent(Stream, Context, TCSSValueRange.kAll, Unitless);
 end;
 
+{ Words for sizes that follow from the content or the room around, with their old names. Special is auto or none. }
 function ConsumeSizeWord(var Stream: TCSSParserTokenStream; Special: TCSSValueID): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Special, Kw.kWebkitMinContent, Kw.kWebkitMaxContent, Kw.kWebkitFillAvailable,
     Kw.kWebkitFitContent, Kw.kMinContent, Kw.kMaxContent, Kw.kFitContent, Kw.kStretch]);
 end;
 
+{ For width, height and their smallest values. }
 function ConsumeWidthOrHeight(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Unitless:
   TUnitlessQuirk): TCSSValue;
 begin
@@ -176,6 +184,7 @@ begin
     Result := ConsumeLengthOrPercent(Stream, Context, kNonNegative, Unitless, TAllowCalcSize.kAllowWithAuto);
 end;
 
+{ Here none, and not auto, stands for no limit. }
 function ConsumeMaxWidthOrHeight(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Unitless:
   TUnitlessQuirk): TCSSValue;
 begin
@@ -184,6 +193,7 @@ begin
     Result := ConsumeLengthOrPercent(Stream, Context, kNonNegative, Unitless, TAllowCalcSize.kAllowWithoutAuto);
 end;
 
+{ A ratio such as 16 / 9. With auto a picture keeps its own as soon as it is known. }
 function ConsumeAspectRatio(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Auto, Ratio: TCSSValue;
 begin
@@ -194,6 +204,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Auto, Ratio]);
 end;
 
+{ What an element counts as while its content is not looked at. }
 function ConsumeIntrinsicSizeLonghand(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Auto: TCSSValue;
 begin
@@ -203,12 +214,14 @@ begin
   if (Result <> nil) and (Auto <> nil) then Result := TCSSValueList.SpaceSeparatedOf([Auto, Result]);
 end;
 
+{ A number without a unit is not allowed here even in quirks mode. }
 function ConsumeColumnLength(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kAuto]);
   if Result = nil then Result := ConsumeLength(Stream, Context.WithMode(kHTMLStandardMode), kNonNegative);
 end;
 
+{ How far beyond which box something may still be painted before it is cut off. }
 function ConsumeOverflowClipMargin(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Box: TCSSIdentifierValue; Length: TCSSPrimitiveValue; Known: Double;
 
@@ -233,6 +246,7 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Box, Length]);
 end;
 
+{ The size of a printed page: lengths, or a size of paper and which way it lies. portrait is the usual way. }
 function ConsumePageSizeProperty(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Size, Second: TCSSValue; Orientation: TCSSIdentifierValue;
 
@@ -258,16 +272,20 @@ begin
   Result := TCSSValueList.SpaceSeparatedOf([Size, Orientation]);
 end;
 
+{ The next three depend on the order of the words in the enumeration, as the original does. This is how the box behaves
+  to what is around it. }
 function IsDisplayOutside(ID: TCSSValueID): Boolean;
 begin
   Result := (ID >= Kw.kInline) and (ID <= Kw.kBlock);
 end;
 
+{ How it lays out what is in it. }
 function IsDisplayInside(ID: TCSSValueID): Boolean;
 begin
   Result := (ID >= Kw.kFlowRoot) and (ID < Kw.kGridLanes) or (ID = Kw.kMath) or (ID = Kw.kRuby);
 end;
 
+{ Words that are a whole value. }
 function IsDisplayAlone(ID: TCSSValueID): Boolean;
 begin
   Result := (ID = Kw.kNone) or (ID = Kw.kContents) or (ID = Kw.kListItem) or IsDisplayOutside(ID) or IsDisplayInside(
@@ -328,6 +346,7 @@ begin
   if List.Count = 1 then Result := List[0] else Result := List;
 end;
 
+{ The value of display. Most are a single word. }
 function ConsumeDisplay(var Stream: TCSSParserTokenStream): TCSSValue;
 var ID: TCSSValueID;
 begin
@@ -342,15 +361,18 @@ end;
 
 { --- grids }
 
+{ A name that cannot be taken for one of the words used here. }
 function ConsumeCustomIdentForGridLine(var Stream: TCSSParserTokenStream): TCSSCustomIdentValue;
 begin
   Result := ConsumeCustomIdent(Stream, [Kw.kAuto, Kw.kSpan]);
 end;
 
+{ A line of a grid: a number, a name, both, or span with either of them. }
 function ConsumeGridLine(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var State: TCSSParserTokenStream.TState; Span, Count: TCSSPrimitiveValue; SpanWord: TCSSValue; Name:
   TCSSCustomIdentValue; Known: Double;
 
+  { In any order, and either may be missing. }
   procedure CountAndName(Minimum: Double);
   begin
     Count := nil;
@@ -396,11 +418,13 @@ begin
   end;
   Stream.Restore(State);
   CountAndName(-1e308);
+  { Lines count from 1, or from -1 at the other end. There is no line 0. }
   if (Count <> nil) and not IsCount(0) then Exit(TCSSValueList.SpaceSeparatedOf([Count, Name]));
   if Count = nil then Result := Name;
   if Result = nil then Stream.Restore(State);
 end;
 
+{ One size of a track. 1fr is a share of the room that is left. }
 function ConsumeGridBreadth(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   Result := ConsumeIdent(Stream, [Kw.kAuto, Kw.kMinContent, Kw.kMaxContent]);
@@ -421,6 +445,7 @@ begin
   Result := not ((Value is TCSSPrimitiveValue) and TCSSPrimitiveValue(Value).IsFlex);
 end;
 
+{ With minmax() one fixed limit is enough to know how often a track fits. }
 function IsTrackFixed(Value: TCSSValue): Boolean;
 var Limits: TCSSFunctionValue;
 begin
@@ -430,6 +455,7 @@ begin
   Result := IsBreadthFixed(Limits[0]) or IsBreadthFixed(Limits[1]);
 end;
 
+{ A size, minmax(least, most) or fit-content(limit). The least cannot be a share. }
 function ConsumeGridTrackSize(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; ID: TCSSValueID; First, Second: TCSSValue; Track:
   TCSSFunctionValue;
@@ -458,6 +484,7 @@ begin
   Result := Track;
 end;
 
+{ Names in square brackets. LineNames: a list to which they are added, or nil for a new one. }
 function ConsumeGridLineNames(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; IsSubgrid: Boolean;
   LineNames: TCSSValueList): TCSSValueList;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Name: TCSSValue;
@@ -478,6 +505,7 @@ begin
   if not IsSubgrid and (Result.Count = 0) then Result := nil;
 end;
 
+{ The same, added to Values if there are any. }
 function AppendLineNames(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; IsSubgrid: Boolean; Values:
   TCSSValueList): Boolean;
 var Names: TCSSValueList;
@@ -530,6 +558,7 @@ begin
   if IsAuto then List.Append(Repeated)
   else
   begin
+    { A page cannot ask for millions of tracks. The number is cut so that all of them stay below a limit. }
     Finished := TCSSGridIntegerRepeatValue.Create(Repetition, kGridMaxTracks div Count);
     for I := 0 to Repeated.Count - 1 do Finished.Append(Repeated[I]);
     List.Append(Finished);
@@ -537,6 +566,7 @@ begin
   Result := True;
 end;
 
+{ Sizes of tracks and names of the lines between them. TrackListType says whether names and repeat() are allowed. }
 function ConsumeGridTrackList(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; TrackListType:
   TTrackListType): TCSSValue;
 var Values: TCSSValueList; Track: TCSSValue; IsSubgrid, NamesAreAllowed, IsAuto, SeenAuto, AllFixed, HasNames:
@@ -593,6 +623,7 @@ begin
   Result := Values;
 end;
 
+{ grid-template-rows and grid-template-columns. }
 function ConsumeGridTemplatesRowsOrColumns(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 begin
   case Stream.Peek.Id of
@@ -602,6 +633,7 @@ begin
   end;
 end;
 
+{ In which direction a grid is filled, and whether holes are filled later. row is not kept beside dense. }
 function ConsumeGridAutoFlow(var Stream: TCSSParserTokenStream): TCSSValue;
 var Direction: TCSSIdentifierValue; Dense: TCSSValue;
 begin
@@ -617,6 +649,7 @@ end;
 function ColumnNames(const Text: UnicodeString; out Names: TArray<UnicodeString>): Boolean;
 var Name: UnicodeString; C: WideChar;
 
+  { A name is over: put it into the list. }
   procedure Finish;
   begin
     if Name <> '' then Insert(Name, Names, Length(Names));
@@ -649,6 +682,8 @@ begin
   Result := True;
 end;
 
+{ One string of grid-template-areas, which describes one row. Every name must fill a rectangle over all the rows, and
+  every row must have as many cells as the first. False if not. }
 function ParseGridTemplateAreasRow(const Text: UnicodeString; var Areas: TNamedGridAreas; Row: LongInt;
   var ColumnCount: LongInt): Boolean;
 var Names: TArray<UnicodeString>; Column, Next, I: LongInt; New: TNamedGridArea;
@@ -679,6 +714,7 @@ begin
   Result := True;
 end;
 
+{ All rows, one string each. }
 function ConsumeGridTemplateAreas(var Stream: TCSSParserTokenStream): TCSSValue;
 var Areas: TNamedGridAreas; RowCount, ColumnCount: LongInt;
 begin

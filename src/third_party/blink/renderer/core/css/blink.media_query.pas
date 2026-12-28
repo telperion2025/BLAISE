@@ -171,6 +171,7 @@ begin
   Result := Copy(Text, 1, Length(Start)) = Start;
 end;
 
+{ Prefix is what stood before the name: min- or max-. }
 function MediaFeatureOf(const Name: UnicodeString; out Prefix: TMediaFeaturePrefix): TMediaFeature;
 const
   kWebkit = '-webkit-';
@@ -246,6 +247,7 @@ begin
   Result := (FDenominator = nil) and (FValue is TCSSPrimitiveValue) and TCSSPrimitiveValue(FValue).IsResolution;
 end;
 
+{ The one unit of resolution that is compared less exactly. }
 function TMediaQueryExpValue.IsDotsPerCentimeter: Boolean;
 begin
   Result := (FValue is TCSSNumericLiteralValue) and
@@ -257,6 +259,7 @@ begin
   if IsId then Result := TCSSIdentifierValue(FValue).ValueID else Result := TCSSValueID.kInvalid;
 end;
 
+{ In pixels, or in dots per pixel. Resolver knows how large an em is. }
 function TMediaQueryExpValue.Number(Resolver: TCSSLengthResolver): Double;
 begin
   Result := (FValue as TCSSPrimitiveValue).ComputeValueInCanonicalUnit(Resolver);
@@ -299,6 +302,7 @@ end;
 
 { --- TMediaQueryFeatureExpNode --- }
 
+{ Left and Right are the comparisons on both sides of the name. In (width: 5px) there is only Right, without a sign. }
 constructor TMediaQueryFeatureExpNode.Create(const Name: UnicodeString; const Left, Right:
   TMediaQueryExpComparison);
 begin
@@ -316,6 +320,7 @@ begin
   FRight := Right;
 end;
 
+{ All that this node leads to on the heap. }
 procedure TMediaQueryFeatureExpNode.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(FReferenceValue);
@@ -335,6 +340,7 @@ begin
   Result := (FLeft.Op <> TMediaQueryOperator.kNone) or (FRight.Op <> TMediaQueryOperator.kNone);
 end;
 
+{ Must the query be asked again when the window becomes wider? }
 function TMediaQueryFeatureExpNode.IsWidthDependent: Boolean;
 begin
   Result := FFeature in [TMediaFeature.kWidth, TMediaFeature.kAspectRatio, TMediaFeature.kOrientation];
@@ -345,6 +351,7 @@ begin
   Result := FFeature in [TMediaFeature.kHeight, TMediaFeature.kAspectRatio, TMediaFeature.kOrientation];
 end;
 
+{ As it is shown to scripts. }
 function TMediaQueryFeatureExpNode.Serialize: UnicodeString;
 begin
   if FReferenceValue <> nil then Result := FReferenceValue.CssText else Result := FName;
@@ -367,6 +374,7 @@ begin
   FExpNode := ExpNode;
 end;
 
+{ What a query that cannot be read is replaced by. }
 class function TMediaQuery.CreateNotAll: TMediaQuery;
 begin
   Result := TMediaQuery.Create(TMediaQueryRestrictor.kNot, 'all', nil);
@@ -377,6 +385,7 @@ begin
   Visitor.Trace(FExpNode);
 end;
 
+{ The word all is left out if there is something else to say. }
 function TMediaQuery.CssText: UnicodeString;
 begin
   case FRestrictor of

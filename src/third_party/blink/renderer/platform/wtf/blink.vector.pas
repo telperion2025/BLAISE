@@ -95,6 +95,7 @@ procedure TraceVector<T: TGarbageCollected>(Visitor: TVisitor; const V: TVector<
 
 implementation
 
+{ Texts are compared by what they say, everything else by its bytes. }
 function SameValue<T>(const A, B: T): Boolean;
 type PText = ^UnicodeString; PBytes = ^RawByteString;
 begin
@@ -104,6 +105,7 @@ begin
   else Result := CompareByte(A, B, SizeOf(T)) = 0;
 end;
 
+{ For a list of objects on the heap: tells the collector about each. }
 procedure TraceVector<T>(Visitor: TVisitor; const V: TVector<T>);
 var I: SizeInt;
 begin
@@ -121,6 +123,7 @@ begin
   Result := FIndex <= FLast;
 end;
 
+{ A vector is a value. Copying it only shares the array, and whoever writes first makes a copy for itself. }
 class operator TVector<T>.Initialize(var V: TVector<T>);
 begin
   V.FCount := 0;
@@ -141,6 +144,7 @@ begin
   SetLength(FItems, Capacity);
 end;
 
+{ Two words before the first item stands how many share the array. }
 procedure TVector<T>.MakeOwn;
 begin
   { SetLength copies an array that others have too }
@@ -188,12 +192,14 @@ begin
   Result := FCount = 0;
 end;
 
+{ A pointer for reading only: the array may be shared. }
 function TVector<T>.Peek(Index: SizeInt): PT;
 begin
   Assert(SizeUInt(Index) < SizeUInt(FCount), 'TVector');
   Result := @FItems[Index];
 end;
 
+{ A pointer for writing. }
 function TVector<T>.At(Index: SizeInt): PT;
 begin
   Assert(SizeUInt(Index) < SizeUInt(FCount), 'TVector');
@@ -213,6 +219,7 @@ var Kept: T;
 begin
   if FCount = Length(FItems) then
   begin
+    { Value may be an item of this very array, which is about to move. }
     Kept := Value;
     Own(FCount + FCount div 2 + 4);
     FItems[FCount] := Kept;
@@ -277,6 +284,7 @@ procedure TVector<T>.Resize(NewSize: SizeInt);
 var I: SizeInt;
 begin
   if NewSize > Length(FItems) then Own(NewSize) else MakeOwn;
+  { Texts and other things that are counted are let go of. }
   for I := NewSize to FCount - 1 do FItems[I] := Default(T);
   FCount := NewSize;
 end;
@@ -287,6 +295,7 @@ begin
   Resize(NewSize);
 end;
 
+{ Like Resize, but with room to spare for the next time. }
 procedure TVector<T>.Grow(NewSize: SizeInt);
 begin
   if NewSize > Length(FItems) then Own(NewSize + NewSize div 2);
@@ -335,6 +344,7 @@ begin
   end;
 end;
 
+{ kNotFound if it is not there. }
 function TVector<T>.Find(const Value: T): SizeInt;
 begin
   for Result := 0 to FCount - 1 do

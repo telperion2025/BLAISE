@@ -47,6 +47,7 @@ type
 
 implementation
 
+{ A custom property that has a type, from @property or CSS.registerProperty(). }
 constructor TPropertyRegistration.Create(const Syntax: TCSSSyntaxDefinition; Inherits_: Boolean; InitialValue:
   TCSSValue; InitialData: TCSSVariableData);
 begin
@@ -68,11 +69,13 @@ begin
   for Entry in FRegistrations do Visitor.Trace(Entry.Value);
 end;
 
+{ A later rule for the same name takes the place of the one before. }
 procedure TPropertyRegistry.Declare(const Name: TAtomicString; Registration: TPropertyRegistration);
 begin
   FRegistrations.Set_(Name, Registration);
 end;
 
+{ nil if the property has no type. }
 function TPropertyRegistry.Find(const Name: TAtomicString): TPropertyRegistration;
 begin
   Result := FRegistrations.At(Name);

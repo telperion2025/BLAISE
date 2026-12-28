@@ -74,6 +74,7 @@ const
   kSizeFeatures = [F.kWidth, F.kHeight, F.kInlineSize, F.kBlockSize, F.kAspectRatio, F.kOrientation];
   kScrollStateFeatures = [F.kStuck, F.kSnapped, F.kScrollable, F.kScrolled];
 
+{ Can this feature be asked about here? A container has a size and a scroll position, but no colours for example. }
 function IsAllowed(Feature: TMediaFeature; Place: TFeaturePlace): Boolean;
 begin
   case Place of
@@ -108,6 +109,7 @@ begin
   end;
 end;
 
+{ Which words does a feature take as its value? }
 function FeatureWithValidIdent(Feature: TMediaFeature; ID: TCSSValueID): Boolean;
 
   function OneOf(const IDs: array of TCSSValueID): Boolean;
@@ -152,12 +154,14 @@ begin
   Result := Value.GetValueIfKnown(Known) and (Known = Number);
 end;
 
+{ Is it below 0, as far as that is known now? }
 function IsKnownNegative(Value: TCSSPrimitiveValue): Boolean;
 var Known: Double;
 begin
   Result := Value.GetValueIfKnown(Known) and (Known < 0);
 end;
 
+{ Does this kind of number fit the feature? }
 function FeatureTakesNumber(Feature: TMediaFeature; Value: TCSSPrimitiveValue): Boolean;
 var Known: Double;
 begin
@@ -172,7 +176,7 @@ begin
   end;
 end;
 
-{ False if it is wrong; there may still be something after it }
+{  }
 function ConsumeValue(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Feature: TMediaFeature;
   Place: TFeaturePlace; out Value: TMediaQueryExpValue): Boolean;
 var
@@ -204,6 +208,7 @@ begin
   end;
   { there is no element for a media query }
   if (Place = TFeaturePlace.kMedia) and Number.IsElementDependent then Exit;
+  { Only a ratio has a second number after a slash. }
   if not (Feature in kRatioFeatures) then
   begin
     if not FeatureTakesNumber(Feature, Number) then Exit;
@@ -225,12 +230,14 @@ begin
   Result := True;
 end;
 
+{ Is it the first sign of <, <=, >, >= or =? }
 function IsComparisonDelimiter(const Token: TCSSParserToken): Boolean;
 begin
   Result := (Token.GetType = kDelimiterToken) and
     ((Token.Delimiter = '<') or (Token.Delimiter = '>') or (Token.Delimiter = '='));
 end;
 
+{ Reads one of these operators. There may be no space between < and =. }
 function ConsumeComparison(var Stream: TCSSParserTokenStream): TMediaQueryOperator;
 var First: WideChar;
 begin
@@ -248,6 +255,7 @@ begin
     Stream.ConsumeWhitespace;
 end;
 
+{ Looks for the operator behind a value that cannot be read yet, because the feature that says how comes after it. }
 procedure SkipUntilComparisonOrColon(var Stream: TCSSParserTokenStream);
 begin
   while not Stream.AtEnd do
@@ -296,6 +304,7 @@ begin
   if Text = '' then Result := nil else Result := ParseDeclarationValue(Text, False, Context);
 end;
 
+{ style(1em < --size < 20em). All sides stay text here, since custom properties have no fixed kind. }
 function ConsumeStyleFeatureRange(var Stream: TCSSParserTokenStream; Context: TCSSParserContext):
   TConditionalExpNode;
 var
@@ -321,6 +330,7 @@ begin
     TMediaQueryExpComparison.Create(TMediaQueryExpValue.Create(Value1), Op1), Right);
 end;
 
+{ 1 < x < 3 makes sense, and 1 < x > 3 does not. }
 function GoTogether(A, B: TMediaQueryOperator): Boolean;
 const
   kLess = [TMediaQueryOperator.kLt, TMediaQueryOperator.kLe];
@@ -331,11 +341,13 @@ end;
 
 { --- TMediaQueryParser --- }
 
+{ Queries are always read in the strict way, even in old pages. }
 constructor TMediaQueryParser.Create;
 begin
   FContext := TCSSParserContext.Create(kHTMLStandardMode);
 end;
 
+{ One question in brackets. There are four ways to write it, which are tried one after the other from the same place. }
 function TMediaQueryParser.ConsumeFeature(var Stream: TCSSParserTokenStream; Place: TFeaturePlace):
   TConditionalExpNode;
 var
@@ -404,6 +416,7 @@ begin
     TMediaQueryExpComparison.Create(Value2, Op2));
 end;
 
+{ What TConditionalParser calls for something in brackets. It takes care of not, and and or itself. }
 function TMediaQueryParser.ConsumeLeaf(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 begin
   Stream.ConsumeWhitespace;
@@ -411,6 +424,7 @@ begin
   if Result <> nil then Stream.ConsumeWhitespace;
 end;
 
+{ There are no functions in media queries. }
 function TMediaQueryParser.ConsumeFunction(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 begin
   Result := nil;
@@ -429,6 +443,7 @@ begin
   Result := Stream.ConsumeIncludingWhitespace.Value.ToString;
 end;
 
+{ Either "print and (color)" or only conditions. The word or is allowed in the second way alone. }
 function TMediaQueryParser.ConsumeQuery(var Stream: TCSSParserTokenStream): TMediaQuery;
 var
   State: TCSSParserTokenStream.TState;
@@ -458,6 +473,8 @@ begin
   Result := TMediaQuery.Create(TMediaQueryRestrictor.kNone, 'all', Node);
 end;
 
+{ Several queries with commas between them, of which one must be true. One that is not good is taken as "not all", so
+  that the others still count. }
 class function TMediaQueryParser.ParseMediaQuerySet(var Stream: TCSSParserTokenStream): TMediaQuerySet;
 var
   Parser: TMediaQueryParser;
@@ -490,6 +507,7 @@ begin
   Result := ParseMediaQuerySet(Stream);
 end;
 
+{ A query without a type, as in the attribute sizes. }
 class function TMediaQueryParser.ParseMediaCondition(var Stream: TCSSParserTokenStream): TMediaQuerySet;
 var
   Parser: TMediaQueryParser;
@@ -522,6 +540,7 @@ type
     function ConsumeFunction(var Stream: TCSSParserTokenStream): TConditionalExpNode; override;
   end;
 
+{ One question in brackets, of the kind that the function around it is for. }
 function TFeatureQueryParser.ConsumeLeaf(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 begin
   Result := FFeatures.ConsumeFeature(Stream, FPlace);
@@ -543,6 +562,7 @@ begin
   inherited Destroy;
 end;
 
+{ In brackets alone it is about the size of the container. }
 function TContainerQueryParser.ConsumeLeaf(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 begin
   Stream.ConsumeWhitespace;
@@ -550,6 +570,7 @@ begin
   if (Result <> nil) and not Stream.AtEnd then Result := nil;
 end;
 
+{ style(), scroll-state() and anchored(). In them may be a single question without brackets of its own, or several. }
 function TContainerQueryParser.ConsumeFunction(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 var
   Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -589,6 +610,7 @@ begin
   Result := TConditionalExpNode.MakeFunction(Result, Name);
 end;
 
+{ The condition of an @container rule. }
 class function TContainerQueryParser.ParseCondition(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 var Parser: TContainerQueryParser;
 begin
@@ -601,6 +623,7 @@ begin
   end;
 end;
 
+{ A single style(), as in if(). }
 class function TContainerQueryParser.ParseStyleFunction(var Stream: TCSSParserTokenStream): TConditionalExpNode;
 var Parser: TContainerQueryParser;
 begin

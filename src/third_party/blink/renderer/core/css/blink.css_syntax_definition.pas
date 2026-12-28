@@ -98,6 +98,7 @@ end;
 function ConsumeSyntaxComponent(var Stream: TCSSParserTokenStream; out Component: TCSSSyntaxComponent): Boolean;
 var State: TCSSParserTokenStream.TState;
 
+  { length> after the sign <. }
   function TypeName: Boolean;
   var I: TCSSSyntaxType; Name: UnicodeString;
   begin
@@ -115,6 +116,7 @@ var State: TCSSParserTokenStream.TState;
       end;
   end;
 
+  { A type between < and >, or a word that stands for itself. }
   function Single: Boolean;
   begin
     if AtDelimiter(Stream.Peek^, '<') then
@@ -148,6 +150,7 @@ begin
   Stream.Restore(State);
 end;
 
+{ One value of this type. nil if there is none. }
 function ConsumeSingleType(const Component: TCSSSyntaxComponent; var Stream: TCSSParserTokenStream; Context:
   TCSSParserContext): TCSSValue;
 const kAll = TCSSValueRange.kAll;
@@ -182,12 +185,14 @@ end;
 
 { --- TCSSSyntaxDefinition }
 
+{ Anything at all. }
 class function TCSSSyntaxDefinition.Universal: TCSSSyntaxDefinition;
 begin
   Result := Default(TCSSSyntaxDefinition);
   SetLength(Result.Components, 1);
 end;
 
+{ All kinds of numbers. }
 class function TCSSSyntaxDefinition.Numeric: TCSSSyntaxDefinition;
 var Stream: TCSSParserTokenStream;
 begin
@@ -195,6 +200,7 @@ begin
   Consume(Stream, Result);
 end;
 
+{ Types with | between them, as they are written in @function and attr(). }
 class function TCSSSyntaxDefinition.Consume(var Stream: TCSSParserTokenStream; out Syntax: TCSSSyntaxDefinition):
   Boolean;
 var State: TCSSParserTokenStream.TState; Component: TCSSSyntaxComponent; HasMore: Boolean;
@@ -223,6 +229,7 @@ begin
   Result := True;
 end;
 
+{ The same from the text of @property. The rules for spaces differ, so it is read character by character. }
 class function TCSSSyntaxDefinition.ParseText(const Text: UnicodeString; out Syntax: TCSSSyntaxDefinition): Boolean;
 var At: LongInt;
 
@@ -237,6 +244,7 @@ var At: LongInt;
     while Next in [#9, #10, #12, #13, #32] do Inc(At);
   end;
 
+  { What comes after <, up to and with the >. }
   function DataTypeName(var Component: TCSSSyntaxComponent): Boolean;
   var I: TCSSSyntaxType; Start: LongInt; Name: UnicodeString;
   begin
@@ -254,6 +262,7 @@ var At: LongInt;
       end;
   end;
 
+  { The tokenizer knows about escapes, so a word is left to it. }
   function Word(var Component: TCSSSyntaxComponent): Boolean;
   var Tokenizer: TCSSTokenizer; Token: TCSSParserToken;
   begin
@@ -311,6 +320,7 @@ begin
   Result := False;
 end;
 
+{ Only one type. }
 class function TCSSSyntaxDefinition.ConsumeComponent(var Stream: TCSSParserTokenStream; out Syntax:
   TCSSSyntaxDefinition): Boolean;
 var Component: TCSSSyntaxComponent;
@@ -322,6 +332,7 @@ begin
   Syntax.Components[0] := Component;
 end;
 
+{ A value of this syntax. Each type is tried in turn, and the first that takes all of Text is it. }
 function TCSSSyntaxDefinition.Parse(const Text: UnicodeString; Context: TCSSParserContext; IsAnimationTainted:
   Boolean):
   TCSSValue;
@@ -355,6 +366,7 @@ begin
   Result := (Length(Components) = 1) and (Components[0].SyntaxType = TCSSSyntaxType.kTokenStream);
 end;
 
+{ Then the address of the sheet matters for the value. }
 function TCSSSyntaxDefinition.ContainsUrl: Boolean;
 var Component: TCSSSyntaxComponent;
 begin
@@ -383,6 +395,7 @@ end;
 
 { --- TCSSAttrType }
 
+{ The type in attr(name type): a unit, number, raw-string, or type() with a syntax. }
 class function TCSSAttrType.Consume(var Stream: TCSSParserTokenStream; out Attr: TCSSAttrType): Boolean;
 var Guard: TCSSParserTokenStream.TRestoringBlockGuard; Name: UnicodeString;
 
@@ -422,6 +435,7 @@ begin
       Attr.UnitType := TUnitType.kNumber;
       Exit;
     end;
+    { A unit that is not known is no mistake: only the value cannot be used then. }
     Attr.UnitType := StringToUnitType(Stream.ConsumeIncludingWhitespace.Value);
     if not IsUnitOfDimension(Attr.UnitType) then Attr.UnitType := TUnitType.kUnknown;
     Exit;
@@ -430,11 +444,13 @@ begin
   Guard.Enter(Stream);
   Stream.ConsumeWhitespace;
   Attr.Kind := kSyntax;
+  { An address out of an attribute is not allowed, as it could tell another server what is in the page. }
   Result := TCSSSyntaxDefinition.Consume(Stream, Attr.Syntax) and not Attr.Syntax.ContainsUrl and Guard.Release;
   Guard.Leave;
   if Result then Stream.ConsumeWhitespace;
 end;
 
+{ What is in the attribute as a value of this type. nil if it is none. }
 function TCSSAttrType.Parse(const Text: UnicodeString; Context: TCSSParserContext): TCSSValue;
 var Stream: TCSSParserTokenStream; Number: TCSSPrimitiveValue;
 begin
