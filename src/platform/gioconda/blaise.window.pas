@@ -40,6 +40,9 @@ type
     { the key that is about to come up }
     FRelease: TWindowEvent;
     FHasRelease: Boolean;
+    { when that key came, in microseconds, and whether it was only held }
+    FKeyAt: Int64;
+    FWasHeld: Boolean;
     FCursor: TWindowCursor;
     FIsLost: Boolean;
     procedure Ask(Kind, A, B, C, D: LongInt; const Text: RawByteString);
@@ -191,7 +194,12 @@ const
     (Code: 79; Name: 'ArrowRight'), (Code: 80; Name: 'ArrowLeft'), (Code: 81; Name: 'ArrowDown'),
     (Code: 82; Name: 'ArrowUp'), (Code: 88; Name: 'Enter'), (Code: 70; Name: 'PrintScreen'), (Code: 72; Name: 'Pause'));
   kF1 = 58;
+  { Milliseconds: a key that is held comes again after 400, and then every 50. Nobody presses one again within 70. }
+  kFirstRepeatFrom = 380;
+  kFirstRepeatTo = 450;
+  kNextRepeat = 70;
 var
+  Now, Since: Int64;
   I: LongInt;
   Text: RawByteString;
 begin
@@ -218,6 +226,16 @@ begin
     if Event.Key = '' then
       Event.Key := 'Unidentified';
   end;
+  { The desktop does not say that a key is only held, so that is told by the time that has gone by. Somebody who presses
+    a key a second time at just that moment loses one press of a shortcut, which does less harm than a second tab that
+    closes by itself. }
+  Now := PlatformMicros;
+  Since := (Now - FKeyAt) div 1000;
+  Event.IsRepeat := (Event.Code = FRelease.Code) and (Event.Key = FRelease.Key) and
+    (Event.Modifiers = FRelease.Modifiers) and
+    ((Since <= kNextRepeat) or (Since >= kFirstRepeatFrom) and (Since <= kFirstRepeatTo) and not FWasHeld);
+  FKeyAt := Now;
+  FWasHeld := Event.IsRepeat;
   FRelease := Event;
   FRelease.Kind := kKeyUp;
   FHasRelease := True;

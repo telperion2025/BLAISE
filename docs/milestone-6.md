@@ -15,10 +15,10 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 | Writing into parts of a page that are not fields (`contenteditable`) | done for text: writing, Enter, deleting, lists, plain text from the clipboard |
 | Undoing what was written, in fields and in such parts | done: Control and Z, the menu and `execCommand` |
 | Screens with small pixels, and pages shown larger or smaller | done: Control (on a Mac Command) with plus, minus and 0, or with the wheel |
-| Animations and transitions, from style sheets and from scripts | done; 12,413 of the 13,060 checks in the 411 public test pages about them that Chromium passes |
+| Animations and transitions, from style sheets and from scripts | done; 12,420 of the 13,060 checks in the 411 public test pages about them that Chromium passes |
 | Windows | runs on Windows 2025 and in Wine, with all unit tests |
 | macOS, from OS X 10.11 on | runs on GitHub's Macs, with all unit tests on both processors |
-| A day of reading on each system | to do |
+| A day of reading on each system | done by a program for 2.5 hours on Linux, in Wine and on GIOCONDA, see [below](#reading-for-hours). Nobody has read with it for a day yet, and on a Mac only the tests have run |
 
 ## Trying it
 
@@ -164,6 +164,21 @@ What a script draws on a `<canvas>` was only there for scripts at first, and the
 - in the rest, single letters or shades of colour differ by so little that nobody sees it.
 
 Comparing them has shown two mistakes that the tests had not: the text did not hold still, and a transition shorter than the time between two frames began again and again.
+
+## Reading for hours
+
+A program reads as somebody would who has no patience: it opens an address every fifteen seconds, turns the wheel, clicks somewhere, goes back and forward, opens and closes tabs, marks text, writes, and makes the page larger. There are 46 sites of the web in its list, and the 105 real pages as files. It writes down the title of each page and how much memory the browser takes. All four ran at the same time:
+
+| System | First run | Second run | Most memory, first and second |
+| --- | --- | --- | --- |
+| Linux | 61 minutes, 313 pages | 90 minutes, 460 pages | 1,929 MB, 1,265 MB |
+| Linux, told that it has 1 GB | 61 minutes, 307 pages | 90 minutes, 450 pages | 948 MB, 630 MB |
+| Windows, in Wine | 61 minutes, 304 pages | 90 minutes, 451 pages | 1,192 MB, 1,091 MB |
+| GIOCONDA, in QEMU on a PC's processor | 60 minutes, 106 pages | 86 minutes, 149 pages | 615 MB, 649 MB |
+
+There was no crash. Between the two runs it was corrected that old pages stayed (see [Memory](#memory)), which is why the second one needs less on Linux, though it went on for longer. On GIOCONDA it made no visible difference. On GIOCONDA it was only corrected afterwards that a key which is held closed one tab after the other. That had ended the second run four minutes early, as the last tab went. Now only the keys that go to another tab, or on to the next place that was found, go on while they are held, as in Chromium.
+
+What this does not show: a real Windows, a Mac and a Raspberry Pi have not been read with, and a program does not notice when something looks wrong.
 
 ## Files of this computer
 

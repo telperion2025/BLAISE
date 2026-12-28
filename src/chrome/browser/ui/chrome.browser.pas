@@ -1136,7 +1136,24 @@ begin
   { on a Mac that key writes other characters, and goes through a text by words }
   IsAlt := {$ifdef DARWIN}False{$else}Event.Modifiers = [kWithAlt]{$endif};
   Result := True;
-  if HasMain and (Key = 't') then AddTab('')
+  { These go on as long as the key is held, as in chrome/browser/ui/accelerator_table.cc. }
+  if (Key = 'f3') or HasMain and (Key = 'g') then
+  begin
+    if FWanted = '' then OpenFind
+    else if HasShift then Find(kFindPrevious)
+    else Find(kFindNext);
+  end
+  else if (kWithControl in Event.Modifiers) and (Key = 'tab') then
+  begin
+    if HasShift then SelectTab((FSelected + High(FTabs)) mod Length(FTabs))
+    else SelectTab((FSelected + 1) mod Length(FTabs));
+  end
+  else if HasMain and (Key = 'pagedown') then SelectTab((FSelected + 1) mod Length(FTabs))
+  else if HasMain and (Key = 'pageup') then SelectTab((FSelected + High(FTabs)) mod Length(FTabs))
+  { All others are done once for each press. Otherwise somebody who holds Control and W a moment too long would lose one
+    tab after the other. }
+  else if Event.IsRepeat then Result := False
+  else if HasMain and (Key = 't') then AddTab('')
   else if HasMain and ((Key = 'w') or (Key = 'f4')) then CloseTab(FSelected)
   else if HasMain and (Key = 'l') or IsAlt and (Key = 'd') or (Event.Modifiers = []) and
     (Key = 'f6') then
@@ -1145,12 +1162,6 @@ begin
     FToolbar.EditAddress;
   end
   else if HasMain and (Key = 'f') then OpenFind
-  else if (Key = 'f3') or HasMain and (Key = 'g') then
-  begin
-    if FWanted = '' then OpenFind
-    else if HasShift then Find(kFindPrevious)
-    else Find(kFindNext);
-  end
   { the plus is often on a key that needs Shift, or is the one with the equals sign }
   else if HasMain and ((Key = '+') or (Key = '=')) then ChangeZoom(1)
   else if HasMain and (Key = '-') then ChangeZoom(-1)
@@ -1162,13 +1173,6 @@ begin
   else if HasMain and (Key = '[') then Page.Frame.Traverse(-1)
   else if HasMain and (Key = ']') then Page.Frame.Traverse(1)
   {$endif}
-  else if (kWithControl in Event.Modifiers) and (Key = 'tab') then
-  begin
-    if HasShift then SelectTab((FSelected + High(FTabs)) mod Length(FTabs))
-    else SelectTab((FSelected + 1) mod Length(FTabs));
-  end
-  else if HasMain and (Key = 'pagedown') then SelectTab((FSelected + 1) mod Length(FTabs))
-  else if HasMain and (Key = 'pageup') then SelectTab((FSelected + High(FTabs)) mod Length(FTabs))
   else if HasMain and (Length(Key) = 1) and (Key[1] >= '1') and (Key[1] <= '8') then
     SelectTab(Ord(Key[1]) - Ord('1'))
   else if HasMain and (Key = '9') then SelectTab(High(FTabs))
