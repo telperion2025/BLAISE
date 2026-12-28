@@ -115,10 +115,12 @@ const
     'document.addEventListener("scroll", () => count++); let ends = 0;' +
     'document.addEventListener("scrollend", () => ends++);';
 begin
-  ExpectScript('0 100 false 1 true',
-    kPage + 'const done = scrollTo({ top: 100, behavior: "smooth" }); let text = String(scrollY); const answer = ' +
-    'await done; text += " " + scrollY + " " + answer.interrupted; await new Promise(f => setTimeout(f, 50));' +
-    'return text + " " + ends + " " + (count > 2);');
+  { However slow the computer is, it takes its time. How many steps there are in between depends on the computer. }
+  ExpectScript('0 100 false 1 true true',
+    kPage + 'const began = performance.now(); const done = scrollTo({ top: 100, behavior: "smooth" });' +
+    'let text = String(scrollY); const answer = await done; const took = performance.now() - began;' +
+    'text += " " + scrollY + " " + answer.interrupted; await new Promise(f => setTimeout(f, 50));' +
+    'return text + " " + ends + " " + (count > 0) + " " + (took > 90);');
   { without the word it is there at once }
   ExpectScript('100 1 1',
     kPage + 'scrollTo(0, 100); let text = String(scrollY); await new Promise(f => setTimeout(f, 50));' +
