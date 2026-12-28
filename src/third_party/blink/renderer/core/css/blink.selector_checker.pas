@@ -183,6 +183,14 @@ begin
   Result := False;
 end;
 
+{ does Part stand in Text behind so many characters? }
+function HasAt(const Text: UnicodeString; Index: SizeInt; const Part: UnicodeString; IgnoreCase: Boolean): Boolean;
+begin
+  if Length(Text) - Index < Length(Part) then Exit(False);
+  if IgnoreCase then Exit(MatchesCase(Copy(Text, Index + 1, Length(Part)), Part, True));
+  Result := (Part = '') or (CompareByte(Text[Index + 1], Part[1], Length(Part) * SizeOf(WideChar)) = 0);
+end;
+
 function AttributeValueMatches(const Value, Wanted: UnicodeString; Match: TMatchType; IgnoreCase: Boolean): Boolean;
 begin
   case Match of
@@ -193,10 +201,10 @@ begin
       if Wanted = '' then Result := False
       else if IgnoreCase then Result := ContainsIgnoringAsciiCase(Value, Wanted)
       else Result := Pos(Wanted, Value) > 0;
-    kAttributeBegin: Result := (Wanted <> '') and MatchesCase(Copy(Value, 1, Length(Wanted)), Wanted, IgnoreCase);
+    kAttributeBegin: Result := (Wanted <> '') and HasAt(Value, 0, Wanted, IgnoreCase);
     kAttributeEnd: Result := (Wanted <> '') and (Length(Value) >= Length(Wanted)) and
-      MatchesCase(Copy(Value, Length(Value) - Length(Wanted) + 1, MaxInt), Wanted, IgnoreCase);
-    kAttributeHyphen: Result := MatchesCase(Copy(Value, 1, Length(Wanted)), Wanted, IgnoreCase) and
+      HasAt(Value, Length(Value) - Length(Wanted), Wanted, IgnoreCase);
+    kAttributeHyphen: Result := HasAt(Value, 0, Wanted, IgnoreCase) and
       ((Length(Value) = Length(Wanted)) or (Value[Length(Wanted) + 1] = '-'));
     else Result := False;
   end;
@@ -252,14 +260,21 @@ end;
 
 function NamespaceMatches(Element: TElement; const Name: TQualifiedName): Boolean; inline;
 begin
-  Result := (Name.NamespaceURI = StarAtom) or (Name.NamespaceURI = Element.NamespaceURI);
+  { compared where they are, as a copy of a string has to be counted }
+  Result := (Name.Impl^.NamespaceURI = StarAtom) or (Name.Impl^.NamespaceURI = Element.TagQName.Impl^.NamespaceURI);
+end;
+
+{ apart, as it copies the names }
+function IsSameInCapitals(Element: TElement; const Name: TQualifiedName): Boolean;
+begin
+  Result := Element.TagQName.LocalNameUpper = Name.LocalNameUpper;
 end;
 
 function MatchesTagName(Element: TElement; const Name: TQualifiedName): Boolean;
 begin
   { the names of SVG that have capital letters are written in small ones in selectors }
-  Result := ((Element.LocalName = Name.LocalName) or
-    (not Element.IsHTMLElement and (Element.TagQName.LocalNameUpper = Name.LocalNameUpper))) and
+  Result := ((Element.TagQName.Impl^.LocalName = Name.Impl^.LocalName) or
+    (not Element.IsHTMLElement and IsSameInCapitals(Element, Name))) and
     NamespaceMatches(Element, Name);
 end;
 
@@ -272,9 +287,19 @@ begin
   Result := False;
 end;
 
+{ apart, as the id is copied }
+function HasId(Element: TElement; Selector: PCSSSelector): Boolean;
+var
+  Id: TAtomicString;
+begin
+  Id := Element.IdForStyleResolution;
+  Result := not Id.IsEmpty and Selector.HasValue(Id);
+end;
+
 function IsSameType(A, B: TElement): Boolean; inline;
 begin
-  Result := (A.LocalName = B.LocalName) and (A.NamespaceURI = B.NamespaceURI);
+  Result := (A.TagQName.Impl^.LocalName = B.TagQName.Impl^.LocalName) and
+    (A.TagQName.Impl^.NamespaceURI = B.TagQName.Impl^.NamespaceURI);
 end;
 
 { :empty: comments do not count, but a single space does. }
@@ -564,8 +589,7 @@ begin
     kTag: Result := MatchesTagName(Context.Element, Context.Selector.TagQName);
     kUniversalTag: Result := NamespaceMatches(Context.Element, Context.Selector.TagQName);
     kClass: Result := HasClass(Context.Element, Context.Selector);
-    kId: Result := not Context.Element.IdForStyleResolution.IsEmpty and
-      Context.Selector.HasValue(Context.Element.IdForStyleResolution);
+    kId: Result := HasId(Context.Element, Context.Selector);
     kPseudoClass: Result := CheckPseudoClass(Context);
     kPseudoElement: Result := CheckPseudoElement(Context, Match);
     else Result := Context.Selector.IsAttributeSelector and AnyAttributeMatches(Context.Element, Context.Selector);

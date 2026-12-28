@@ -1,6 +1,6 @@
 { Made by tools/scripts.py from tests/js and what V8 makes of it; do not edit. }
 const
-  kScripts: array[0..25] of TScriptCase = (
+  kScripts: array[0..26] of TScriptCase = (
     (Name: 'accessors';
       Source: '// A place in a script that reads or writes remembers the getter or the setter of a prototype.'#10'functi' +
       'on read(o){ return o.x }'#10'function write(o, v){ o.x = v }'#10'class A { constructor(){ this.a = 1 } ge' +
@@ -1504,6 +1504,153 @@ const
       'expm1(1e-5)+'' ''+Math.sinh(1)+'' ''+Math.atan2(1,2)+'' ''+Math.log10(1000)+'' ''+Math.log2(8) = 0.841470' +
       '9848078965 0.5403023058681398 1.5574077246549023 2.718281828459045 2.302585092994046 3 0.0000100000500001' +
       '66668 1.1752011936438014 0.4636476090008061 3 3'#10),
+    (Name: 'operators';
+      Source: '// Every operator with values of every kind on both sides, also when one side is a constant and when a ju' +
+      'mp follows.'#10'// Machine code has quick ways for some of them, and has to agree with the interpreter on' +
+      ' all.'#10'const values = [0, 1, -1, 2, 31, 32, 255, 1073741823, -1073741824, 1073741824, 2147483647, -214' +
+      '7483648, 4294967295, 0.5,'#10'  -1.5, -0, NaN, Infinity, -Infinity, 1e300, '''', ''a'', ''12'', ''a longe' +
+      'r text that is no name'', true, false, null, undefined,'#10'  3n, -7n, Symbol.iterator, {}, [], [5], { va' +
+      'lueOf() { return 9; } }, function f() {}, /x/, new Date(5)];'#10'const show = (v) => {'#10'  if (Object.i' +
+      's(v, -0)) return ''-0'';'#10'  if (typeof v === ''object'' && v !== null) return Object.prototype.toStrin' +
+      'g.call(v);'#10'  return typeof v + '':'' + (typeof v === ''function'' ? v.name : String(v));'#10'};'#10'/' +
+      '/ one number for a list of texts, so that what is expected stays short'#10'const digest = (texts) => {'#10 +
+      '  let h = 0;'#10'  for (const t of texts) for (let i = 0; i < t.length; i++) h = (Math.imul(h, 31) + t.ch' +
+      'arCodeAt(i)) | 0;'#10'  return h >>> 0;'#10'};'#10'const attempt = (f, a, b) => { try { return show(f(a, ' +
+      'b)); } catch (e) { return e.name + '' '' + e.message; } };'#10#10'const binary = [''+'', ''-'', ''*'', ''' +
+      '/'', ''%'', ''**'', ''&'', ''|'', ''^'', ''<<'', ''>>'', ''>>>'', ''<'', ''>'', ''<='', ''>='', ''=='', ''' +
+      '!='', ''==='','#10'  ''!=='', ''&&'', ''||'', ''??'', ''in'', ''instanceof'', '',''];'#10'for (const op o' +
+      'f binary) {'#10'  const plain = new Function(''a'', ''b'', `return a ${op} b`);'#10'  const jump = new Fu' +
+      'nction(''a'', ''b'', `if (a ${op} b) return ''yes''; else return ''no''`);'#10'  const not = new Function' +
+      '(''a'', ''b'', `return !(a ${op} b)`);'#10'  const loop = new Function(''a'', ''b'', `var n = 0; while (a' +
+      ' ${op} b) { if (++n > 2) break; } return n`);'#10'  const texts = [];'#10'  for (const a of values) for (' +
+      'const b of values) for (const f of [plain, jump, not, loop]) texts.push(attempt(f, a, b));'#10'  print(op' +
+      ', digest(texts));'#10'}'#10#10'// the constants that have bytecodes of their own, and some that do not fi' +
+      't into one byte'#10'for (const op of binary) {'#10'  const texts = [];'#10'  for (const c of [''0'', ''1''' +
+      ', ''-1'', ''5'', ''31'', ''100'', ''1000'', ''100000'', ''1073741823'', ''null'', ''undefined'', ''true''' +
+      ', ''"a"'']) {'#10'    if (op === ''**'' && c[0] === ''-'') continue;'#10'    const right = new Function(''' +
+      'a'', `return a ${op} ${c}`);'#10'    const jump = new Function(''a'', `return a ${op} ${c} ? ''yes'' : ''' +
+      'no''`);'#10'    for (const a of values) texts.push(attempt(right, a), attempt(jump, a));'#10'  }'#10'  pr' +
+      'int(op, digest(texts));'#10'}'#10#10'for (const op of [''-'', ''+'', ''~'', ''!'', ''!!'', ''typeof '', ''' +
+      'void '', ''++'', ''--'']) {'#10'  const f = new Function(''a'', `return ${op}a`);'#10'  const texts = val' +
+      'ues.map((a) => attempt(f, a));'#10'  print(op, digest(texts), texts.slice(0, 16).join('' ''));'#10'}'#10#10 +
+      'for (const type of [''number'', ''string'', ''symbol'', ''boolean'', ''bigint'', ''undefined'', ''functio' +
+      'n'', ''object'', ''other''])'#10'  print(type, values.map((a) => +new Function(''a'', `return typeof a ==' +
+      '= ''${type}''`)(a)).join(''''));'#10#10'// what is undefined or null, asked in the ways that become a byt' +
+      'ecode of their own'#10'const nullish = [(a) => a == null, (a) => a != null, (a) => a === null, (a) => a =' +
+      '== undefined, (a) => a?.x, (a) => a ?? 1,'#10'  (a) => !1 === a || null == a, (a, b = 3) => (a === void 0' +
+      ' ? b : 4)];'#10'for (const f of nullish) print(digest(values.map((a) => attempt(f, a))));'#10#10'// eleme' +
+      'nts: whole numbers, others, names, too far, below 0; of arrays with holes, of numbers, and of texts'#10'c' +
+      'onst lists = () => [[1, 2, 3], [1.5, 2.5], [''a'', , ''c''], [], ''text'', new Uint8Array([7, 8]), new Fl' +
+      'oat64Array([0.1, 2]),'#10'  { 0: ''zero'', name: ''n'' }, Object.freeze([1, 2])];'#10'const read = (a, i)' +
+      ' => a[i];'#10'const write = (a, i, v) => { a[i] = v; return a.length; };'#10'const strictly = (a, i, v) =' +
+      '> { ''use strict''; a[i] = v; return a.length; };'#10'for (const i of [0, 1, 2, 3, 5, -1, 1.5, ''0'', ''1' +
+      ''', ''name'', ''length'', 4294967295, NaN]) {'#10'  print(String(i), lists().map((l) => attempt(read, l, ' +
+      'i)).join('' ''));'#10'  for (const f of [write, strictly])'#10'    print(String(i), lists().map((l) => at' +
+      'tempt(() => f(l, i, 2) + ''/'' + Array.from(l).join())).join('' ''));'#10'}'#10;
+      Printed: '+ 306001708'#10'- 1543276371'#10'* 4267675254'#10'/ 1932265396'#10'% 516337895'#10'** 3592040230'#10'& 15' +
+      '66226163'#10'| 2061369329'#10'^ 335791878'#10'<< 3117801620'#10'>> 1348692030'#10'>>> 2587274458'#10'< 24' +
+      '27956136'#10'> 3671294664'#10'<= 2362159909'#10'>= 700646789'#10'== 3146549613'#10'!= 3267182509'#10'=== ' +
+      '3797423197'#10'!== 2178255037'#10'&& 3017666170'#10'|| 3574939394'#10'?? 812394104'#10'in 191057856'#10'i' +
+      'nstanceof 1055542296'#10', 1597934828'#10'+ 2272309263'#10'- 1324340057'#10'* 1749361249'#10'/ 2647567168' +
+      #10'% 3499569212'#10'** 3146543476'#10'& 1974544783'#10'| 102011173'#10'^ 1380071581'#10'<< 3256717200'#10 +
+      '>> 41377326'#10'>>> 2278141136'#10'< 1176683367'#10'> 3480117500'#10'<= 2803109077'#10'>= 811575914'#10'=' +
+      '= 1653651096'#10'!= 825944522'#10'=== 3985870448'#10'!== 2788692466'#10'&& 2966349094'#10'|| 2872273972'#10 +
+      '?? 4166924040'#10'in 3903399090'#10'instanceof 1915260460'#10', 169727860'#10'- 4037686462 -0 number:-1 n' +
+      'umber:1 number:-2 number:-31 number:-32 number:-255 number:-1073741823 number:1073741824 number:-10737418' +
+      '24 number:-2147483647 number:2147483648 number:-4294967295 number:-0.5 number:1.5 number:0'#10'+ 41392960' +
+      '61 number:0 number:1 number:-1 number:2 number:31 number:32 number:255 number:1073741823 number:-10737418' +
+      '24 number:1073741824 number:2147483647 number:-2147483648 number:4294967295 number:0.5 number:-1.5 -0'#10 +
+      '~ 2465048224 number:-1 number:-2 number:0 number:-3 number:-32 number:-33 number:-256 number:-1073741824 ' +
+      'number:1073741823 number:-1073741825 number:-2147483648 number:2147483647 number:0 number:-1 number:0 num' +
+      'ber:-1'#10'! 1818330257 boolean:true boolean:false boolean:false boolean:false boolean:false boolean:fals' +
+      'e boolean:false boolean:false boolean:false boolean:false boolean:false boolean:false boolean:false boole' +
+      'an:false boolean:false boolean:true'#10'!! 3343213905 boolean:false boolean:true boolean:true boolean:tru' +
+      'e boolean:true boolean:true boolean:true boolean:true boolean:true boolean:true boolean:true boolean:true' +
+      ' boolean:true boolean:true boolean:true boolean:false'#10'typeof  4187754577 string:number string:number ' +
+      'string:number string:number string:number string:number string:number string:number string:number string:' +
+      'number string:number string:number string:number string:number string:number string:number'#10'void  3589' +
+      '241536 undefined:undefined undefined:undefined undefined:undefined undefined:undefined undefined:undefine' +
+      'd undefined:undefined undefined:undefined undefined:undefined undefined:undefined undefined:undefined und' +
+      'efined:undefined undefined:undefined undefined:undefined undefined:undefined undefined:undefined undefine' +
+      'd:undefined'#10'++ 2691983845 number:1 number:2 number:0 number:3 number:32 number:33 number:256 number:1' +
+      '073741824 number:-1073741823 number:1073741825 number:2147483648 number:-2147483647 number:4294967296 num' +
+      'ber:1.5 number:-0.5 number:1'#10'-- 626340761 number:-1 number:0 number:-2 number:1 number:30 number:31 n' +
+      'umber:254 number:1073741822 number:-1073741825 number:1073741823 number:2147483646 number:-2147483649 num' +
+      'ber:4294967294 number:-0.5 number:-2.5 number:-1'#10'number 11111111111111111111000000000000000000'#10'st' +
+      'ring 00000000000000000000111100000000000000'#10'symbol 00000000000000000000000000000010000000'#10'boolean' +
+      ' 00000000000000000000000011000000000000'#10'bigint 00000000000000000000000000001100000000'#10'undefined 0' +
+      '0000000000000000000000000010000000000'#10'function 00000000000000000000000000000000000100'#10'object 0000' +
+      '0000000000000000000000100001111011'#10'other 00000000000000000000000000000000000000'#10'1854592128'#10'42' +
+      '8992032'#10'3311853681'#10'2005419569'#10'3589241536'#10'1921219882'#10'3358342673'#10'294854385'#10'0 nu' +
+      'mber:1 number:1.5 string:a undefined:undefined string:t number:7 number:0.1 string:zero number:1'#10'0 st' +
+      'ring:3/2,2,3 string:2/2,2.5 string:3/2,,c string:1/2 string:4/t,e,x,t string:2/2,8 string:2/2,2 string:un' +
+      'defined/ string:2/1,2'#10'0 string:3/2,2,3 string:2/2,2.5 string:3/2,,c string:1/2 TypeError Cannot assig' +
+      'n to read only property ''0'' of string ''text'' string:2/2,8 string:2/2,2 string:undefined/ TypeError Ca' +
+      'nnot assign to read only property ''0'' of object ''[object Array]'''#10'1 number:2 number:2.5 undefined:' +
+      'undefined undefined:undefined string:e number:8 number:2 undefined:undefined number:2'#10'1 string:3/1,2,' +
+      '3 string:2/1.5,2 string:3/a,2,c string:2/,2 string:4/t,e,x,t string:2/7,2 string:2/0.1,2 string:undefined' +
+      '/ string:2/1,2'#10'1 string:3/1,2,3 string:2/1.5,2 string:3/a,2,c string:2/,2 TypeError Cannot assign to ' +
+      'read only property ''1'' of string ''text'' string:2/7,2 string:2/0.1,2 string:undefined/ TypeError Canno' +
+      't assign to read only property ''1'' of object ''[object Array]'''#10'2 number:3 undefined:undefined stri' +
+      'ng:c undefined:undefined string:x undefined:undefined undefined:undefined undefined:undefined undefined:u' +
+      'ndefined'#10'2 string:3/1,2,2 string:3/1.5,2.5,2 string:3/a,,2 string:3/,,2 string:4/t,e,x,t string:2/7,8' +
+      ' string:2/0.1,2 string:undefined/ string:2/1,2'#10'2 string:3/1,2,2 string:3/1.5,2.5,2 string:3/a,,2 stri' +
+      'ng:3/,,2 TypeError Cannot assign to read only property ''2'' of string ''text'' string:2/7,8 string:2/0.1' +
+      ',2 string:undefined/ TypeError Cannot add property 2, object is not extensible'#10'3 undefined:undefined ' +
+      'undefined:undefined undefined:undefined undefined:undefined string:t undefined:undefined undefined:undefi' +
+      'ned undefined:undefined undefined:undefined'#10'3 string:4/1,2,3,2 string:4/1.5,2.5,,2 string:4/a,,c,2 st' +
+      'ring:4/,,,2 string:4/t,e,x,t string:2/7,8 string:2/0.1,2 string:undefined/ string:2/1,2'#10'3 string:4/1,' +
+      '2,3,2 string:4/1.5,2.5,,2 string:4/a,,c,2 string:4/,,,2 TypeError Cannot assign to read only property ''3' +
+      ''' of string ''text'' string:2/7,8 string:2/0.1,2 string:undefined/ TypeError Cannot add property 3, obje' +
+      'ct is not extensible'#10'5 undefined:undefined undefined:undefined undefined:undefined undefined:undefine' +
+      'd undefined:undefined undefined:undefined undefined:undefined undefined:undefined undefined:undefined'#10 +
+      '5 string:6/1,2,3,,,2 string:6/1.5,2.5,,,,2 string:6/a,,c,,,2 string:6/,,,,,2 string:4/t,e,x,t string:2/7,' +
+      '8 string:2/0.1,2 string:undefined/ string:2/1,2'#10'5 string:6/1,2,3,,,2 string:6/1.5,2.5,,,,2 string:6/a' +
+      ',,c,,,2 string:6/,,,,,2 TypeError Cannot create property ''5'' on string ''text'' string:2/7,8 string:2/0' +
+      '.1,2 string:undefined/ TypeError Cannot add property 5, object is not extensible'#10'-1 undefined:undefin' +
+      'ed undefined:undefined undefined:undefined undefined:undefined undefined:undefined undefined:undefined un' +
+      'defined:undefined undefined:undefined undefined:undefined'#10'-1 string:3/1,2,3 string:2/1.5,2.5 string:3' +
+      '/a,,c string:0/ string:4/t,e,x,t string:2/7,8 string:2/0.1,2 string:undefined/ string:2/1,2'#10'-1 string' +
+      ':3/1,2,3 string:2/1.5,2.5 string:3/a,,c string:0/ TypeError Cannot create property ''-1'' on string ''tex' +
+      't'' string:2/7,8 string:2/0.1,2 string:undefined/ TypeError Cannot add property -1, object is not extensi' +
+      'ble'#10'1.5 undefined:undefined undefined:undefined undefined:undefined undefined:undefined undefined:und' +
+      'efined undefined:undefined undefined:undefined undefined:undefined undefined:undefined'#10'1.5 string:3/1' +
+      ',2,3 string:2/1.5,2.5 string:3/a,,c string:0/ string:4/t,e,x,t string:2/7,8 string:2/0.1,2 string:undefin' +
+      'ed/ string:2/1,2'#10'1.5 string:3/1,2,3 string:2/1.5,2.5 string:3/a,,c string:0/ TypeError Cannot create ' +
+      'property ''1.5'' on string ''text'' string:2/7,8 string:2/0.1,2 string:undefined/ TypeError Cannot add pr' +
+      'operty 1.5, object is not extensible'#10'0 number:1 number:1.5 string:a undefined:undefined string:t numb' +
+      'er:7 number:0.1 string:zero number:1'#10'0 string:3/2,2,3 string:2/2,2.5 string:3/2,,c string:1/2 string:' +
+      '4/t,e,x,t string:2/2,8 string:2/2,2 string:undefined/ string:2/1,2'#10'0 string:3/2,2,3 string:2/2,2.5 st' +
+      'ring:3/2,,c string:1/2 TypeError Cannot assign to read only property ''0'' of string ''text'' string:2/2,' +
+      '8 string:2/2,2 string:undefined/ TypeError Cannot assign to read only property ''0'' of object ''[object ' +
+      'Array]'''#10'1 number:2 number:2.5 undefined:undefined undefined:undefined string:e number:8 number:2 und' +
+      'efined:undefined number:2'#10'1 string:3/1,2,3 string:2/1.5,2 string:3/a,2,c string:2/,2 string:4/t,e,x,t' +
+      ' string:2/7,2 string:2/0.1,2 string:undefined/ string:2/1,2'#10'1 string:3/1,2,3 string:2/1.5,2 string:3/' +
+      'a,2,c string:2/,2 TypeError Cannot assign to read only property ''1'' of string ''text'' string:2/7,2 str' +
+      'ing:2/0.1,2 string:undefined/ TypeError Cannot assign to read only property ''1'' of object ''[object Arr' +
+      'ay]'''#10'name undefined:undefined undefined:undefined undefined:undefined undefined:undefined undefined:' +
+      'undefined undefined:undefined undefined:undefined string:n undefined:undefined'#10'name string:3/1,2,3 st' +
+      'ring:2/1.5,2.5 string:3/a,,c string:0/ string:4/t,e,x,t string:2/7,8 string:2/0.1,2 string:undefined/ str' +
+      'ing:2/1,2'#10'name string:3/1,2,3 string:2/1.5,2.5 string:3/a,,c string:0/ TypeError Cannot create proper' +
+      'ty ''name'' on string ''text'' string:2/7,8 string:2/0.1,2 string:undefined/ TypeError Cannot add propert' +
+      'y name, object is not extensible'#10'length number:3 number:2 number:3 number:0 number:4 number:2 number:' +
+      '2 undefined:undefined number:2'#10'length string:2/1,2 string:2/1.5,2.5 string:2/a, string:2/, string:4/t' +
+      ',e,x,t string:2/7,8 string:2/0.1,2 string:2/zero, string:2/1,2'#10'length string:2/1,2 string:2/1.5,2.5 s' +
+      'tring:2/a, string:2/, TypeError Cannot assign to read only property ''length'' of string ''text'' TypeErr' +
+      'or Cannot set property length of [object Object] which has only a getter TypeError Cannot set property le' +
+      'ngth of [object Object] which has only a getter string:2/zero, TypeError Cannot assign to read only prope' +
+      'rty ''length'' of object ''[object Array]'''#10'4294967295 undefined:undefined undefined:undefined undefi' +
+      'ned:undefined undefined:undefined undefined:undefined undefined:undefined undefined:undefined undefined:u' +
+      'ndefined undefined:undefined'#10'4294967295 string:3/1,2,3 string:2/1.5,2.5 string:3/a,,c string:0/ strin' +
+      'g:4/t,e,x,t string:2/7,8 string:2/0.1,2 string:undefined/ string:2/1,2'#10'4294967295 string:3/1,2,3 stri' +
+      'ng:2/1.5,2.5 string:3/a,,c string:0/ TypeError Cannot create property ''4294967295'' on string ''text'' s' +
+      'tring:2/7,8 string:2/0.1,2 string:undefined/ TypeError Cannot add property 4294967295, object is not exte' +
+      'nsible'#10'NaN undefined:undefined undefined:undefined undefined:undefined undefined:undefined undefined:' +
+      'undefined undefined:undefined undefined:undefined undefined:undefined undefined:undefined'#10'NaN string:' +
+      '3/1,2,3 string:2/1.5,2.5 string:3/a,,c string:0/ string:4/t,e,x,t string:2/7,8 string:2/0.1,2 string:unde' +
+      'fined/ string:2/1,2'#10'NaN string:3/1,2,3 string:2/1.5,2.5 string:3/a,,c string:0/ TypeError Cannot crea' +
+      'te property ''NaN'' on string ''text'' string:2/7,8 string:2/0.1,2 string:undefined/ TypeError Cannot add' +
+      ' property NaN, object is not extensible'#10),
     (Name: 'promises';
       Source: '// what setTimeout of a shell does: later than all that waits now'#10'function later(f,n=20){n?Promise.re' +
       'solve().then(()=>later(f,n-1)):f()}'#10'let log=[];const p=(...a)=>print(...a.map(x=>typeof x==''object''' +

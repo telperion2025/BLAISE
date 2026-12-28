@@ -16,6 +16,9 @@ procedure JoinHeaps;
 procedure AddValueRoots(P: TProcedure);
 { between two tasks: if it is worth it }
 procedure CollectBothIfNeeded;
+{ There is nothing to do for a moment. If half of the way to the next collection is gone, it is done now, so that it does
+  not have to be while somebody waits for something. True if it was }
+function CollectBothWhenIdle: Boolean;
 
 implementation
 
@@ -108,6 +111,13 @@ begin
     CollectAllGarbage
   else
     CollectGarbageIfNeeded;
+end;
+
+function CollectBothWhenIdle: Boolean;
+begin
+  Result := IsHalfOfLimit or (HeapUsed > HeapUsedBefore + (HeapLimit - HeapUsedBefore) div 2);
+  if Result then
+    CollectAllGarbage;
 end;
 
 { Only to have the right kind of parameter. }

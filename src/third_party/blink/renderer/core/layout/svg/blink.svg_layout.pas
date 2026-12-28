@@ -1330,7 +1330,7 @@ end;
 
 { --- boxes of HTML --- }
 
-procedure FindSVGIn(Fragment: TPhysicalBoxFragment); forward;
+function FindSVGIn(Fragment: TPhysicalBoxFragment): Boolean; forward;
 
 procedure LayoutForeignObject(AnObject: TLayoutObject);
 var
@@ -1657,38 +1657,72 @@ begin
   LayoutChildren(AnObject);
 end;
 
-procedure LayoutIfSVG(Fragment: TPhysicalFragment);
+{ Does nothing in it depend on anything but itself? Texts depend on how large they are on the screen, markers may be in
+  another svg, and a picture may have come in the meantime. }
+function StaysAsItIs(AnObject: TLayoutObject): Boolean;
+var
+  Child: TLayoutObject;
+begin
+  if (AnObject.SVG = nil) or AnObject.SVG.IsText or AnObject.SVG.HasNonScalingStroke or (AnObject.SVG.Markers <> nil) or
+    (AnObject.SVG.Kind in [TSVGKind.kForeignObject, TSVGKind.kImage]) then
+    Exit(False);
+  Child := AnObject.FirstChild;
+  while Child <> nil do
+  begin
+    if not StaysAsItIs(Child) then
+      Exit(False);
+    Child := Child.NextSibling;
+  end;
+  Result := True;
+end;
+
+{ True if there is one }
+function LayoutIfSVG(Fragment: TPhysicalFragment): Boolean;
 var
   Box: TPhysicalBoxFragment;
   Content: TPhysicalRect;
 begin
   if (Fragment = nil) or not Fragment.IsBox then
-    Exit;
+    Exit(False);
   Box := TPhysicalBoxFragment(Fragment);
   { only the outermost svg is a box of the page }
   if (Box.LayoutObject is TLayoutSVGRoot) and (Box.LayoutObject.SVG <> nil) then
   begin
+    Result := True;
+    { If anything in it had changed, it would have another box now, as the box tree keeps only what is the same. }
+    if Box.LayoutObject.SVG.LaidOutFor = Box then
+      Exit;
     { borders and paddings do not belong to the picture }
     Content := TPhysicalRect.Create(Default(TPhysicalOffset), Box.Size);
     Content.Contract(Box.Border + Box.Padding);
     LayoutSVGRoot(Box.LayoutObject, Content);
+    Box.LayoutObject.SVG.LaidOutFor := nil;
+    if StaysAsItIs(Box.LayoutObject) then
+      Box.LayoutObject.SVG.LaidOutFor := Box;
   end
   else
     { any other box may have one in it }
-    FindSVGIn(Box);
+    Result := FindSVGIn(Box);
 end;
 
-procedure FindSVGIn(Fragment: TPhysicalBoxFragment);
+{ True if there is one. A box that has none is not searched again: it never gets other children. }
+function FindSVGIn(Fragment: TPhysicalBoxFragment): Boolean;
 var
   I: LongInt;
 begin
+  if Fragment.HasNoSVG then
+    Exit(False);
+  Result := False;
   { boxes that are beside each other }
   for I := 0 to High(Fragment.Children) do
-    LayoutIfSVG(Fragment.Children[I].Fragment);
+    if LayoutIfSVG(Fragment.Children[I].Fragment) then
+      Result := True;
   { and those that are in lines }
   if Fragment.Items <> nil then
     for I := 0 to High(Fragment.Items.Items) do
-      LayoutIfSVG(Fragment.Items.Items[I].Box);
+      if LayoutIfSVG(Fragment.Items.Items[I].Box) then
+        Result := True;
+  Fragment.HasNoSVG := not Result;
 end;
 
 procedure LayoutAllSVG(Page: TPhysicalBoxFragment);

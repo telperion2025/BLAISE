@@ -2270,7 +2270,7 @@ end;
 
 function TElement.HasLocalName(const Name: TAtomicString): Boolean;
 begin
-  Result := FTagName.LocalName = Name;
+  Result := FTagName.Impl^.LocalName = Name;
 end;
 
 function TElement.HTMLTag: THTMLTag;

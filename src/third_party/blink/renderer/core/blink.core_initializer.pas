@@ -163,6 +163,7 @@ begin
   { A script that wants more than its share of the memory is stopped before the computer runs out of it. }
   if (MemoryOfMachine > 0) and (MemoryOfMachine div 4 < HeapMaximum) then
     HeapMaximum := MemoryOfMachine div 4;
+  HeapStep := ShareOfMemory(16 * 1024 * 1024, 64 * 1024 * 1024, 128);
   { scripts that may be needed again. What they are compiled to takes some times as much as their text }
   if (MemoryOfMachine > 0) and (MemoryOfMachine div 512 < CompilationCacheLimit) then
     CompilationCacheLimit := MemoryOfMachine div 512;

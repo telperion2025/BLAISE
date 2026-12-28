@@ -151,6 +151,8 @@ type
 
   TPhysicalBoxFragment = class(TPhysicalFragment)
   public
+    { FindSVGIn in blink.svg_layout has looked for one, and there is none }
+    HasNoSVG: Boolean;
     BoxType: TBoxType;
     Border, Padding, Margins: TPhysicalBoxStrut;
     { nil if it has no lines }

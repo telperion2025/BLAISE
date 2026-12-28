@@ -299,6 +299,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.compositing_reason_finder.pas` | `paint/compositing/compositing_reason_finder.*` and parts of `paint/paint_layer.cc`. LGPL 2, BSD |
 | `platform/geometry/blink.float_rounded_rect.pas` | `platform/geometry/float_rounded_rect.*`, `infinite_int_rect.h`. BSD |
 | `platform/fonts/shaping/blink.shape_result_bloberizer.pas` | `platform/fonts/shaping/shape_result_bloberizer.cc`, `platform/fonts/font.cc`. LGPL 2 |
+| `platform/fonts/shaping/blink.shape_cache.pas` | written for this port, in the place of `platform/fonts/shaping/shape_cache.h`. BSD |
 | `core/css/blink.css_length_resolver.pas` | `css_length_resolver.h`, `.cc`, `css_value_clamping_utils.h`, `.cc`, and the units of `css_primitive_value.h`, `.cc`. LGPL 2, BSD |
 | `core/css/blink.css_value.pas` | `css_value.h`, `.cc`, `css_identifier_value.*`, `css_custom_ident_value.*`, `css_string_value.*`, `css_value_list.*`, `css_value_pair.*`, `css_function_value.h`, `css_inherited_value.*` and the like, `css_value_pool.h`. LGPL 2 |
 | `core/css/blink.css_primitive_value.pas` | `css_primitive_value.h`, `.cc`, `css_numeric_literal_value.*`, `css_math_function_value.*`, `css_math_expression_node.*`, `css_math_operator.*`. LGPL 2, BSD |
@@ -673,6 +674,8 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `heap/v8.heap.pas` | `heap/heap.*`, `mark-compact.*`, `sweeper.*`, `conservative-stack-visitor.*` and `paged-spaces.*` |
 | `heap/v8.roots.pas` | `roots/roots.*`, `heap/factory.*`, `factory-base.*` and `setup-heap-internal.cc` |
 | `ic/v8.ic.pas` | `ic/*` |
+| `baseline/v8.baseline_compiler.pas` | `baseline/baseline-compiler.*`, `baseline-batch-compiler.*`, `bytecode-offset-iterator.*`, `execution/tiering-manager.*`, `builtins/<processor>/builtins-<processor>.cc` |
+| `codegen/v8.macro_assembler.pas`, `codegen/x64/v8.macro_assembler_x64.inc`, `codegen/arm64/v8.macro_assembler_arm64.inc` | `codegen/assembler.*`, `macro-assembler.*`, `label.h`, `codegen/x64/*`, `codegen/arm64/*`, `baseline/baseline-assembler.h` |
 | `init/v8.bootstrapper.pas` | `init/bootstrapper.cc` |
 | `init/v8.install.pas` | `init/bootstrapper.cc` |
 | `interpreter/v8.bytecode_array_builder.pas` | `interpreter/bytecode-array-builder.*` and `bytecode-jump-table.h` |

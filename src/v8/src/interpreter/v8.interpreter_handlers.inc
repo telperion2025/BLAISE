@@ -731,6 +731,12 @@
           Dec(PC, UO(PC + 1));
           if IsTerminating then
             Throw(NullValue);
+          { after some turns the function gets machine code and goes on in it }
+          if IsHotNow(Base) then
+          begin
+            S.PC := PC;
+            goto Reload;
+          end;
         end;
       TBytecode.kJumpIfTrue:
         if Acc = TrueValue then

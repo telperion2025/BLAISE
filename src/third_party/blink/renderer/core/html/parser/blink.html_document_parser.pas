@@ -164,7 +164,7 @@ begin
     end;
     Token := FTokenizer.NextToken(FInput);
     if Token = nil then Break;
-    Atomic := TAtomicHTMLToken.FromToken(Token);
+    Atomic.ReadFrom(Token);
     { before the tree is built, which may change the state of the tokenizer }
     FTokenizer.ClearToken;
     FTreeBuilder.ConstructTree(@Atomic);

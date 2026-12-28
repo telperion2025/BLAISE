@@ -38,12 +38,7 @@ function LoadPrivate(V, Symbol: TTagged): TTagged;
 procedure StorePrivate(V, Symbol, Value: TTagged);
 procedure DefinePrivate(V, Symbol, Value: TTagged);
 
-implementation
-
-uses
-  v8.contexts, v8.dictionary, v8.elements_kind, v8.execution, v8.globals, v8.isolate, v8.js_array_buffer,
-    v8.js_objects, v8.map,
-  v8.message_template, v8.messages, v8.object_, v8.roots, v8.scope_info, v8.string_;
+{ --- what the machine code of v8.baseline_compiler has to know --- }
 
 const
   { the lowest bits of a handler }
@@ -56,6 +51,8 @@ const
   kNowhere = 5;
   { a pair of functions. The rest of the number is a whole handler again, which says where that is }
   kAccessor = 6;
+  { the property prototype of a function }
+  kFunctionPrototype = 7;
   kKindMask = 7;
   kKindShift = 3;
 
@@ -65,6 +62,31 @@ const
   kHandlerHolder = 1;
   kHandlerPlace = 2;
 
+const
+  kManyCount = 1024;
+
+type
+  TManyEntry = record
+    Map, Name, Handler: TTagged;
+    { so that the size is a power of 2 }
+    Unused: TTagged;
+  end;
+  { which is for reading and which for writing }
+  TAccessMode = (kRead, kWrite);
+
+var
+  { Some places see many kinds of objects, such as a function that is called for all of them, or o[k]. They have a table
+    together, where a map and a name have one place that they may be at. }
+  Many: array[TAccessMode, 0..kManyCount - 1] of TManyEntry;
+
+implementation
+
+uses
+  v8.contexts, v8.dictionary, v8.elements_kind, v8.execution, v8.globals, v8.heap, v8.isolate, v8.js_array_buffer,
+    v8.js_objects, v8.map,
+  v8.message_template, v8.messages, v8.object_, v8.roots, v8.scope_info, v8.string_;
+
+const
   kMaximumPolymorphism = 4;
 
 { --- places --- }
@@ -92,16 +114,64 @@ begin
   end;
 end;
 
-{  }
-procedure Remember(Slot: PTagged; Map, Handler: TTagged);
+var
+  { what is given for a slot where there is none, so that the table is used }
+  NoSlot: array[0..1] of TTagged;
+  HasCallback: Boolean;
+
+{ After each collection of garbage, as another object may then lie where a map was. }
+procedure ClearMany;
+begin
+  FillChar(Many, SizeOf(Many), 0);
+end;
+
+function PlaceInMany(Map, Name: TTagged): LongInt; inline;
+begin
+  { both are addresses that are multiples of 8, and names have some distance from each other }
+  Result := (Map shr 3 xor Map shr 13 xor Name shr 3) and (kManyCount - 1);
+end;
+
+function FindInMany(Mode: TAccessMode; Map, Name: TTagged): TTagged; inline;
+var
+  E: ^TManyEntry;
+begin
+  E := @Many[Mode, PlaceInMany(Map, Name)];
+  if (E.Map = Map) and (E.Name = Name) then
+    Result := E.Handler
+  else
+    Result := 0;
+end;
+
+procedure RememberMany(Mode: TAccessMode; Map, Name, Handler: TTagged);
+var
+  E: ^TManyEntry;
+begin
+  if not HasCallback then
+  begin
+    HasCallback := True;
+    AddWeakCallback(ClearMany);
+  end;
+  E := @Many[Mode, PlaceInMany(Map, Name)];
+  E.Map := Map;
+  E.Name := Name;
+  E.Handler := Handler;
+end;
+
+{ Slot learns how it is with objects of this map. }
+procedure Remember(Slot: PTagged; Map, Handler, Name: TTagged; Mode: TAccessMode);
 var
   List: PFixedArray;
   I: LongInt;
   New: TTagged;
 begin
-  { The hole says that this place has seen too many kinds of objects, and that it is not worth the effort. }
-  if (Slot = nil) or (Slot^ = TheHoleValue) then
+  if Slot = nil then
     Exit;
+  { The hole says that this place has seen too many kinds of objects. }
+  if Slot^ = TheHoleValue then
+  begin
+    RememberMany(Mode, Map, Name, Handler);
+    Exit;
+  end;
   if (Slot^ = 0) or (Slot^ = Map) then
   begin
     Slot^ := Map;
@@ -126,10 +196,11 @@ begin
     end;
     Inc(I, 2);
   end;
-  { Longer lists take longer to search than the usual way does. }
+  { Longer lists take longer to search than the table does. }
   if List.Length >= 2 * kMaximumPolymorphism then
   begin
     Slot^ := TheHoleValue;
+    RememberMany(Mode, Map, Name, Handler);
     Exit;
   end;
   New := CopyFixedArray(Slot^, List.Length, List.Length + 2);
@@ -193,6 +264,12 @@ begin
     Result := At(FixedArray(JSObject(H.Fields[kHandlerHolder]).Properties).Items[Place shr kKindShift]);
 end;
 
+function IsNative(const P: TOwnProperty; Id: TNativeProperty): Boolean; inline;
+begin
+  Result := (P.Kind = TPropertyKind.kNative) and
+    (SmiValue(PAccessorInfo(At(P.Value)).Id) = Ord(Id));
+end;
+
 { --- reading --- }
 
 { Goes through the object and its prototypes, and remembers how it got there. }
@@ -213,7 +290,7 @@ begin
       ThrowLoadFromNullish(V, KeyToValue(Key));
     if IsString(V) and (Name = Str[sLength]) then
     begin
-      Remember(Slot, Map, Smi(kStringLength));
+      Remember(Slot, Map, Smi(kStringLength), Name, TAccessMode.kRead);
       Exit(Smi(StringLength(V)));
     end;
   end;
@@ -233,7 +310,7 @@ begin
     if Holder = NullValue then
     begin
       if Map <> 0 then
-        Remember(Slot, Map, NewHandler(0, kNowhere));
+        Remember(Slot, Map, NewHandler(0, kNowhere), Name, TAccessMode.kRead);
       Exit(UndefinedValue);
     end;
     { Marks it as a prototype, so that a change to it counts up PrototypeEpoch. }
@@ -252,21 +329,25 @@ begin
         Place := PlaceOfField(M, DescriptorDetails(FixedArray(M.Descriptors), P.Entry) shr kDetailsShift);
     TPropertyKind.kNative:
       if (Name = Str[sLength]) and (M.InstanceType = TInstanceType.JS_ARRAY) and (Holder = V) then
-        Place := kArrayLength;
+        Place := kArrayLength
+      else if (Name = Str[sPrototype]) and (M.InstanceType = TInstanceType.JS_FUNCTION) and (Holder = V) and
+        IsNative(P, TNativeProperty.kFunctionPrototype) then
+        Place := kFunctionPrototype;
   end;
   { Most members of the objects of a page are such: a function of their prototype. This is noted before it is called, as it
     may change anything, and then the note is out of date by itself. }
   if (P.Kind = TPropertyKind.kAccessor) and (Map <> 0) and (Holder <> V) and
     (PAccessorPair(At(P.Value)).Getter <> UndefinedValue) then
-    Remember(Slot, Map, NewHandler(Holder, Place shl kKindShift or kAccessor));
+    Remember(Slot, Map, NewHandler(Holder, Place shl kKindShift or kAccessor), Name,
+      TAccessMode.kRead);
   if P.Kind <> TPropertyKind.kData then
     Result := ValueOfProperty(Holder, P, Key, V);
   if (Map = 0) or (Place < 0) or (P.Kind = TPropertyKind.kAccessor) then
     Exit;
   if (Holder = V) and not (TMapFlag.kIsPrototypeMap in M.Flags) then
-    Remember(Slot, Map, Smi(Place))
+    Remember(Slot, Map, Smi(Place), Name, TAccessMode.kRead)
   else
-    Remember(Slot, Map, NewHandler(Holder, Place));
+    Remember(Slot, Map, NewHandler(Holder, Place), Name, TAccessMode.kRead);
 end;
 
 {  }
@@ -281,6 +362,8 @@ begin
   Map := PTagged(At(V))^;
   if Slot^ = Map then
     Handler := Slot[1]
+  else if Slot^ = TheHoleValue then
+    Handler := FindInMany(TAccessMode.kRead, Map, Name)
   else
     Handler := FindHandler(Slot, Map);
   { A small number is a place in the object itself; an object is a handler for a prototype. }
@@ -293,6 +376,7 @@ begin
       kInObject: Exit(PTagged(At(V))[Place shr kKindShift]);
       kOutOfObject: Exit(FixedArray(JSObject(V).Properties).Items[Place shr kKindShift]);
       kArrayLength: Exit(PJSArray(At(V)).Length);
+      kFunctionPrototype: Exit(FunctionPrototype(V));
     else
       Exit(Smi(StringLength(V)));
     end;
@@ -306,6 +390,7 @@ begin
     kOutOfObject, kInDictionary:
       Result := FixedArray(JSObject(H.Fields[kHandlerHolder]).Properties).Items[Place shr kKindShift];
     kArrayLength: Result := PJSArray(At(V)).Length;
+    kFunctionPrototype: Result := FunctionPrototype(V);
     kAccessor:
       begin
         Handler := PairOfHandler(H).Getter;
@@ -357,7 +442,10 @@ begin
   { A name that is no number, as in o["x"]. }
   if (Key and 1 <> 0) and (V and 1 <> 0) and IsInternalized(TypeOf(Key)) and
     (PName(At(Key)).Hash and (kHashIsKnown or kHashIsIndex) = kHashIsKnown) then
-    Exit(LoadNamedSlow(V, Key, nil, 0));
+  begin
+    NoSlot[0] := TheHoleValue;
+    Exit(LoadNamed(V, Key, @NoSlot));
+  end;
   if IsNullOrUndefined(V) then
     { its toString is not called then }
     if IsReceiver(Key) then
@@ -392,7 +480,8 @@ begin
   if (Slot = nil) or (PMap(At(Map)).Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] <> []) or
     (TMapFlag.kIsDictionaryMap in PMap(At(New)).Flags) then
     Exit;
-  Remember(Slot, Map, NewHandler(New, PlaceOfField(At(New), PMap(At(New)).FieldCount - 1)));
+  Remember(Slot, Map, NewHandler(New, PlaceOfField(At(New), PMap(At(New)).FieldCount - 1)), Name,
+    TAccessMode.kWrite);
 end;
 
 {  }
@@ -411,7 +500,7 @@ begin
   begin
     if IsNullOrUndefined(V) then
       ThrowTypeError(TMessageTemplate.kNonObjectPropertyStoreWithProperty, V, Name);
-    SetProperty(PrototypeForLookup(V), Key, Value, V, kThrows[IsStrict]);
+    SetOnPrimitive(V, Key, Value, kThrows[IsStrict]);
     Exit;
   end;
   M := MapOf(V);
@@ -431,7 +520,7 @@ begin
     P.Slot^ := Value;
     if (Slot <> nil) and (M.Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] = []) then
       Remember(Slot, JSObject(V).Map, Smi(PlaceOfField(M, DescriptorDetails(FixedArray(M.Descriptors), P.Entry) shr
-        kDetailsShift)));
+        kDetailsShift)), Name, TAccessMode.kWrite);
     Exit;
   end;
   { A setter or a value that cannot be written, in any of the prototypes, has a say in it. Without one the object gets a
@@ -457,7 +546,8 @@ begin
           Place := (P.Entry + kEntryValue) shl kKindShift or kInDictionary
         else
           Place := PlaceOfField(N, DescriptorDetails(FixedArray(N.Descriptors), P.Entry) shr kDetailsShift);
-        Remember(Slot, JSObject(V).Map, NewHandler(Holder, Place shl kKindShift or kAccessor));
+        Remember(Slot, JSObject(V).Map, NewHandler(Holder, Place shl kKindShift or kAccessor), Name,
+          TAccessMode.kWrite);
       end;
       Break;
     end;
@@ -483,6 +573,8 @@ begin
   Map := PTagged(At(V))^;
   if Slot^ = Map then
     Handler := Slot[1]
+  else if Slot^ = TheHoleValue then
+    Handler := FindInMany(TAccessMode.kWrite, Map, Name)
   else
     Handler := FindHandler(Slot, Map);
   if Handler <> 0 then
@@ -551,7 +643,7 @@ begin
   begin
     if IsNullOrUndefined(V) then
       ThrowTypeError(TMessageTemplate.kNonObjectPropertyStoreWithProperty, V, Key);
-    SetProperty(PrototypeForLookup(V), ToPropertyKey(Key), Value, V, kThrows[IsStrict]);
+    SetOnPrimitive(V, ToPropertyKey(Key), Value, kThrows[IsStrict]);
     Exit;
   end;
   SetProperty(V, ToPropertyKey(Key), Value, V, kThrows[IsStrict]);

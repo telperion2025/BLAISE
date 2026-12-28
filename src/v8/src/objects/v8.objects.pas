@@ -352,6 +352,12 @@ type
     ParameterCount: Word;
     { -2147483648 if there is none }
     NewTargetOrGenerator: LongInt;
+    { of v8.baseline_compiler: how often it has run, where its machine code is or 0, and whether that still counts }
+    Heat: LongInt;
+    Machine: LongWord;
+    Round: LongInt;
+    { a TQuickCall }
+    QuickCall: LongInt;
     Bytes: array[0..kAny] of Byte;
   end;
 

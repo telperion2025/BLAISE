@@ -138,6 +138,9 @@ function HasProperty(V: TTagged; const Key: TPropertyKey): Boolean;
 function GetProperty(V: TTagged; const Key: TPropertyKey; Receiver: TTagged): TTagged; overload;
 function SetProperty(V: TTagged; const Key: TPropertyKey; Value, Receiver: TTagged;
   ShouldThrow: TShouldThrow): Boolean; overload;
+{ The same of a value that is no object, such as a text or a number. The search begins at its prototype, but a text has
+  properties of its own: its length and its characters, and nobody can write those. }
+function SetOnPrimitive(V: TTagged; const Key: TPropertyKey; Value: TTagged; ShouldThrow: TShouldThrow): Boolean;
 function DeleteProperty(V: TTagged; const Key: TPropertyKey; ShouldThrow: TShouldThrow): Boolean;
 { strings and symbols, in a FIXED_ARRAY }
 function OwnPropertyKeys(V: TTagged; Filter: TKeyFilters): TTagged;
@@ -2569,6 +2572,14 @@ begin
     Holder := MapOf(Holder).Prototype;
   end;
   Result := SetOnReceiver(Key, Value, Receiver, V = Receiver, ShouldThrow);
+end;
+
+function SetOnPrimitive(V: TTagged; const Key: TPropertyKey; Value: TTagged; ShouldThrow: TShouldThrow): Boolean;
+begin
+  if IsString(V) then
+    if (Key.Name = Str[sLength]) or (Key.Name = 0) and (Key.Index < LongWord(StringLength(V))) then
+      Exit(Fail(ShouldThrow, TMessageTemplate.kStrictReadOnlyProperty, KeyToValue(Key), ObjectTypeOf(V), V));
+  Result := SetProperty(PrototypeForLookup(V), Key, Value, V, ShouldThrow);
 end;
 
 procedure PutProperty(V, Name, Value: TTagged);

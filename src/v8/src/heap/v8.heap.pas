@@ -41,6 +41,11 @@ var
   ExternalUsed: PtrUInt;
   { at most }
   HeapMaximum: PtrUInt = 1024 * 1024 * 1024;
+  { At least so much is made between two collections. More on a large computer, as there it does no harm and each one
+    has to look at all that is still used. }
+  HeapStep: PtrUInt = 16 * 1024 * 1024;
+  { what was used after the last collection }
+  HeapUsedBefore: PtrUInt = 0;
   { what the system has given for it. More than is used, as blocks have gaps }
   HeapMapped: PtrUInt = 0;
   CollectionCount: LongInt;
@@ -83,7 +88,6 @@ const
   kHeaderSize = 64 + kBlockSize div 64;
   kMaximumSmallSize = 16128;
   kClassCount = 41;
-  kInitialLimit = 16 * 1024 * 1024;
 
   kClassSizes: array[0..kClassCount - 1] of Word = (16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128,
     160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 896, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 5120,
@@ -243,7 +247,7 @@ var
   Link: ^PBlock;
   Kept, Number: LongInt;
 begin
-  Kept := LongInt((HeapUsed div 2 + kInitialLimit) div (2 * kChunkSize));
+  Kept := LongInt((HeapUsed div 2 + HeapStep) div (2 * kChunkSize));
   FillChar(FreeOfChunk, SizeOf(FreeOfChunk), 0);
   Block := FreeBlocks;
   while Block <> nil do
@@ -431,6 +435,24 @@ begin
   end;
 end;
 
+{ Most objects are small, and for those a call would take longer than the work. Size is rounded up to 8 bytes, as cells
+  are. }
+procedure ClearCell(Cell: Pointer; Size: PtrUInt); inline;
+var
+  P: PInt64;
+begin
+  if Size > 64 then
+  begin
+    FillChar(Cell^, Size, 0);
+    Exit;
+  end;
+  P := Cell;
+  repeat
+    P^ := 0;
+    Inc(P);
+  until PtrUInt(P) >= PtrUInt(Cell) + Size;
+end;
+
 { Size is rounded up to one of 41, so that a cell that became free can be used by many others. Everything is zero at
   first, which is the Smi 0 in each field. }
 function AllocateRaw(Map: TTagged; Size: PtrUInt): TTagged;
@@ -462,14 +484,14 @@ begin
         {$else}
         List.Free := PFreeCell(PtrUInt(List.Free.Next));
         {$endif}
-        FillChar(Cell^, Size, 0);
+        ClearCell(Cell, Size);
         Break;
       end;
       if (List.Current <> nil) and (List.Current.Untouched < List.Current.CellCount) then
       begin
         Cell := CellAt(List.Current, List.Current.Untouched);
         Inc(List.Current.Untouched);
-        FillChar(Cell^, List.Current.CellSize, 0);
+        ClearCell(Cell, List.Current.CellSize);
         Break;
       end;
       Refill(Index);
@@ -479,7 +501,7 @@ begin
   PTagged(Cell)^ := Map;
   Result := TaggedOf(Cell);
   { Foreigns hold something that is not in this heap, and has to be freed when they go. }
-  if (Map <> 0) and (PMap(At(Map)).InstanceType = TInstanceType.FOREIGN) then
+  if (Size = SizeOf(TForeign)) and (Map <> 0) and (PMap(At(Map)).InstanceType = TInstanceType.FOREIGN) then
   begin
     if ForeignCount = Length(Foreigns) then
       SetLength(Foreigns, ForeignCount * 2 + 16);
@@ -934,7 +956,8 @@ begin
     Inc(ExternalUsed, PForeign(At(TTagged(Foreigns[I]))).Size);
   Inc(HeapUsed, ExternalUsed);
   { The more there is, the longer a collection takes, so the next one may come later. }
-  HeapLimit := HeapUsed + HeapUsed div 2 + kInitialLimit;
+  HeapUsedBefore := HeapUsed;
+  HeapLimit := HeapUsed + HeapUsed div 2 + HeapStep;
   if HeapLimit > HeapMaximum + ExternalUsed then
     HeapLimit := HeapMaximum + ExternalUsed;
   IsCollecting := False;
@@ -991,7 +1014,7 @@ begin
       Inc(J);
     SmallClass[I] := J;
   end;
-  HeapLimit := kInitialLimit;
+  HeapLimit := HeapStep;
 end;
 
 initialization

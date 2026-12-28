@@ -47,11 +47,17 @@ const
 
 { --- times --- }
 
-{ In milliseconds, without the noise that comes from counting in seconds. }
+{ In milliseconds, without the noise that comes from counting in seconds.
+
+  The factor is a constant with the type Double. Written as 1E6 in the division it would be a Single, because it fits
+  into one, and Free Pascal divides a whole number by a Single with the 24 bits of a Single: a page that has been open
+  for some minutes would then get times that are wrong by a hundredth of a millisecond. }
 function Milliseconds(Seconds: Double): Double;
+const
+  kParts: Double = 1E6;
 begin
   Result := Seconds * 1000;
-  if Abs(Result) < 1E9 then Result := Round(Result * 1E6) / 1E6;
+  if Abs(Result) < 1E9 then Result := Round(Result * kParts) / kParts;
 end;
 
 function TimeValue(Seconds: Double): TTagged;

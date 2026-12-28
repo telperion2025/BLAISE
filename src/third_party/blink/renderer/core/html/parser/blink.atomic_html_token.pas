@@ -31,7 +31,9 @@ type
     ForceQuirks: Boolean;
     SelfClosing, HasDuplicateAttribute, HasEntity: Boolean;
     Attributes: TAttributes;
-    constructor FromToken(Token: THTMLToken);
+    { Copies a token from the tokenizer, which uses its own again for the next one. No constructor, as the result of one
+      would be copied once more. }
+    procedure ReadFrom(Token: THTMLToken);
     constructor Create(AType: THTMLTokenType; Tag: THTMLTag); overload;
     constructor Create(AType: THTMLTokenType; const AName: THTMLTokenName); overload;
     function Name: TAtomicString; inline;
@@ -70,7 +72,8 @@ end;
 procedure TAtomicHTMLToken.Start(AType: THTMLTokenType);
 begin
   TokenType := AType;
-  TokenName := THTMLTokenName.Create(kUnknownTag);
+  TokenName.Tag := kUnknownTag;
+  TokenName.LocalName := NullAtom;
   Data := '';
   ProcessingInstructionTarget := '';
   PublicIdentifier := '';
@@ -94,22 +97,23 @@ begin
   TokenName := AName;
 end;
 
-{ Copies a token from the tokenizer, which uses its own again for the next one. }
-constructor TAtomicHTMLToken.FromToken(Token: THTMLToken);
+procedure TAtomicHTMLToken.ReadFrom(Token: THTMLToken);
 begin
   Start(Token.TokenType);
   HasEntity := Token.HasEntity;
   case Token.TokenType of
     kDOCTYPE:
       begin
-        TokenName := THTMLTokenName.FromLocalName(Token.Data^.AsAtomicString);
+        TokenName.LocalName := Token.Data^.AsAtomicString;
+        TokenName.Tag := LookupHTMLTag(TokenName.LocalName);
         ForceQuirks := Token.ForceQuirks;
         PublicIdentifier := Token.PublicIdentifier;
         SystemIdentifier := Token.SystemIdentifier;
       end;
     kStartTag, kEndTag:
       begin
-        TokenName := THTMLTokenName.FromLocalName(Token.Data^.AsAtomicString);
+        TokenName.LocalName := Token.Data^.AsAtomicString;
+        TokenName.Tag := LookupHTMLTag(TokenName.LocalName);
         SelfClosing := Token.SelfClosing;
         if Token.AttributeCount > 0 then InitializeAttributes(Token);
       end;

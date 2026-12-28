@@ -80,6 +80,8 @@ type
 { frees all that is not reached }
 procedure CollectAllGarbage;
 { the same, if so much has been made since the last time that it is worth it }
+{ is half of what the next collection waits for there already? }
+function IsHalfOfLimit: Boolean;
 procedure CollectGarbageIfNeeded;
 { A script may have the page laid out a thousand times without ending. Then only old layouts are thrown away: objects of
   the classes that AddLayoutClasses was told of, and only if nothing else leads to them,
@@ -99,6 +101,7 @@ var
   network: 64 MB, but no more than a thirty-second part of what the computer has, and at least 16 MB. That is 31 MB for
   each of them on a Raspberry Pi 3. }
 function RoomForStore: Int64;
+function ShareOfMemory(Least, Most: Int64; Part: LongInt): Int64;
 procedure AddLayoutClasses(const Classes: array of TGarbageCollectedClass);
 function NumberOfHeapObjects: SizeInt;
 type
@@ -143,6 +146,11 @@ type
     Previous, Next: PRoot;
   end;
 
+const
+  kSmallestLimit = 4 * 1024 * 1024;
+  { the same for all memory that Pascal has given out }
+  kSmallestGrowth = 32 * 1024 * 1024;
+
 var
   Heap: TGarbageCollected;
   HeapObjects: SizeInt;
@@ -150,6 +158,8 @@ var
   Allocated, Limit: SizeInt;
   { of all memory that Pascal has given out }
   LimitOfAll: PtrUInt;
+  { how much more that is than what was there when it was set }
+  GrowthOfAll: PtrUInt = kSmallestGrowth;
   { the same for the next time that CollectLayoutIfNeeded has something to do }
   LimitOfLayout: PtrUInt;
   { those whose objects CollectLayoutIfNeeded may throw away. What is known of each class is in the table }
@@ -158,11 +168,6 @@ var
     C: TClass;
     IsOfLayout: Boolean;
   end;
-
-const
-  kSmallestLimit = 4 * 1024 * 1024;
-  { the same for all memory that Pascal has given out }
-  kSmallestGrowth = 32 * 1024 * 1024;
 
 { Roots are where marking begins. They form a list in both directions, so that one can leave it at once wherever it
   stands. }
@@ -243,13 +248,17 @@ begin
   if (Value <> 0) and not FNoValues then MarkScriptValue(Value);
 end;
 
-function RoomForStore: Int64;
-const
-  kMost = 64 * 1024 * 1024;
-  kLeast = 16 * 1024 * 1024;
+{ This part of the computer's memory, but neither less nor more than those two. The least if nobody knows how much memory
+  there is: too little costs only time, and too much can end the program. }
+function ShareOfMemory(Least, Most: Int64; Part: LongInt): Int64;
 begin
-  if MemoryOfMachine <= 0 then Exit(kMost);
-  Result := Max(kLeast, Min(kMost, MemoryOfMachine div 32));
+  if MemoryOfMachine <= 0 then Exit(Least);
+  Result := Max(Least, Min(Most, MemoryOfMachine div Part));
+end;
+
+function RoomForStore: Int64;
+begin
+  Result := ShareOfMemory(16 * 1024 * 1024, 64 * 1024 * 1024, 32);
 end;
 
 { --- TPersistent --- }
@@ -384,13 +393,14 @@ begin
   Allocated := 0;
   { The next time is when as much has been added again as is there now. So the work stays in proportion to what is made,
     however large the page is. }
-  if Bytes > kSmallestLimit then Limit := Bytes else Limit := kSmallestLimit;
+  Limit := Max(Bytes, ShareOfMemory(kSmallestLimit, 8 * kSmallestLimit, 256));
   Bytes := GetFPCHeapStatus.CurrHeapUsed;
-  Growth := Max(Bytes div 2, kSmallestGrowth);
+  Growth := Max(Bytes div 2, ShareOfMemory(kSmallestGrowth, 4 * kSmallestGrowth, 64));
   { On a small computer half as much again may be more than there is. Then the work is done more often instead. }
   if MemoryOfMachine > 0 then
     Growth := Min(Growth, Max(MemoryOfMachine div 2 - Int64(Bytes), kSmallestGrowth));
   LimitOfAll := Bytes + PtrUInt(Growth);
+  GrowthOfAll := Growth;
   LimitOfLayout := LimitOfAll;
 end;
 
@@ -404,6 +414,11 @@ begin
   BeginMarking;
   while MarkMore do ;
   FinishMarking;
+end;
+
+function IsHalfOfLimit: Boolean;
+begin
+  Result := (Allocated > Limit div 2) or (GetFPCHeapStatus.CurrHeapUsed > LimitOfAll - GrowthOfAll div 2);
 end;
 
 procedure CollectGarbageIfNeeded;

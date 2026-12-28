@@ -11,8 +11,8 @@ procedure RegisterTests;
 implementation
 
 uses
-  blaise.testing, v8.bootstrapper, v8.builtins, v8.date, v8.dictionary, v8.execution, v8.heap, v8.install, v8.isolate,
-  v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.string_;
+  blaise.testing, v8.baseline_compiler, v8.bootstrapper, v8.builtins, v8.date, v8.dictionary, v8.execution, v8.heap,
+  v8.install, v8.isolate, v8.macro_assembler, v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.string_;
 
 { a script, and what V8 prints for it }
 type
@@ -56,7 +56,8 @@ begin
   Result := UndefinedValue;
 end;
 
-procedure RunCase(const Name: string);
+{ in the interpreter, or with every function compiled to machine code before it runs }
+procedure RunOneWay(const Name: string; IsCompiled: Boolean);
 var
   I, Line, Start: LongInt;
   Expected, Text: RawByteString;
@@ -90,6 +91,8 @@ begin
   InitializeV8;
   { as in tools/scripts.py }
   SetLocalZone('America/New_York');
+  IsBaselineOn := IsCompiled;
+  IsBaselineAlways := IsCompiled;
   { each has a world of its own }
   CreateNativeContext;
   InstallFunction(Global, 'print', Print, 0, kNoAttributes);
@@ -99,6 +102,8 @@ begin
   EXPECT_TRUE(TryRun(Run), 'it throws nothing');
   { what promises have left to be done }
   RunMicrotasks;
+  IsBaselineOn := True;
+  IsBaselineAlways := False;
   Expected := kScripts[I].Printed;
   if Printed = Expected then
   begin
@@ -118,9 +123,18 @@ begin
     end;
     Inc(I);
   end;
+  if IsCompiled then
+    WriteLn('as machine code');
   WriteLn('line ', Line, ' is     ', LineOf(Printed));
   WriteLn('and should be ', LineOf(Expected));
   EXPECT_TRUE(False, 'it prints something else');
+end;
+
+procedure RunCase(const Name: string);
+begin
+  RunOneWay(Name, False);
+  if kHasMacroAssembler then
+    RunOneWay(Name, True);
 end;
 
 { each script is a test of its own }
@@ -204,6 +218,11 @@ begin
   RunCase('numbers');
 end;
 
+procedure Operators;
+begin
+  RunCase('operators');
+end;
+
 procedure Promises;
 begin
   RunCase('promises');
@@ -272,6 +291,7 @@ begin
   TEST('ScriptsTest', 'Json', Json);
   TEST('ScriptsTest', 'NumberTexts', NumberTexts);
   TEST('ScriptsTest', 'Numbers', Numbers);
+  TEST('ScriptsTest', 'Operators', Operators);
   TEST('ScriptsTest', 'Promises', Promises);
   TEST('ScriptsTest', 'Regexps', Regexps);
   TEST('ScriptsTest', 'SmallThings', SmallThings);

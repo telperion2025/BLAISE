@@ -78,6 +78,8 @@ type
     procedure CloseTheCell;
     procedure ProcessStartTagForInTable(Token: PAtomicHTMLToken);
     procedure ProcessStartTag(Token: PAtomicHTMLToken);
+    function ProcessPlainStartTag(Token: PAtomicHTMLToken): Boolean;
+    procedure ProcessStartTagInMode(Token: PAtomicHTMLToken);
     procedure ProcessHtmlStartTagForInBody(Token: PAtomicHTMLToken);
     function ProcessBodyEndTagForInBody(Token: PAtomicHTMLToken): Boolean;
     procedure ProcessAnyOtherEndTagForInBody(Token: PAtomicHTMLToken);
@@ -91,6 +93,8 @@ type
     function ProcessTableEndTagForInTable: Boolean;
     procedure ProcessEndTagForInTable(Token: PAtomicHTMLToken);
     procedure ProcessEndTag(Token: PAtomicHTMLToken);
+    function ProcessPlainEndTag(Token: PAtomicHTMLToken): Boolean;
+    procedure ProcessEndTagInMode(Token: PAtomicHTMLToken);
     procedure ProcessComment(Token: PAtomicHTMLToken);
     procedure ProcessCharacterBuffer(const Text: UnicodeString);
     procedure ProcessCharacterBufferForInBody(const Text: UnicodeString);
@@ -922,7 +926,42 @@ end;
 
 { Each mode either deals with the tag itself, or puts in what is missing, changes the mode, and gives the tag to that
   one. }
+{ Nearly all tags of a page are in its body. The long procedures have to prepare and clean up all the variables that any of
+  their cases needs, so what is most common is done here, and gives the same as there. }
+function THTMLTreeBuilder.ProcessPlainStartTag(Token: PAtomicHTMLToken): Boolean;
+begin
+  Result := True;
+  case Token.HTMLTag of
+    kArticleTag, kAsideTag, kBlockquoteTag, kDivTag, kDlTag, kFieldsetTag, kFigcaptionTag, kFigureTag, kFooterTag,
+    kHeaderTag, kMainTag, kMenuTag, kNavTag, kOlTag, kPTag, kSectionTag, kUlTag:
+      begin
+        ProcessFakePEndTagIfPInButtonScope;
+        FTree.InsertHTMLElement(Token);
+      end;
+    kLiTag: ProcessCloseWhenNestedTag(Token, [kLiTag]);
+    kBTag, kCodeTag, kEmTag, kITag, kSmallTag, kStrongTag, kUTag:
+      begin
+        FTree.ReconstructTheActiveFormattingElements;
+        FTree.InsertFormattingElement(Token);
+      end;
+    kLabelTag, kSpanTag:
+      begin
+        FTree.ReconstructTheActiveFormattingElements;
+        FTree.Flush;
+        FTree.InsertHTMLElement(Token);
+      end;
+  else
+    Result := False;
+  end;
+end;
+
 procedure THTMLTreeBuilder.ProcessStartTag(Token: PAtomicHTMLToken);
+begin
+  if FInsertionMode <> kInBodyMode then ProcessStartTagInMode(Token)
+  else if not ProcessPlainStartTag(Token) then ProcessStartTagForInBody(Token);
+end;
+
+procedure THTMLTreeBuilder.ProcessStartTagInMode(Token: PAtomicHTMLToken);
 var Tag: THTMLTag; InsertionMode: TInsertionMode;
 begin
   Tag := Token.HTMLTag;
@@ -1550,7 +1589,39 @@ begin
 end;
 
 { The counterpart of ProcessStartTag, with the same modes. }
+{ the same for end tags }
+function THTMLTreeBuilder.ProcessPlainEndTag(Token: PAtomicHTMLToken): Boolean;
+var
+  Tag: THTMLTag;
+begin
+  Tag := Token.HTMLTag;
+  Result := True;
+  case Tag of
+    kArticleTag, kAsideTag, kBlockquoteTag, kButtonTag, kDivTag, kDlTag, kFieldsetTag, kFigcaptionTag, kFigureTag,
+    kFooterTag, kHeaderTag, kMainTag, kMenuTag, kNavTag, kOlTag, kSectionTag, kUlTag:
+      if OpenElements.InScope(Tag) then
+      begin
+        FTree.GenerateImpliedEndTags;
+        OpenElements.PopUntilPopped(Tag);
+      end;
+    kLiTag:
+      if OpenElements.InListItemScope(Tag) then
+      begin
+        FTree.GenerateImpliedEndTagsWithExclusion(Token.TokenName);
+        OpenElements.PopUntilPopped(Tag);
+      end;
+  else
+    Result := False;
+  end;
+end;
+
 procedure THTMLTreeBuilder.ProcessEndTag(Token: PAtomicHTMLToken);
+begin
+  if FInsertionMode <> kInBodyMode then ProcessEndTagInMode(Token)
+  else if not ProcessPlainEndTag(Token) then ProcessEndTagForInBody(Token);
+end;
+
+procedure THTMLTreeBuilder.ProcessEndTagInMode(Token: PAtomicHTMLToken);
 var Tag: THTMLTag; IgnoreFramesetForFragmentParsing: Boolean;
 begin
   Tag := Token.HTMLTag;

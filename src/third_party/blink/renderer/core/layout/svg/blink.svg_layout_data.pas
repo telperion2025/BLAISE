@@ -80,6 +80,8 @@ type
 
     { --- of the root of a file that is shown as a picture }
     IsInImage: Boolean;
+    { of any root: the box that it was laid out for last, if doing that again would change nothing }
+    LaidOutFor: TGarbageCollected;
     { which part of it is asked for. nil for all }
     View: TSVGViewSpec;
 
@@ -122,6 +124,7 @@ end;
 procedure TSVGLayoutData.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(UseElement);
+  Visitor.Trace(LaidOutFor);
   Visitor.Trace(View);
   Visitor.Trace(Image);
   Visitor.Trace(Content);

@@ -57,6 +57,8 @@ var
   SkippedTime: Int64;
   { how many tasks have begun }
   CountOfTasks: Int64;
+  { how many have begun and not ended. More than one if a task runs others before it goes on }
+  TasksRunning: LongInt;
   { the microtasks, after every task }
   AfterTask: procedure;
   { of the network: whether something is on its way there }
@@ -301,9 +303,11 @@ begin
   Queue.Obj.RemoveFirst;
   Task.FIsPosted := False;
   Inc(CountOfTasks);
+  Inc(TasksRunning);
   Task.Run;
   if Assigned(AfterTask) then
     AfterTask();
+  Dec(TasksRunning);
   Result := True;
 end;
 

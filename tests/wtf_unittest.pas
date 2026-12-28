@@ -94,8 +94,12 @@ procedure SmallAndLargeCollections;
 var
   Before, Most: PtrUInt;
   I: LongInt;
+  Memory: Int64;
 begin
   AddLayoutClasses([TLayoutThing]);
+  { on a computer with 1 GB. With more memory it may be more }
+  Memory := MemoryOfMachine;
+  MemoryOfMachine := 1024 * 1024 * 1024;
   CollectAllGarbage;
   Before := GetFPCHeapStatus.CurrHeapUsed;
   Most := 0;
@@ -108,6 +112,7 @@ begin
   end;
   { half as much again, or at least 32 MB }
   EXPECT_TRUE(Most < Before + Before div 2 + 48 * 1024 * 1024);
+  MemoryOfMachine := Memory;
   CollectAllGarbage;
 end;
 

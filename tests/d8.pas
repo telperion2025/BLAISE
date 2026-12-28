@@ -13,7 +13,8 @@ program d8;
 
 uses
   blaise.platform, v8.bootstrapper, v8.builtins, v8.builtins_array_buffer, v8.builtins_collections,
-  v8.builtins_console, v8.builtins_json, v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.heap,
+  v8.baseline_compiler, v8.builtins_console, v8.builtins_json, v8.compiler, v8.contexts, v8.dictionary, v8.execution,
+    v8.frames, v8.heap,
   v8.install, v8.isolate, v8.js_objects, v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.runtime_test,
   v8.source_text_module, v8.string_, d8_modules;
 
@@ -678,6 +679,11 @@ begin
         AllowNativesSyntax := True;
         InitializeRuntimeTestFunctions;
       end
+      { V8 has these too. Without them a function gets machine code once it has run often }
+      else if ParamStr(I) = '--jitless' then
+        IsBaselineOn := False
+      else if ParamStr(I) = '--always-sparkplug' then
+        IsBaselineAlways := True
       else if ParamStr(I) = '--throws' then
         ExpectsToThrow := True
       else if ParamStr(I) = '--ignore-unhandled-promises' then

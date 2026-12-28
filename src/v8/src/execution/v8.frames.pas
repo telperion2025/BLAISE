@@ -26,7 +26,8 @@ const
   kFrameContext = -6;
   { how to go back: see below }
   kFrameLink = -7;
-  kFrameAccumulator = -8;
+  { where the machine code of the function goes on when a call comes back: a small number, 0 if there is none }
+  kFrameResume = -8;
   kFrameReceiver = -9;
   { the others are below }
   kFrameFirstArgument = -10;

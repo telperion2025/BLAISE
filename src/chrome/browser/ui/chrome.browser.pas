@@ -180,11 +180,13 @@ uses
   components.autocomplete_input, components.localized_error, blink.atomic_string, blink.autofocus,
   blink.clipboard_commands, blink.core_initializer, net.net_errors, v8.compilation_cache, v8.heap,
   blink.dom_window, blink.fetcher, blink.focus_controller, blink.fragment_painter, blink.names, blink.qualified_name,
-  blink.reflection, blink.scrollbar, blink.string_functions;
+  blink.reflection, blink.scrollbar, blink.string_functions, blink.unified_heap;
 
 const
   { microseconds that a caret is seen, and is not seen }
   kBlink = 500000;
+  { microseconds without anything to do in which the memory may be cleaned up }
+  kEnoughToCollect = 2000;
 
 type
   { what the browser itself does between the tasks of the pages }
@@ -293,6 +295,9 @@ begin
   Left := TimeToSaveProfile;
   if (Left >= 0) and ((Micros < 0) or (Left < Micros)) then Micros := Left;
   if HasMoreOfDownloads then Micros := 0;
+  { A good moment to clean up the memory, if no task waits for what this brings. After it the time is another one, so all
+    is asked again. }
+  if ((Micros < 0) or (Micros >= kEnoughToCollect)) and (TasksRunning = 0) and CollectBothWhenIdle then Micros := 0;
   WaitForPages(Micros);
   StepDownloads;
   Current.Obj.ReadWindow;

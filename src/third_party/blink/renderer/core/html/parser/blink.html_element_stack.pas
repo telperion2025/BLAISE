@@ -286,7 +286,7 @@ end;
 
 function THTMLStackItem.IsInHTMLNamespace: Boolean;
 begin
-  Result := (NamespaceURI = kXHTMLNamespaceURI) or IsDocumentFragmentNode;
+  Result := (FNamespaceUri = kXHTMLNamespaceURI) or IsDocumentFragmentNode;
 end;
 
 function THTMLStackItem.IsNumberedHeaderElement: Boolean;

@@ -148,19 +148,25 @@ begin
   Result := Int64(LongWord(t.tv_sec)) * 1000000 + t.tv_usec;
 end;
 
-{ The system has only the time of day. When somebody puts the clock back, time
-  stands still here until it has caught up }
 function PlatformMemory: Int64;
 const
   CTL_HW = 6;
   HW_PHYSMEM = 5;
+var
+  Len: LongInt;
 begin
-  { a number of 32 bits, with the highest one set from 2 GB on }
-  Result := LongWord(sysctlnumber(CTL_HW, HW_PHYSMEM));
-  if Result = LongWord(-1) then
-    Result := 0;
+  { GIOCONDA answers with 64 bits, and older versions with 32. There is room for both, and as the lower half comes first
+    in memory, the shorter answer is right too if the rest is zero. Asking with only 32 bits is an error today. }
+  Result := 0;
+  Len := SizeOf(Result);
+  if sysctl([CTL_HW, HW_PHYSMEM], @Result, Len, nil, 0) < 0 then
+    Result := 0
+  else if Len = SizeOf(LongWord) then
+    Result := LongWord(Result);
 end;
 
+{ The system has only the time of day. When somebody puts the clock back, time
+  stands still here until it has caught up }
 function PlatformMicros: Int64;
 begin
   Result := PlatformTimeOfDay;

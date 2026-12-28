@@ -545,6 +545,10 @@ begin
   Code := THandles.Add(AllocateRaw(Maps[TInstanceType.BYTECODE_ARRAY], PtrUInt(@PBytecodeArray(nil).Bytes) + Count));
   B := At(Code);
   B.Length := Count;
+  B.Heat := 0;
+  B.Machine := 0;
+  B.Round := 0;
+  B.QuickCall := 0;
   Move(Generator.Writer.Bytes.At(0)^, B.Bytes[0], Count);
   B.Constants := Values;
   B.RegisterCount := Generator.RegisterCount;

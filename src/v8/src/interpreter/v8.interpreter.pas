@@ -33,7 +33,8 @@ const
 implementation
 
 uses
-  v8.bytecode_array_builder, v8.bytecodes, v8.builtins, v8.compiler, v8.contexts, v8.execution, v8.feedback_vector,
+  v8.baseline_compiler, v8.bytecode_array_builder, v8.bytecodes, v8.builtins, v8.compiler, v8.contexts,
+    v8.conversions, v8.execution, v8.feedback_vector,
     v8.frames, v8.globals,
   v8.ic, v8.isolate, v8.iterator, v8.js_objects, v8.message_template, v8.messages, v8.object_, v8.roots, v8.runtime,
   v8.runtime_functions, v8.runtime_literals, v8.runtime_object, v8.runtime_scopes, v8.string_;
@@ -142,7 +143,7 @@ begin
   end;
   Base := P + kFrameFixedSize;
   Base[kFrameReceiver] := Receiver;
-  Base[kFrameAccumulator] := 0;
+  Base[kFrameResume] := 0;
   Base[kFrameLink] := Smi(Link);
   Base[kFrameContext] := JSFunction(Callee).Context;
   Base[kFrameClosure] := Callee;
@@ -350,17 +351,60 @@ end;
 function PrepareCall(var S: TActivation; Callee, Receiver: TTagged; Args: PTagged; Count, Size: LongInt): Boolean;
 begin
   S.Base[kFrameOffset] := Smi(S.PC - PByte(@FrameBytecode(S.Base).Bytes[0]));
+  { it comes back to the interpreter, unless the machine code that called says something else afterwards }
+  S.Base[kFrameResume] := 0;
   Result := Enter(S, Callee, Receiver, Args, Count, Size shl kLinkLengthShift or LongInt(S.Base - ValueStack));
 end;
 
 function PrepareConstruct(var S: TActivation; Callee, NewTarget: TTagged; Args: PTagged; Count, Size: LongInt): Boolean;
 begin
   S.Base[kFrameOffset] := Smi(S.PC - PByte(@FrameBytecode(S.Base).Bytes[0]));
+  S.Base[kFrameResume] := 0;
   Result := EnterConstruct(S, Callee, NewTarget, Args, Count, Size shl kLinkLengthShift or
     LongInt(S.Base - ValueStack));
 end;
 
 { --- the loop --- }
+
+{ The innermost function of S has returned S.Accumulator. True if it was the first one. Otherwise the one that called goes
+  on, in its machine code at Address if that is not nil. }
+function Leave(var S: TActivation; out Address: Pointer): Boolean;
+var
+  Base: PTagged;
+  Acc: TTagged;
+  Link: LongInt;
+begin
+  Address := nil;
+  Base := S.Base;
+  Acc := S.Accumulator;
+  Link := SmiValue(Base[kFrameLink]);
+  { After new, what is no object is replaced by the new object. }
+  if (Link and kLinkIsConstruct <> 0) and not IsReceiver(Acc) then
+  begin
+    if (Acc <> UndefinedValue) and
+      IsDerivedConstructor(TFunctionKind(Shared(JSFunction(Base[kFrameClosure]).Shared).Kind)) then
+      Acc := TheHoleValue
+    else
+      Acc := Base[kFrameReceiver];
+    if Acc = TheHoleValue then
+    begin
+      { It is thrown where new is: back in the function that called, behind the bytecode of the call. }
+      if Link and kLinkIsEntry = 0 then
+        CurrentNativeContext := MapOf(ValueStack[Link and kLinkBaseMask + kFrameClosure]).NativeContext;
+      ThrowTypeError(TMessageTemplate.kDerivedConstructorReturnedNonObject);
+    end;
+    S.Accumulator := Acc;
+  end;
+  Result := Link and kLinkIsEntry <> 0;
+  if Result then
+    Exit;
+  Base := ValueStack + Link and kLinkBaseMask;
+  S.Base := Base;
+  S.PC := PByte(@FrameBytecode(Base).Bytes[0]) + SmiValue(Base[kFrameOffset]) + Link shr kLinkLengthShift;
+  ValueTop := Base + FrameBytecode(Base).RegisterCount;
+  CurrentNativeContext := MapOf(Base[kFrameClosure]).NativeContext;
+  Address := ResumeAddress(Base);
+end;
 
 { Runs the bytecode until the frame that was entered from Pascal returns. Calls from script to script stay in this loop,
   so they do not use the stack of the processor. }
@@ -374,10 +418,24 @@ var
   Acc, A: TTagged;
   Value, Link: LongInt;
   Wide: Int64;
+  Address: Pointer;
 begin
   Acc := S.Accumulator;
 { Also when a function is entered or left, for then all of these are others. }
 Reload:
+  { If there is machine code for it, that goes on instead, as far as it can. }
+  if kHasBaseline then
+  begin
+    Address := CodeToRun(S);
+    while Address <> nil do
+    begin
+      S.Accumulator := Acc;
+      if RunCode(S, Address) then
+        Exit;
+      Acc := S.Accumulator;
+      Address := CodeToRun(S);
+    end;
+  end;
   Base := S.Base;
   Regs := Base + kRegisterFileStart;
   PC := S.PC;
@@ -424,35 +482,461 @@ Reload:
   until False;
 { A function has returned Acc. }
 Return_:
-  Link := SmiValue(Base[kFrameLink]);
-  { After new, what is no object is replaced by the new object. }
-  if (Link and kLinkIsConstruct <> 0) and not IsReceiver(Acc) then
-  begin
-    if (Acc <> UndefinedValue) and
-      IsDerivedConstructor(TFunctionKind(Shared(JSFunction(Base[kFrameClosure]).Shared).Kind)) then
-      Acc := TheHoleValue
-    else
-      Acc := Base[kFrameReceiver];
-    if Acc = TheHoleValue then
-    begin
-      { it is thrown where new is }
-      { Back into the function that called, behind the bytecode of the call. }
-      if Link and kLinkIsEntry = 0 then
-        CurrentNativeContext := MapOf(ValueStack[Link and kLinkBaseMask + kFrameClosure]).NativeContext;
-      ThrowTypeError(TMessageTemplate.kDerivedConstructorReturnedNonObject);
-    end;
-  end;
-  if Link and kLinkIsEntry = 0 then
-  begin
-    Base := ValueStack + Link and kLinkBaseMask;
-    S.Base := Base;
-    S.PC := PByte(@FrameBytecode(Base).Bytes[0]) + SmiValue(Base[kFrameOffset]) + Link shr kLinkLengthShift;
-    ValueTop := Base + FrameBytecode(Base).RegisterCount;
-    CurrentNativeContext := MapOf(Base[kFrameClosure]).NativeContext;
-    goto Reload;
-  end;
   S.Accumulator := Acc;
+  if Leave(S, Address) then
+    Exit;
+  Acc := S.Accumulator;
+  if Address <> nil then
+  begin
+    { the one that called has machine code }
+    if RunCode(S, Address) then
+      Exit;
+    Acc := S.Accumulator;
+  end;
+  goto Reload;
 end;
+
+{ --- for machine code --- }
+
+{ Does one bytecode. S.PC is behind it afterwards. True if a frame was pushed, which goes on next. Otherwise S.Accumulator
+  has the value. }
+function Step(var S: TActivation; PC: PByte; Acc: TTagged): Boolean;
+label
+  Reload, Return_;
+var
+  Base, Regs, Constants, Feedback, Slot: PTagged;
+  A: TTagged;
+  Value: LongInt;
+  Wide: Int64;
+begin
+  Base := S.Base;
+  Regs := Base + kRegisterFileStart;
+  Constants := @FixedArray(FrameBytecode(Base).Constants).Items[0];
+  Feedback := @FixedArray(Base[kFrameFeedback]).Items[1];
+  case TBytecode(PC^) of
+    TBytecode.kWide:
+      begin
+        Inc(PC);
+        S.PC := PC;
+        case TBytecode(PC^) of
+{$define kZ:=2}
+{$define UO:=U2}
+{$define RO:=R2}
+{$I v8.interpreter_handlers.inc}
+        else
+          RunError(216);
+        end;
+      end;
+    TBytecode.kExtraWide:
+      begin
+        Inc(PC);
+        S.PC := PC;
+        case TBytecode(PC^) of
+{$define kZ:=4}
+{$define UO:=U4}
+{$define RO:=R4}
+{$I v8.interpreter_handlers.inc}
+        else
+          RunError(216);
+        end;
+      end;
+{$define kZ:=1}
+{$define UO:=U1}
+{$define RO:=R1}
+{$I v8.interpreter_handlers.inc}
+  else
+    RunError(216);
+  end;
+{ of a generator that waits: the code returns by itself }
+Return_:
+  S.PC := PC;
+  S.Accumulator := Acc;
+  Exit(False);
+Reload:
+  Result := True;
+end;
+
+function StepHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  Step(S, PC, Acc);
+  Result := S.Accumulator;
+end;
+
+{ A frame was pushed: where it goes on. If it has no machine code, the interpreter counts how hot it is. }
+function Entered(var S: TActivation): Pointer; inline;
+begin
+  Result := FindCode(FrameBytecode(S.Base), 0);
+  if Result = nil then
+    Result := LeaveAddress;
+end;
+
+function CallHelper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  if Step(S, PC, Acc) then
+    Result := Entered(S)
+  else
+    Result := nil;
+end;
+
+function JumpHelper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  Step(S, PC, Acc);
+  Result := FindCode(FrameBytecode(S.Base), S.PC - PByte(@FrameBytecode(S.Base).Bytes[0]));
+  if Result = nil then
+    Result := LeaveAddress;
+end;
+
+function ReturnHelper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  S.Accumulator := Acc;
+  if Leave(S, Result) then
+    Result := DoneAddress
+  else if Result = nil then
+    Result := LeaveAddress;
+end;
+
+{ The others are single bytecodes. Nearly all have operands of one byte. A prefix in front of the bytecode says if they
+  have two or four, and is part of PC here. }
+function Unsigned(PC: PByte; Index: LongInt): LongInt; inline;
+begin
+  if PC^ > Ord(TBytecode.kExtraWide) then
+    Result := U1(PC + 1 + Index)
+  else if PC^ = Ord(TBytecode.kWide) then
+    Result := U2(PC + 2 + 2 * Index)
+  else
+    Result := U4(PC + 2 + 4 * Index);
+end;
+
+function Signed(PC: PByte; Index: LongInt): LongInt; inline;
+begin
+  if PC^ > Ord(TBytecode.kExtraWide) then
+    Result := R1(PC + 1 + Index)
+  else if PC^ = Ord(TBytecode.kWide) then
+    Result := R2(PC + 2 + 2 * Index)
+  else
+    Result := R4(PC + 2 + 4 * Index);
+end;
+
+{ of a bytecode with this many operands, which all have the same size }
+function SizeWith(PC: PByte; Count: LongInt): LongInt; inline;
+begin
+  if PC^ > Ord(TBytecode.kExtraWide) then
+    Result := 1 + Count
+  else if PC^ = Ord(TBytecode.kWide) then
+    Result := 2 + 2 * Count
+  else
+    Result := 2 + 4 * Count;
+end;
+
+{ what the operand with this number names }
+function RegisterOf(var S: TActivation; PC: PByte; Index: LongInt): PTagged; inline;
+begin
+  Result := S.Base + kRegisterFileStart - Signed(PC, Index);
+end;
+
+function ConstantOf(var S: TActivation; Index: LongInt): TTagged; inline;
+begin
+  Result := FixedArray(FrameBytecode(S.Base).Constants).Items[Index];
+end;
+
+function SlotOf(var S: TActivation; Index: LongInt): PTagged; inline;
+begin
+  Result := @FixedArray(S.Base[kFrameFeedback]).Items[Index + 1];
+end;
+
+function LoadGlobalHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  Result := LoadGlobal(ConstantOf(S, Unsigned(PC, 0)), SlotOf(S, Unsigned(PC, 1)), False);
+end;
+
+function LoadNamedHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  Result := LoadNamed(RegisterOf(S, PC, 0)^, ConstantOf(S, Unsigned(PC, 1)), SlotOf(S, Unsigned(PC, 2)));
+end;
+
+function LoadKeyedHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  Result := LoadKeyed(RegisterOf(S, PC, 0)^, Acc, SlotOf(S, Unsigned(PC, 1)));
+end;
+
+{ What is stored stays in the accumulator. }
+function StoreNamedHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  StoreNamed(RegisterOf(S, PC, 0)^, ConstantOf(S, Unsigned(PC, 1)), Acc, SlotOf(S, Unsigned(PC, 2)),
+    IsStrictStore(S.Base, Unsigned(PC, 2)));
+  Result := Acc;
+end;
+
+function StoreKeyedHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  StoreKeyed(RegisterOf(S, PC, 0)^, RegisterOf(S, PC, 1)^, Acc, SlotOf(S, Unsigned(PC, 2)), IsStrictStore(S.Base,
+    Unsigned(PC, 2)));
+  Result := Acc;
+end;
+
+{ Two small numbers come here only if the result is too large to be one. }
+function AddHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+var
+  A: TTagged;
+begin
+  A := RegisterOf(S, PC, 0)^;
+  if IsNumber(A) and IsNumber(Acc) then
+    Result := NewNumber(NumberValue(A) + NumberValue(Acc))
+  else
+    Result := Add(A, Acc);
+end;
+
+function SubHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+var
+  A: TTagged;
+begin
+  A := RegisterOf(S, PC, 0)^;
+  if IsNumber(A) and IsNumber(Acc) then
+    Result := NewNumber(NumberValue(A) - NumberValue(Acc))
+  else
+    Result := Arithmetic(TArithmetic.kSubtract, A, Acc);
+end;
+
+function MulHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+var
+  A: TTagged;
+  Wide: Int64;
+begin
+  A := RegisterOf(S, PC, 0)^;
+  if (A or Acc) and 1 = 0 then
+  begin
+    Wide := Int64(SmiValue(A)) * SmiValue(Acc);
+    { 0 times something negative is -0, which small numbers do not have }
+    if (Wide <> 0) or (LongInt(A or Acc) >= 0) then
+      Result := NewNumberFromInt(Wide)
+    else
+      Result := MinusZeroValue;
+  end
+  else if IsNumber(A) and IsNumber(Acc) then
+    Result := NewNumber(NumberValue(A) * NumberValue(Acc))
+  else
+    Result := Arithmetic(TArithmetic.kMultiply, A, Acc);
+end;
+
+function AddSmiHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  if IsNumber(Acc) then
+    Result := NewNumber(NumberValue(Acc) + Signed(PC, 0))
+  else
+    Result := Add(Acc, NewNumberFromInt(Signed(PC, 0)));
+end;
+
+function SubSmiHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  if IsNumber(Acc) then
+    Result := NewNumber(NumberValue(Acc) - Signed(PC, 0))
+  else
+    Result := Arithmetic(TArithmetic.kSubtract, Acc, NewNumberFromInt(Signed(PC, 0)));
+end;
+
+function EqualHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  Result := ToBoolean_(LooseEquals(RegisterOf(S, PC, 0)^, Acc));
+end;
+
+function EqualStrictHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  Result := ToBoolean_(StrictEquals(RegisterOf(S, PC, 0)^, Acc));
+end;
+
+{ With NaN all of them are false. }
+function LessHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+var
+  A: TTagged;
+begin
+  A := RegisterOf(S, PC, 0)^;
+  if IsNumber(A) and IsNumber(Acc) then
+    Result := ToBoolean_(NumberValue(A) < NumberValue(Acc))
+  else
+    Result := ToBoolean_(CompareValues(A, Acc) = kLess);
+end;
+
+function GreaterHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+var
+  A: TTagged;
+begin
+  A := RegisterOf(S, PC, 0)^;
+  if IsNumber(A) and IsNumber(Acc) then
+    Result := ToBoolean_(NumberValue(A) > NumberValue(Acc))
+  else
+    Result := ToBoolean_(CompareValues(A, Acc) = kGreater);
+end;
+
+function LessOrEqualHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  Result := ToBoolean_(CompareValues(RegisterOf(S, PC, 0)^, Acc) <= kEqual);
+end;
+
+function GreaterOrEqualHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+var
+  Value: LongInt;
+begin
+  Value := CompareValues(RegisterOf(S, PC, 0)^, Acc);
+  Result := ToBoolean_((Value = kEqual) or (Value = kGreater));
+end;
+
+function DivHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+var
+  A: TTagged;
+begin
+  A := RegisterOf(S, PC, 0)^;
+  { by 0 is left to the other one, which knows what the standard wants }
+  if IsNumber(A) and IsNumber(Acc) and (NumberValue(Acc) <> 0) then
+    Result := NewNumber(NumberValue(A) / NumberValue(Acc))
+  else
+    Result := Arithmetic(TArithmetic.kDivide, A, Acc);
+end;
+
+function NegateHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  if IsHeapNumber(Acc) then
+    Result := NewNumber(-PHeapNumber(At(Acc)).Value)
+  else
+    Result := Negate(Acc);
+end;
+
+{ a number that is no small one, and another number: "x | 0" is how scripts make whole numbers }
+function BitwiseHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+var
+  Code: TBytecode;
+  A: TTagged;
+  Left, Right: LongInt;
+begin
+  Code := TBytecode(PC^);
+  if Code <= TBytecode.kExtraWide then
+    Code := TBytecode(PC[1]);
+  { the variants with a number in the bytecode have the accumulator on the left }
+  if Code in [TBytecode.kBitwiseOrSmi, TBytecode.kBitwiseAndSmi, TBytecode.kBitwiseXorSmi] then
+  begin
+    if not IsNumber(Acc) then
+      Exit(StepHelper(S, PC, Acc));
+    Left := DoubleToInt32(NumberValue(Acc));
+    Right := Signed(PC, 0);
+  end
+  else
+  begin
+    A := RegisterOf(S, PC, 0)^;
+    if not IsNumber(A) or not IsNumber(Acc) then
+      Exit(StepHelper(S, PC, Acc));
+    Left := DoubleToInt32(NumberValue(A));
+    Right := DoubleToInt32(NumberValue(Acc));
+  end;
+  case Code of
+    TBytecode.kBitwiseOr, TBytecode.kBitwiseOrSmi: Left := Left or Right;
+    TBytecode.kBitwiseAnd, TBytecode.kBitwiseAndSmi: Left := Left and Right;
+  else
+    Left := Left xor Right;
+  end;
+  Result := NewNumberFromInt(Left);
+end;
+
+function TypeOfHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  Result := ToBoolean_(HasTypeOf(Acc, TTypeOfFlag(PC[1])));
+end;
+
+function InstanceOfHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  Result := ToBoolean_(InstanceOf(RegisterOf(S, PC, 0)^, Acc));
+end;
+
+function StoreGlobalHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  StoreGlobal(ConstantOf(S, Unsigned(PC, 0)), Acc, SlotOf(S, Unsigned(PC, 1)), IsStrictStore(S.Base, Unsigned(PC, 1)));
+  Result := Acc;
+end;
+
+function DefineNamedHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
+begin
+  DefineNamedOwn(RegisterOf(S, PC, 0)^, ConstantOf(S, Unsigned(PC, 1)), Acc, SlotOf(S, Unsigned(PC, 2)));
+  Result := Acc;
+end;
+
+function ToBooleanHelper(var S: TActivation; PC: PByte; Acc: TTagged): PtrInt;
+begin
+  Result := Ord(ToBoolean(Acc));
+end;
+
+{ Calls. The first operand is the function. }
+function CallPropertyHelper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+var
+  First: PTagged;
+begin
+  First := RegisterOf(S, PC, 1);
+  Result := nil;
+  if PrepareCall(S, RegisterOf(S, PC, 0)^, First^, First + 1, Unsigned(PC, 2) - 1, SizeWith(PC, 4)) then
+    Result := Entered(S);
+end;
+
+function CallProperty0Helper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  Result := nil;
+  if PrepareCall(S, RegisterOf(S, PC, 0)^, RegisterOf(S, PC, 1)^, nil, 0, SizeWith(PC, 3)) then
+    Result := Entered(S);
+end;
+
+function CallProperty1Helper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  Result := nil;
+  if PrepareCall(S, RegisterOf(S, PC, 0)^, RegisterOf(S, PC, 1)^, RegisterOf(S, PC, 2), 1, SizeWith(PC, 4)) then
+    Result := Entered(S);
+end;
+
+function CallProperty2Helper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  S.Few[0] := RegisterOf(S, PC, 2)^;
+  S.Few[1] := RegisterOf(S, PC, 3)^;
+  Result := nil;
+  if PrepareCall(S, RegisterOf(S, PC, 0)^, RegisterOf(S, PC, 1)^, @S.Few[0], 2, SizeWith(PC, 5)) then
+    Result := Entered(S);
+end;
+
+function CallUndefined0Helper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  Result := nil;
+  if PrepareCall(S, RegisterOf(S, PC, 0)^, UndefinedValue, nil, 0, SizeWith(PC, 2)) then
+    Result := Entered(S);
+end;
+
+function CallUndefined1Helper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  Result := nil;
+  if PrepareCall(S, RegisterOf(S, PC, 0)^, UndefinedValue, RegisterOf(S, PC, 1), 1, SizeWith(PC, 3)) then
+    Result := Entered(S);
+end;
+
+function CallUndefined2Helper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  S.Few[0] := RegisterOf(S, PC, 1)^;
+  S.Few[1] := RegisterOf(S, PC, 2)^;
+  Result := nil;
+  if PrepareCall(S, RegisterOf(S, PC, 0)^, UndefinedValue, @S.Few[0], 2, SizeWith(PC, 4)) then
+    Result := Entered(S);
+end;
+
+{ new }
+function ConstructHelper(var S: TActivation; PC: PByte; Acc: TTagged): Pointer;
+begin
+  Result := nil;
+  if PrepareConstruct(S, RegisterOf(S, PC, 0)^, Acc, RegisterOf(S, PC, 1), Unsigned(PC, 2), SizeWith(PC, 4)) then
+    Result := Entered(S);
+end;
+
+const
+  kHelpers: TBaselineHelpers = (@StepHelper, @LoadGlobalHelper, @LoadNamedHelper, @LoadKeyedHelper,
+    @StoreNamedHelper, @StoreKeyedHelper, @AddHelper, @SubHelper, @MulHelper, @AddSmiHelper, @SubSmiHelper,
+    @DivHelper, @NegateHelper, @BitwiseHelper, @TypeOfHelper, @InstanceOfHelper, @StoreGlobalHelper,
+    @DefineNamedHelper, @EqualHelper, @EqualStrictHelper, @LessHelper, @GreaterHelper, @LessOrEqualHelper,
+      @GreaterOrEqualHelper,
+    @ToBooleanHelper, @CallHelper, @JumpHelper, @ConstructHelper, @CallPropertyHelper, @CallProperty0Helper,
+      @CallProperty1Helper,
+    @CallProperty2Helper, @CallUndefined0Helper, @CallUndefined1Helper, @CallUndefined2Helper, @ReturnHelper,
+    nil, nil, nil, nil, nil, nil, nil, nil, nil, nil);
 
 { where a frame goes on after something was thrown, or nil }
 function FindHandler(Base: PTagged; Offset: LongInt): PHandlerEntry;
@@ -525,6 +1009,9 @@ end;
 procedure Begin_(var S: TActivation); inline;
 begin
   CheckStack;
+  { nothing runs that has machine code }
+  if CurrentFrame = nil then
+    RenewCodeSpace;
   S.Previous := CurrentFrame;
   S.Base := nil;
   S.Callee := UndefinedValue;
@@ -612,6 +1099,7 @@ end;
 
 procedure InitializeInterpreter;
 begin
+  BaselineHelpers := kHelpers;
   CallFunction := CallAny;
   ConstructFunction := ConstructAny;
   InitializeRuntimeFunctions;

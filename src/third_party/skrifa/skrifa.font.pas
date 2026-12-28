@@ -49,6 +49,9 @@ type
     FCoords: TVariationCoords;
     FHvar, FMvar: TFontData;
     FGlyphVariations: TGlyphVariations;
+    { The glyphs of characters that were asked for last, so that the table is not searched each time. In the upper half is
+      the character plus 1, so that 0 is none. }
+    FKnownGlyphs: array[0..255] of QWord;
     function GetHasGlyphMap: Boolean;
     function GetIsSymbol: Boolean;
     procedure ChooseMappings;
@@ -333,8 +336,13 @@ begin
 end;
 
 function TSkrifaFont.Lookup(CodePoint: LongWord): TGlyphID;
+var
+  Known: QWord;
 begin
+  Known := FKnownGlyphs[CodePoint and 255];
+  if Known shr 32 = QWord(CodePoint) + 1 then Exit(LongWord(Known));
   if FCharacters.U16(0) = 4 then Result := Lookup4(CodePoint) else Result := Lookup12(CodePoint);
+  FKnownGlyphs[CodePoint and 255] := (QWord(CodePoint) + 1) shl 32 or Result;
 end;
 
 function TSkrifaFont.GlyphOf(CodePoint: LongWord): TGlyphID;

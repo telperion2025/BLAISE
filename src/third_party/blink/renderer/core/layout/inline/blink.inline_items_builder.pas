@@ -5,7 +5,8 @@
   BSD licence, see LICENSE.
 
   What is different here:
-  - Nothing is used again from an earlier layout, and there is no way back from the text to the document.
+  - Nothing is taken over from an earlier layout. The glyphs of texts that were shaped not long ago are found again in
+    blink.shape_cache instead. There is no way back from the text to the document.
   - Nothing for ruby and upright digits in vertical text yet. }
 unit blink.inline_items_builder;
 {$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
@@ -23,7 +24,8 @@ uses
   base.strings.string_view, icu.uchar, icu.uscript, icu.ubidi, blink.layout_unit, blink.css_value,
   blink.css_value_keywords, blink.computed_style_constants, blink.computed_style, blink.layout_style,
   blink.text_direction, blink.writing_mode, blink.layout_geometry, blink.character, blink.font, blink.font_description,
-  blink.font_metrics, blink.run_segmenter, blink.harfbuzz_shaper, blink.shape_result, blink.shape_result_spacing,
+  blink.font_metrics, blink.run_segmenter, blink.harfbuzz_shaper, blink.shape_cache, blink.shape_result,
+  blink.shape_result_spacing,
   blink.qualified_name, blink.dom, blink.constraint_space, blink.layout_result, blink.style_color, blink.length,
   blink.list_marker, blink.svg_text_data, blink.svg_text_layout_attributes_builder;
 
@@ -1380,7 +1382,7 @@ begin
     end;
 
     { all of it at once }
-    Shaped := Shaper.Shape(Font, Start.Direction, Start.StartOffset, EndOffset,
+    Shaped := ShapeOrFind(Shaper, Data.Text, Font, Start.Direction, Start.StartOffset, EndOffset,
       SegmentsWithin(Data.Segments, Start.StartOffset, EndOffset), Options);
     { letter-spacing and word-spacing }
     if Spacing.SetSpacing(Font.Description^) then
