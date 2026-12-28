@@ -58,8 +58,12 @@ type
 function PlatformFolder(const Name: RawByteString): TPlatformNames;
 { Writes a file anew. The old one stays as it was if that does not work. False then. }
 function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
-{ Makes a folder, and those that it is in. True if it is there afterwards. }
-function PlatformMakeFolder(const Name: RawByteString): Boolean;
+{ Makes a folder, and those that it is in. True if it is there afterwards. IsPrivate: nobody else who uses the computer
+  may look into it. }
+function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
+function PlatformDeleteFile(const Name: RawByteString): Boolean;
+{ Where a program keeps what it needs the next time. The folder may not be there yet. '' if it is not known. }
+function PlatformProfileFolder: RawByteString;
 { Where the files of the person are who uses this program, and where the program itself is. '' if it is not known. }
 function PlatformHome: RawByteString;
 function PlatformProgramFolder: RawByteString;
@@ -388,14 +392,14 @@ begin
   Result := (stat(Name, Info) = 0) and ((Info.st_mode and S_IFMT) = S_IFDIR);
 end;
 
-function PlatformMakeFolder(const Name: RawByteString): Boolean;
+function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
 var
   I: SizeInt;
 begin
   { all of them from the outside in. Those that are there already do not mind }
   for I := 2 to Length(Name) do
     if Name[I] = '/' then mkdir(Copy(Name, 1, I - 1), &755);
-  mkdir(Name, &755);
+  if IsPrivate then mkdir(Name, &700) else mkdir(Name, &755);
   Result := IsFolder(Name);
 end;
 
@@ -418,6 +422,17 @@ begin
   end;
   closedir(Folder);
   SetLength(Result, Count);
+end;
+
+function PlatformDeleteFile(const Name: RawByteString): Boolean;
+begin
+  Result := unlink(Name) = 0;
+end;
+
+function PlatformProfileFolder: RawByteString;
+begin
+  Result := PlatformHome;
+  if Result <> '' then Result := Result + '/.blaise';
 end;
 
 function PlatformHome: RawByteString;

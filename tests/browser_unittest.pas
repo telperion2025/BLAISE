@@ -17,7 +17,9 @@ implementation
 uses
   base.strings.string_view, base.content_hash, url.gurl, net.net_errors, components.autocomplete_input,
   components.localized_error, ui.keycode_converter, ui.platform_window, blink.fetcher, chrome.downloads,
-  chrome.popup, chrome.popup_contents, page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom,
+  chrome.popup, chrome.popup_contents, chrome.profile, base.time.time,
+  net.cookie_monster, net.parsed_cookie, net.persistent_cookie_store, blink.v8_binding,
+  page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom,
     blink.element_geometry,
   blink.core_initializer, blink.event_handler, blink.focus_controller, blink.form_state, blink.keyboard_event_manager,
   blink.local_frame,
@@ -285,6 +287,87 @@ begin
   EXPECT_EQ('../', UTF8Encode(ItemsOfFolder('/no such folder', [])[0].Value));
   EXPECT_EQ('./', UTF8Encode(ItemsOfFolder('/no such folder', ['/a.txt'])[0].Value));
   EXPECT_EQ('Take these 2 files', UTF8Encode(ItemsOfFolder('/no such folder', ['/a.txt', '/b.txt'])[0].Text));
+end;
+
+{ Cookies as a text and back. Only those with an end are kept, whatever is in them, and damaged lines do no harm. }
+procedure CookiesInAFile;
+var
+  List, Back: TCookieList;
+  Now: TTime;
+  Text: RawByteString;
+begin
+  Now := TTime.Now;
+  SetLength(List, 3);
+  List[0] := Default(TCanonicalCookie);
+  List[0].Name := 'a';
+  List[0].Value := '1'#9'2%09'#$C3#$BC;
+  List[0].Domain := '.example.com';
+  List[0].Path := '/x';
+  List[0].PartitionKey := 'https://other.example';
+  List[0].Created := Now - Seconds(5);
+  List[0].LastAccess := Now - Seconds(1);
+  List[0].Expires := Now + Seconds(100);
+  List[0].Secure := True;
+  List[0].SameSite := High(TCookieSameSite);
+  List[0].Priority := High(TCookiePriority);
+  { ends with the program }
+  List[1] := List[0];
+  List[1].Name := 'b';
+  List[1].Expires := Default(TTime);
+  { has no value, which is allowed }
+  List[2] := List[0];
+  List[2].Name := 'c';
+  List[2].Value := '';
+  List[2].Secure := False;
+  List[2].HttpOnly := True;
+  Text := TextOfCookies(List, Now);
+  Back := CookiesOfText(Text, Now);
+  EXPECT_EQ(2, Length(Back));
+  if Length(Back) <> 2 then Exit;
+  EXPECT_EQ(List[0].Value, Back[0].Value);
+  EXPECT_EQ('.example.com', Back[0].Domain);
+  EXPECT_EQ('/x', Back[0].Path);
+  EXPECT_EQ('https://other.example', Back[0].PartitionKey);
+  EXPECT_TRUE(Back[0].Created = List[0].Created);
+  EXPECT_TRUE(Back[0].Expires = List[0].Expires);
+  EXPECT_TRUE(Back[0].LastAccess = List[0].LastAccess);
+  EXPECT_TRUE(Back[0].Secure and not Back[0].HttpOnly);
+  EXPECT_TRUE(Back[0].SameSite = High(TCookieSameSite));
+  EXPECT_TRUE(Back[0].Priority = High(TCookiePriority));
+  EXPECT_EQ('c', Back[1].Name);
+  EXPECT_EQ('', Back[1].Value);
+  EXPECT_TRUE(Back[1].HttpOnly and not Back[1].Secure);
+  { later they are over }
+  EXPECT_EQ(0, Length(CookiesOfText(Text, Now + Seconds(101))));
+  { a file that ends too early, and one that is something else }
+  EXPECT_EQ(1, Length(CookiesOfText(Copy(Text, 1, Length(Text) - 1), Now)));
+  EXPECT_EQ(1, Length(CookiesOfText(StringReplace(Text, #9'c'#9, #9'c', []), Now)));
+  EXPECT_EQ(0, Length(CookiesOfText('SQLite format 3'#0, Now)));
+  EXPECT_EQ(0, Length(CookiesOfText('', Now)));
+end;
+
+{ What a page has stored as a text and back, with all that a script may put into it. }
+procedure StorageInAFile;
+var
+  Keys, Values, OtherKeys, OtherValues: TNameArray;
+  Text: RawByteString;
+begin
+  { an end of a line, a character of two halves, and one half alone }
+  Keys := ['a'#10'%', '', #$D83D#$DE00];
+  Values := ['', 'x'#$D800, #$00FC'%0041'#0];
+  Text := TextOfArea(Keys, Values);
+  AreaOfText(Text, OtherKeys, OtherValues);
+  EXPECT_EQ(3, Length(OtherKeys));
+  if Length(OtherKeys) <> 3 then Exit;
+  EXPECT_TRUE((OtherKeys[0] = Keys[0]) and (OtherValues[0] = Values[0]));
+  EXPECT_TRUE((OtherKeys[1] = Keys[1]) and (OtherValues[1] = Values[1]));
+  EXPECT_TRUE((OtherKeys[2] = Keys[2]) and (OtherValues[2] = Values[2]));
+  { without its last end of a line the last value is not whole }
+  AreaOfText(Copy(Text, 1, Length(Text) - 1), OtherKeys, OtherValues);
+  EXPECT_EQ(2, Length(OtherKeys));
+  AreaOfText('something else', OtherKeys, OtherValues);
+  EXPECT_EQ(0, Length(OtherKeys));
+  EXPECT_EQ('https_3a_2f_2fa-b.example_3a81', FileOfOrigin('https://a-b.example:81'));
 end;
 
 { Typing into an input for a date, one key after the other. It has a value once all of its fields have something, and only
@@ -772,6 +855,8 @@ procedure RegisterPageTests;
 begin
   TEST('Popup', 'ListWithKeys', ListWithKeys);
   TEST('FileInputType', 'Texts', FieldsWithFiles);
+  TEST('Profile', 'Cookies', CookiesInAFile);
+  TEST('Profile', 'Storage', StorageInAFile);
   TEST('ControlMouse', 'AllOfThem', ControlsWithTheMouse);
   TEST('Selection', 'BeyondTheEdge', MarkingBeyondTheEdge);
   TEST('KeyboardEventManager', 'TabMarksAll', TabMarksAll);

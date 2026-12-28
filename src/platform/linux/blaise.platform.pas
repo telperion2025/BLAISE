@@ -59,8 +59,12 @@ type
 function PlatformFolder(const Name: RawByteString): TPlatformNames;
 { Writes a file anew. The old one stays as it was if that does not work. False then. }
 function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
-{ Makes a folder, and those that it is in. True if it is there afterwards. }
-function PlatformMakeFolder(const Name: RawByteString): Boolean;
+{ Makes a folder, and those that it is in. True if it is there afterwards. IsPrivate: nobody else who uses the computer
+  may look into it. }
+function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
+function PlatformDeleteFile(const Name: RawByteString): Boolean;
+{ Where a program keeps what it needs the next time. The folder may not be there yet. '' if it is not known. }
+function PlatformProfileFolder: RawByteString;
 { Where the files of the person are who uses this program, and where the program itself is. '' if it is not known. }
 function PlatformHome: RawByteString;
 function PlatformProgramFolder: RawByteString;
@@ -175,6 +179,13 @@ type
   end;
 
 {$I blaise.platform_posix.inc}
+
+function PlatformProfileFolder: RawByteString;
+begin
+  Result := PlatformEnv('XDG_CONFIG_HOME');
+  if (Result = '') and (PlatformHome <> '') then Result := PlatformHome + '/.config';
+  if Result <> '' then Result := Result + '/blaise';
+end;
 
 {$ifdef CPUAARCH64}
 { The processor reads instructions through a cache that does not notice what

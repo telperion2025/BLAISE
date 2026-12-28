@@ -39,6 +39,7 @@ GitHub does the same after each change, and then runs the tests and the browser 
 | Variable | What it does |
 | --- | --- |
 | `BLAISE_FONTS` | One more folder with fonts, which is looked at first |
+| `BLAISE_PROFILE` | Another folder for what is remembered, or `none` for a program that remembers nothing |
 | `BLAISE_ROOTS` | A file with certificates that are trusted besides Chrome's, such as that of a proxy |
 | `BLAISE_TIMES=1` | Writes how many microseconds each picture took, and how many tiles of it were drawn anew and kept |
 | `BLAISE_MEMORY=1` | Writes how much memory is in use each time that unused objects have been thrown away; with 2, also of which classes they are |
@@ -94,6 +95,21 @@ The toolbar, lists of choices, menus and questions are small pages of HTML of th
 
 A page that calls `alert()` waits within that call. Only the window and the network go on meanwhile, and no script of any page runs.
 
+## What is remembered
+
+Cookies that are meant to last, and what pages put into `localStorage`, are there again the next time, so somebody stays signed in. `chrome.profile` writes them half a minute after a change and when the program ends:
+
+| System | Folder |
+| --- | --- |
+| Linux | `~/.config/blaise` |
+| macOS | `~/Library/Application Support/BLAISE` |
+| Windows | `%LOCALAPPDATA%\BLAISE` |
+| GIOCONDA | `.blaise` in the folder of the person |
+
+Others who use the computer cannot open that folder. The files in it are plain texts, though, while Chromium encrypts cookies with a key that the system keeps. A click with the right button on an empty place of a page has "Delete cookies and stored data".
+
+A part of another site within a page gets a `localStorage` of its own for each site it is in, as in Chromium, so it cannot use it to follow somebody.
+
 ## Fonts
 
 Each system names the folders it keeps fonts in, and `chrome.system_fonts` looks through them. Of each file it reads only the names and the list of characters, so 230 fonts with 150 MB take about 10 ms. For Arial, Times New Roman and Courier New, which many computers do not have, it takes the free fonts whose letters are as wide.
@@ -104,4 +120,4 @@ GIOCONDA only has fonts made of dots. There the fonts go into a folder `fonts` b
 
 - Text in search fields and the like is written letter by letter. Input methods for Chinese, Japanese and Korean are not there yet.
 - Downloads are written once all of a file is there.
-- There are no bookmarks, no list of visited pages, no settings, no printing and no private windows. Cookies are gone when the program ends.
+- There are no bookmarks, no list of visited pages, no settings, no printing and no private windows.

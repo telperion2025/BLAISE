@@ -1,7 +1,9 @@
 { blink.dom_window_storage - localStorage and sessionStorage: texts that a script leaves for later. After
   modules/storage of Blink, Chromium 150.0.7871.323. Copyright 2009, 2012 The Chromium Authors, 2008, 2009 Apple Inc.
   Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE, and licences/blink-apple.txt.
-  What is different here: what is in localStorage lasts as long as the program. }
+  What is different here: Chromium keeps localStorage in a data base of its own, LevelDB, and in another process. Here
+  the program that shows the pages says where the texts come from and takes them again: see chrome.profile. Without
+  that they last as long as the program. }
 unit blink.dom_window_storage;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
@@ -15,7 +17,11 @@ type
   { There is one for each origin, and for sessionStorage one for each origin in each page that the person has opened. }
   TStorageArea = class(TGarbageCollected)
   public
+    { In a part of a page of another site, the site of the page is behind it. So a site that has a part in many pages
+      cannot find out that it is the same person who reads them. }
     Origin: UnicodeString;
+    { something has been changed since it was saved }
+    IsChanged: Boolean;
     { whose session it is of, or nil }
     Page: TFrame;
     { In the order in which they were put in. }
@@ -45,10 +51,24 @@ type
 procedure CopySession(Source, Target: TFrame);
 procedure RegisterStorage;
 
+type
+  TSaveLocalArea = procedure(const Origin: UnicodeString; const Keys, Values: TNameArray);
+
+var
+  { What is there of localStorage from the last time. Asked for once for each origin, when a page wants to know. }
+  LoadLocalArea: procedure(const Origin: UnicodeString; out Keys, Values: TNameArray) = nil;
+
+{ There is something in localStorage that SaveLocalStorage has not handed out yet. }
+function HasLocalStorageChanges: Boolean;
+{ Hands out what has changed since the last time. }
+procedure SaveLocalStorage(Save: TSaveLocalArea);
+{ Empties all of localStorage, also for the pages that are open. Pages are not told. }
+procedure ClearLocalStorage;
+
 implementation
 
 uses
-  blink.event, blink.event_loop, blink.idl;
+  url.gurl, net.cookie_monster, blink.event, blink.event_loop, blink.idl, blink.cookie_jar;
 
 const
   { characters }
@@ -73,6 +93,7 @@ type
 
 var
   Areas: TPersistent<TAreas>;
+  AreAnyChanged: Boolean;
 
 procedure TAreas.Trace(Visitor: TVisitor);
 var
@@ -141,9 +162,44 @@ begin
       Result := TStorageArea.Create;
       Result.Origin := Origin;
       Result.Page := Page;
+      if (Page = nil) and Assigned(LoadLocalArea) then LoadLocalArea(Origin, Result.Keys, Result.Values);
       Insert(Result, List, Count);
     end;
   end;
+end;
+
+function HasLocalStorageChanges: Boolean;
+begin
+  Result := AreAnyChanged;
+end;
+
+procedure SaveLocalStorage(Save: TSaveLocalArea);
+var
+  A: TStorageArea;
+begin
+  AreAnyChanged := False;
+  if Areas.Obj = nil then Exit;
+  for A in Areas.Obj.List do
+    if A.IsChanged then
+    begin
+      A.IsChanged := False;
+      Save(A.Origin, A.Keys, A.Values);
+    end;
+end;
+
+procedure ClearLocalStorage;
+var
+  A: TStorageArea;
+begin
+  AreAnyChanged := False;
+  if Areas.Obj = nil then Exit;
+  for A in Areas.Obj.List do
+    if A.Page = nil then
+    begin
+      A.Keys := nil;
+      A.Values := nil;
+      A.IsChanged := False;
+    end;
 end;
 
 { From here on the two sessions go their own ways. }
@@ -174,6 +230,18 @@ begin
   Result := iStorage;
 end;
 
+{ The origin of a window, and behind it the site of the page in the address line if that is another one. }
+function StorageKeyOf(Window: TDOMWindow): UnicodeString;
+var
+  Asker: TCookieAsker;
+begin
+  Result := Window.Origin;
+  if (Window.Frame = nil) or (Window.Frame.Parent = nil) then Exit;
+  Asker := CookieAskerOf(Window);
+  if not Asker.TopPage.IsValid or (Asker.TopSite <> SiteOf(Asker.Initiator)) then
+    Result := Result + '^' + UTF8Decode(Asker.TopSite);
+end;
+
 { The object of a window. A script always gets the same one. }
 function StorageOf(Window: TDOMWindow; IsLocal: Boolean): TStorage;
 const
@@ -190,7 +258,7 @@ begin
     Page := Window.Frame.Top;
   Result := TStorage.Create;
   Result.Window := Window;
-  Result.Area := AreaOf(Window.Origin, Page);
+  Result.Area := AreaOf(StorageKeyOf(Window), Page);
   Window.Parts[kNames[IsLocal]] := Result;
 end;
 
@@ -236,6 +304,11 @@ var
 var
   F: TFrame;
 begin
+  if Area.Page = nil then
+  begin
+    Area.IsChanged := True;
+    AreAnyChanged := True;
+  end;
   Url := Window.Document.Url;
   { All pages that are open. }
   for F in Pages.Obj.Frames do

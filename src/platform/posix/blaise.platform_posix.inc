@@ -264,14 +264,19 @@ begin
   Result := (fpStat(Name, Info) = 0) and fpS_ISDIR(Info.st_mode);
 end;
 
-function PlatformMakeFolder(const Name: RawByteString): Boolean;
+function PlatformDeleteFile(const Name: RawByteString): Boolean;
+begin
+  Result := fpUnlink(Name) = 0;
+end;
+
+function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
 var
   I: SizeInt;
 begin
   { all of them from the outside in. Those that are there already do not mind }
   for I := 2 to Length(Name) do
     if Name[I] = '/' then fpMkDir(Copy(Name, 1, I - 1), &755);
-  fpMkDir(Name, &755);
+  if IsPrivate then fpMkDir(Name, &700) else fpMkDir(Name, &755);
   Result := IsFolder(Name);
 end;
 

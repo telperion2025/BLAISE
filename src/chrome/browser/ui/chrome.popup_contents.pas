@@ -178,6 +178,8 @@ begin
   Add(Result, 'Reload', 'reload');
   AddLine(Result);
   Add(Result, 'Select all', 'all');
+  AddLine(Result);
+  Add(Result, 'Delete cookies and stored data'#$2026, 'forget');
 end;
 
 function ItemsOfColors(const Current: UnicodeString): TPopupItems;

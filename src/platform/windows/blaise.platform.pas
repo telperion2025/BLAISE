@@ -59,8 +59,12 @@ type
 function PlatformFolder(const Name: RawByteString): TPlatformNames;
 { Writes a file anew. The old one stays as it was if that does not work. False then. }
 function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
-{ Makes a folder, and those that it is in. True if it is there afterwards. }
-function PlatformMakeFolder(const Name: RawByteString): Boolean;
+{ Makes a folder, and those that it is in. True if it is there afterwards. IsPrivate: nobody else who uses the computer
+  may look into it. }
+function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
+function PlatformDeleteFile(const Name: RawByteString): Boolean;
+{ Where a program keeps what it needs the next time. The folder may not be there yet. '' if it is not known. }
+function PlatformProfileFolder: RawByteString;
 { Where the files of the person are who uses this program, and where the program itself is. '' if it is not known. }
 function PlatformHome: RawByteString;
 function PlatformProgramFolder: RawByteString;
@@ -513,7 +517,19 @@ begin
   if not Result then DeleteFileW(PWideChar(Beside));
 end;
 
-function PlatformMakeFolder(const Name: RawByteString): Boolean;
+function PlatformDeleteFile(const Name: RawByteString): Boolean;
+begin
+  Result := DeleteFileW(PWideChar(PathOf(Name)));
+end;
+
+function PlatformProfileFolder: RawByteString;
+begin
+  Result := WithSlashes(Wide(PlatformEnv('LOCALAPPDATA')));
+  if Result <> '' then Result := Result + '/BLAISE';
+end;
+
+{ IsPrivate says nothing here: the folders of a person are closed to all others, and so is what is made in them }
+function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
 var
   Path: UnicodeString;
   Attributes: DWORD;

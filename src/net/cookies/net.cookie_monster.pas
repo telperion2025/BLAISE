@@ -67,6 +67,7 @@ type
   TCookieMonster = class
   private
     FCookies: TCookieList;
+    FChanges: Int64;
     procedure Remove(Index: SizeInt);
     procedure GarbageCollect(const Now: TTime; const Key: RawByteString);
   public
@@ -79,6 +80,10 @@ type
     { those that go along, in the order in which they are sent }
     function GetCookies(const Url: TGURL; const Options: TCookieOptions): TCookieList;
     procedure DeleteAll;
+    { Those of the last time, from net.persistent_cookie_store. Before there are any others. }
+    procedure Load(const List: TCookieList);
+    { grows each time that one of those that outlive the program comes, goes or changes }
+    property Changes: Int64 read FChanges;
     { all of them, for tests and settings }
     property Cookies: TCookieList read FCookies;
   end;
@@ -510,12 +515,19 @@ end;
 
 procedure TCookieMonster.Remove(Index: SizeInt);
 begin
+  if not FCookies[Index].Expires.is_null then Inc(FChanges);
   System.Delete(FCookies, Index, 1);
 end;
 
 procedure TCookieMonster.DeleteAll;
 begin
   FCookies := nil;
+  Inc(FChanges);
+end;
+
+procedure TCookieMonster.Load(const List: TCookieList);
+begin
+  FCookies := Copy(List);
 end;
 
 function TCookieMonster.SetCookie(const Url: TGURL; const Line: RawByteString; const Options: TCookieOptions;
@@ -570,7 +582,11 @@ begin
     Remove(Old);
   end;
   { to delete one, a server sets it once more with a time that is over }
-  if not New.IsExpired(New.LastAccess) then System.Insert(New, FCookies, MaxInt);
+  if not New.IsExpired(New.LastAccess) then
+  begin
+    System.Insert(New, FCookies, MaxInt);
+    if not New.Expires.is_null then Inc(FChanges);
+  end;
   GarbageCollect(New.LastAccess, KeyOf(New.Domain));
   Result := True;
 end;

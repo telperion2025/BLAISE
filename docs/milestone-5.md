@@ -67,7 +67,7 @@ What is not here: HTTP/3, proxies that speak SOCKS or TLS, scripts that choose a
 
 ## Cookies
 
-`net.cookie_monster` keeps them, with Chromium's rules: which hosts may set them for whom (public suffixes), `SameSite` with `Lax` as the rule for those that say nothing, `Secure`, `HttpOnly`, the prefixes `__Secure-` and `__Host-`, partitions, 180 for a host and 3,300 in all, and 400 days at most. They are in memory only, and gone when the program ends.
+`net.cookie_monster` keeps them, with Chromium's rules: which hosts may set them for whom (public suffixes), `SameSite` with `Lax` as the rule for those that say nothing, `Secure`, `HttpOnly`, the prefixes `__Secure-` and `__Host-`, partitions, 180 for a host and 3,300 in all, and 400 days at most. Since milestone 6 the browser keeps those that are meant to last, see [there](milestone-6.md).
 
 ## Packed content
 

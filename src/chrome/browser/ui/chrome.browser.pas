@@ -154,7 +154,7 @@ type
 implementation
 
 uses
-  Math, SysUtils, base.strings.string_view, blaise.platform, chrome.downloads, chrome.popup_contents,
+  Math, SysUtils, base.strings.string_view, blaise.platform, chrome.downloads, chrome.popup_contents, chrome.profile,
     ui.keycode_converter, url.gurl,
   blink.blob, blink.control_mouse, blink.element_geometry, blink.event_handler, blink.form_controls,
   blink.keyboard_event_manager, blink.selection, blink.session_history, net.stream_socket, network.url_loader,
@@ -266,8 +266,12 @@ begin
   { Something may have come while the window was asked for something else. The network does not know of that. }
   Current.Obj.ReadWindow;
   if Current.Obj.FEvents <> nil then Micros := 0;
+  SaveProfile;
   Left := Current.Obj.TimeToStep;
   if not Current.Obj.FHasTask and (Left >= 0) and ((Micros < 0) or (Left < Micros)) then Micros := Left;
+  { what pages want to have remembered is written even if nothing else happens }
+  Left := TimeToSaveProfile;
+  if (Left >= 0) and ((Micros < 0) or (Left < Micros)) then Micros := Left;
   WaitForPages(Micros);
   Current.Obj.ReadWindow;
   if Current.Obj.FHasTask or (Current.Obj.FEvents = nil) and (Current.Obj.TimeToStep <> 0) then Exit;
@@ -698,6 +702,17 @@ var
     Frame.Navigate(TGURL.Create(SV(UTF8Encode(Address))));
   end;
 
+  { it cannot be undone, so it asks first }
+  procedure ForgetAll;
+  var
+    Popup: TPopup;
+  begin
+    Popup := TPopup.CreateQuestion(kAsking, 'Delete cookies and stored data',
+      'You will be signed out of all pages, and they forget your settings.', '', 'Delete', 'Cancel');
+    Ask(Popup);
+    if Popup.Choice = 'yes' then ForgetProfile;
+  end;
+
 begin
   LookAround(Target, Link, Image);
   Window := WindowOf(Target);
@@ -713,7 +728,8 @@ begin
   else if Command = 'cut' then DoClipboardCommand(Window, kCutCommand)
   else if Command = 'copy' then DoClipboardCommand(Window, kCopyCommand)
   else if Command = 'paste' then DoClipboardCommand(Window, kPasteCommand)
-  else if Command = 'all' then SelectAll(Window);
+  else if Command = 'all' then SelectAll(Window)
+  else if Command = 'forget' then ForgetAll;
 end;
 
 { This runs within a script that has called alert(), or within the reading of an event. So none of the tasks of pages
@@ -1384,6 +1400,7 @@ begin
   OnIsNetworkBusy := WindowIsOpen;
   Layout;
   while not FIsClosed do RunTask;
+  SaveProfile(True);
 end;
 
 end.
