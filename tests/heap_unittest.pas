@@ -147,7 +147,9 @@ begin
     Before := HeapUsed;
     MakeList(200000);
     CollectGarbage;
-    EXPECT_TRUE(HeapUsed >= Before + 200000 * (24 + 16), 'all is there');
+    { Not compared with Before: a number on the stack may have kept something of an earlier test until then, and that
+      can go now. }
+    EXPECT_TRUE(HeapUsed >= 200000 * (24 + 16), 'all is there');
     EXPECT_TRUE(IsListGood(200000), 'the list is as before');
     Root[0] := 0;
     ClearStack;
