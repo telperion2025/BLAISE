@@ -50,6 +50,26 @@ begin
   Expect('bücher.de', 'https://bücher.de');
 end;
 
+{ what a page without a title is called }
+procedure Titles;
+  procedure Check(const Address: RawByteString; const Wanted: UnicodeString);
+  begin
+    EXPECT_EQ(UTF8Encode(Wanted), UTF8Encode(TitleForAddress(Address)), string(Address));
+  end;
+begin
+  Check('', '');
+  Check('https://www.foo.com/', 'foo.com');
+  Check('http://foo.com/a%20b?x=%2F#c', 'foo.com/a b?x=%2F#c');
+  Check('https://foo.com/b%C3%BCcher', 'foo.com/b'#$00FC'cher');
+  { no letters }
+  Check('https://foo.com/%FF%FE', 'foo.com/%FF%FE');
+  Check('https://foo.com/100%', 'foo.com/100%');
+  Check('file:///home/a/b%20c.txt?x=/y#/z', 'b c.txt');
+  Check('file:///home/a/', 'a');
+  Check('file:///', 'file:///');
+  Check('about:srcdoc', 'about:srcdoc');
+end;
+
 { and what is none is searched for }
 procedure Searches;
 begin
@@ -1144,6 +1164,7 @@ begin
   TEST('Downloads', 'FileNames', FileNames);
   TEST('Downloads', 'OrdinaryRequests', OrdinaryRequests);
   TEST('AutocompleteInput', 'Addresses', Addresses);
+  TEST('AutocompleteInput', 'Titles', Titles);
   TEST('AutocompleteInput', 'Searches', Searches);
   TEST('KeycodeConverter', 'Places', PlacesOfKeys);
   TEST('KeycodeConverter', 'Meanings', MeaningsOfKeys);

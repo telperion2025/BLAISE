@@ -227,7 +227,7 @@ function TTab.Title: UnicodeString;
 begin
   if IsDiscarded then Exit(OldTitle);
   Result := Widget.Frame.Window.Document.Title;
-  if Result = '' then Result := Address;
+  if Result = '' then Result := TitleForAddress(UTF8Encode(Address));
   if Result = '' then Result := 'New tab';
 end;
 

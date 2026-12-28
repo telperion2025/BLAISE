@@ -17,10 +17,15 @@ var
 { The address that is to be opened. '' if there is nothing in Text }
 function AddressFor(const Text: UnicodeString): RawByteString;
 
+{ What a page is called that has no title of its own: its address without "https://" and "www.", and with letters
+  instead of their numbers. Of a file it is the name alone. After NavigationEntryImpl::GetTitleForDisplay in
+  content/browser/renderer_host/navigation_entry_impl.cc }
+function TitleForAddress(const Address: RawByteString): UnicodeString;
+
 implementation
 
 uses
-  SysUtils, base.strings.string_view, blaise.platform, net.filename_util, net.ip_address,
+  Math, SysUtils, base.strings.string_view, blaise.platform, net.filename_util, net.ip_address,
     net.registry_controlled_domain, url.gurl, url.url_util;
 
 { Everything that has a meaning in an address, written so that it has none. }
@@ -96,6 +101,66 @@ begin
       else Exit('https://' + Typed);
   end;
   Result := SearchAddress + EscapedQuery(Typed);
+end;
+
+{ Text with its %20 as spaces, and with the letters outside of ASCII that were written as %XX. Everything else stays as
+  it is, because it could change the meaning: a %2F is not a slash. }
+function Readable(const Text: RawByteString): UnicodeString;
+var
+  Part: RawByteString;
+  I, Code: LongInt;
+begin
+  Part := '';
+  I := 1;
+  while I <= Length(Text) do
+  begin
+    { what cannot be read as a number is no %XX }
+    if (Text[I] = '%') and (I + 2 <= Length(Text)) then Code := StrToIntDef('$' + Copy(Text, I + 1, 2),
+      0) else Code := 0;
+    if (Code = 32) or (Code >= 128) then
+    begin
+      Part := Part + AnsiChar(Code);
+      Inc(I, 3);
+    end
+    else
+    begin
+      Part := Part + Text[I];
+      Inc(I);
+    end;
+  end;
+  Result := UTF8Decode(Part);
+  { those bytes were no letters after all }
+  if UTF8Encode(Result) <> Part then Result := UTF8Decode(Text);
+end;
+
+function TitleForAddress(const Address: RawByteString): UnicodeString;
+var
+  Url: TGURL;
+  Text: RawByteString;
+  Cut: LongInt;
+begin
+  Text := Address;
+  Url := TGURL.Create(SV(Address));
+  if Url.SchemeIsFile then
+  begin
+    { first what follows the path goes, because there may be slashes in it too }
+    Cut := Pos('?', Text);
+    if Cut = 0 then Cut := Pos('#', Text);
+    if (Cut > 0) and (Pos('#', Text) > 0) then Cut := Min(Cut, Pos('#', Text));
+    if Cut > 0 then Text := Copy(Text, 1, Cut - 1);
+    { a folder ends with a slash: then it is the name before it }
+    if (Length(Text) > Length('file:///')) and (Text[Length(Text)] = '/') then SetLength(Text, Length(Text) - 1);
+    Text := Copy(Text, LastDelimiter('/', Text) + 1, MaxInt);
+    if Text = '' then Text := Address;
+    Exit(Readable(Text));
+  end;
+  if Pos('https://', Text) = 1 then Text := Copy(Text, Length('https://') + 1, MaxInt)
+  else if Pos('http://', Text) = 1 then Text := Copy(Text, Length('http://') + 1, MaxInt)
+  else Exit(Readable(Text));
+  if Pos('www.', Text) = 1 then Text := Copy(Text, Length('www.') + 1, MaxInt);
+  { the slash of a page that is only a host says nothing }
+  if Pos('/', Text) = Length(Text) then SetLength(Text, Length(Text) - 1);
+  Result := Readable(Text);
 end;
 
 end.
