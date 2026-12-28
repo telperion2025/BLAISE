@@ -150,6 +150,17 @@ An SVG file that is used as a picture is a page of its own, and its style sheets
 
 What a script draws on a `<canvas>` was only there for scripts at first, and the page left its place empty. Now it is painted like a picture that is another one after each change, however many lines the script draws in between. A page of 900 by 500 pixels that is drawn anew all the time comes to 58 pictures a second with half of one core. `tests/live_picture.pas` compares pages with their scripts with Chromium: `tools/pictures.py --scripts`.
 
+## Real pages with their scripts
+
+`tools/sites.py --scripts` loads the 105 real pages of `tests/sites.txt` in both browsers, gives each two seconds after loading and compares the pictures. 79 are equal in every pixel. Of the others:
+
+- in two, sound or video players look different, as media cannot be played yet, and one has columns, which are not there yet;
+- in three something moves all the time, so the moment decides, and in one a script scrolls a menu before Chromium has loaded its fonts and after BLAISE has;
+- in one the test server gives another text for a missing file, and in three Chromium's mouse is somewhere else;
+- in the rest, single letters or shades of colour differ by so little that nobody sees it.
+
+Comparing them has shown two mistakes that the tests had not: the text did not hold still, and a transition shorter than the time between two frames began again and again.
+
 ## Files of this computer
 
 `file:///home/me/page.html` works in the line with the address, and so do `/home/me/page.html`, `~/page.html` and on Windows `C:\Users\me\page.html`. The program takes the name of a file or folder too: `blaise page.html`. A folder is shown as a list.

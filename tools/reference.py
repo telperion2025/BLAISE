@@ -205,18 +205,26 @@ class Chromium:
             if not c:
                 sys.exit('reference.py: Chromium has stopped')
             data += c
-        return json.loads(data)
+        m = json.loads(data)
+        # alert() and its like hold everything up until somebody presses the button. The answer is passed over
+        if m.get('method') == 'Page.javascriptDialogOpening':
+            self.n += 1
+            answer = {'id': self.n, 'method': 'Page.handleJavaScriptDialog', 'params': {'accept': True},
+                      'sessionId': m['sessionId']}
+            os.write(self.out, json.dumps(answer).encode() + b'\0')
+        return m
 
     def call(self, method, **params):
         self.n += 1
-        message = {'id': self.n, 'method': method, 'params': params}
+        own = self.n
+        message = {'id': own, 'method': method, 'params': params}
         if self.session:
             message['sessionId'] = self.session
         os.write(self.out, json.dumps(message).encode() + b'\0')
         # what the browser says by itself comes in between, and is passed over
         while True:
             m = self.read()
-            if m.get('id') == self.n:
+            if m.get('id') == own:
                 if 'error' in m:
                     sys.exit(f'reference.py: {method}: {m["error"]}')
                 return m['result']
