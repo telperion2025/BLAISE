@@ -313,6 +313,7 @@ var
   Entry: pDirent;
   Count: LongInt;
   Found: RawByteString;
+  Info: TStat;
 begin
   Result := nil;
   Folder := fpOpenDir(Name);
@@ -326,11 +327,28 @@ begin
     if Count = Length(Result) then SetLength(Result, 16 + 2 * Count);
     Result[Count].Name := Found;
     { this follows links }
-    Result[Count].IsFolder := IsFolder(Name + '/' + Found);
+    if fpStat(Name + '/' + Found, Info) = 0 then
+    begin
+      Result[Count].IsFolder := fpS_ISDIR(Info.st_mode);
+      if not Result[Count].IsFolder then Result[Count].Size := Info.st_size;
+      Result[Count].Modified := Info.st_mtime;
+    end;
     Inc(Count);
   until False;
   fpCloseDir(Folder^);
   SetLength(Result, Count);
+end;
+
+function PlatformFullName(const Name: RawByteString): RawByteString;
+var
+  Info: TStat;
+begin
+  if (Name = '') or (fpStat(Name, Info) <> 0) then Exit('');
+  if Name[1] = '/' then Exit(Name);
+  Result := fpGetCwd;
+  if Result = '' then Exit;
+  if Result[Length(Result)] <> '/' then Result := Result + '/';
+  Result := Result + Name;
 end;
 
 function PlatformHome: RawByteString;

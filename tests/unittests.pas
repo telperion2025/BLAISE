@@ -10,7 +10,8 @@ uses
   block_layout_algorithm_unittest, boringssl_unittest, boringssl_pki_unittest, boringssl_ssl_unittest, net_unittest,
   net_websockets_unittest,
   net_dns_unittest, net_http_unittest, net_spdy_unittest, net_cookies_unittest, net_session_unittest,
-  net_filter_unittest, brotli_unittest, browser_unittest, bytecode_array_writer_unittest, bytecode_generator_unittest,
+  net_filter_unittest, brotli_unittest, browser_unittest, file_url_unittest, bytecode_array_writer_unittest,
+    bytecode_generator_unittest,
   bytecode_register_optimizer_unittest, bytecodes_unittest, callback_unittest, cascade_layer_unittest,
   character_unittest, color_unittest, compositing_reason_finder_unittest, compression_utils_unittest,
   constant_array_builder_unittest, counter_style_unittest, css_if_parser_unittest, css_math_expression_node_unittest,
@@ -84,6 +85,7 @@ begin
   filters_unittest.RegisterTests;
   flat_tree_unittest.RegisterTests;
   browser_unittest.RegisterTests;
+  file_url_unittest.RegisterTests;
   flex_layout_algorithm_unittest.RegisterTests;
   font_description_unittest.RegisterTests;
   font_manager_unittest.RegisterTests;
@@ -116,6 +118,7 @@ begin
   page_fonts_unittest.RegisterTests;
   page_scripts_unittest.RegisterTests;
   browser_unittest.RegisterPageTests;
+  file_url_unittest.RegisterPageTests;
   scroll_animator_unittest.RegisterPageTests;
   paint_artifact_compositor_unittest.RegisterTests;
   parsing_unittest.RegisterTests;

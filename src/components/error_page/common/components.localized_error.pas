@@ -18,17 +18,19 @@ function ErrorPageFor(const Url: TGURL; Error: LongInt): RawByteString;
 implementation
 
 uses
-  SysUtils, net.net_errors;
+  SysUtils, net.net_errors, net.filename_util;
 
 type
   TExplanation = record
     Error: LongInt;
-    { with %s for the name of the server }
+    { with %s for the name of the server, or of the file }
     Title, Summary: RawByteString;
   end;
 
 const
-  kExplanations: array[0..14] of TExplanation = (
+  kExplanations: array[0..16] of TExplanation = (
+    (Error: ERR_FILE_NOT_FOUND; Title: 'There is no such file'; Summary: '<b>%s</b> is not there, or may not be read.'),
+    (Error: ERR_FILE_TOO_BIG; Title: 'This file is too big'; Summary: '<b>%s</b> is too big to be shown as a page.'),
     (Error: ERR_OUT_OF_MEMORY; Title: 'Not enough memory';
       Summary: 'This computer does not have enough memory for the page from <b>%s</b> together with all that is open. ' +
       'It may help to close other tabs.'),
@@ -64,7 +66,7 @@ end;
 
 function ErrorPageFor(const Url: TGURL; Error: LongInt): RawByteString;
 var
-  Title, Summary, Name: RawByteString;
+  Title, Summary, Name, Place: RawByteString;
   I: LongInt;
 begin
   Title := 'This site can''t be reached';
@@ -81,14 +83,17 @@ begin
       Title := kExplanations[I].Title;
       Summary := kExplanations[I].Summary;
     end;
+  { a file has no server, but a name }
+  Place := Url.Host;
+  if Url.SchemeIsFile and not FileURLToFilePath(Url, Place) then Place := Url.Spec;
   Name := 'ERR_FAILED';
   if Error <> 0 then Name := ErrorToShortString(Error);
-  Result := '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + Escaped(Url.Host) + '</title><style>' +
+  Result := '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + Escaped(Place) + '</title><style>' +
     'body{margin:14vh auto 0;max-width:600px;padding:0 24px;font:16px/1.5 system-ui,sans-serif;color:#5f6368}' +
     'h1{font-size:24px;font-weight:500;color:#202124;margin:0 0 16px}code{font-size:12px}' +
     'a{display:inline-block;margin-top:24px;padding:8px 18px;border-radius:18px;background:#0b57d0;color:#fff;' +
     'text-decoration:none}</style></head><body><h1>' + Title + '</h1><p>' +
-    StringReplace(Summary, '%s', Escaped(Url.Host), [rfReplaceAll]) + '</p><p><code>' + Name + '</code></p><a href="' +
+    StringReplace(Summary, '%s', Escaped(Place), [rfReplaceAll]) + '</p><p><code>' + Name + '</code></p><a href="' +
     StringReplace(Escaped(Url.Spec), '"', '&quot;', [rfReplaceAll]) + '">Try again</a></body></html>';
 end;
 

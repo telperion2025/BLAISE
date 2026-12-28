@@ -3,8 +3,7 @@
   Authors. Pascal version copyright (c) 2026 telperion2025. MIT licence, see licences/wuffs.txt.
 
   What is different here:
-  - All of a file is there from the beginning.
-  - Of one that moves only the first picture is read. }
+  - All of a file is there from the beginning. }
 unit wuffs.gif;
 
 {$mode delphi}{$H+}{$pointermath on}
@@ -14,6 +13,9 @@ interface
 uses SysUtils;
 
 type
+  { what becomes of a picture when the next one of a moving GIF comes }
+  TGifDisposal = (kGifKeep, kGifClear, kGifRestore);
+
   TGifDecoder = class
   private type
     { blue, green, red and alpha }
@@ -25,12 +27,20 @@ type
     FWidth, FHeight: LongInt;
     { where in it the first picture is }
     FLeft, FTop, FRight, FBottom: LongInt;
-    FPalette: TPalette;
+    { FCommon is that of the file, FPalette the one of the picture that is read }
+    FCommon, FPalette: TPalette;
+    { of the picture: in milliseconds, and what becomes of it afterwards }
+    FDuration: LongInt;
+    FDisposal: TGifDisposal;
+    { how often all of it is shown. 0: for ever }
+    FPlays: LongInt;
     FTransparentIndex: LongInt;
     function Has(Count: SizeInt): Boolean; inline;
     function TakeByte: Byte; inline;
     function TakeWord: LongInt; inline;
-    function ReadPalette(Flags: Byte): Boolean;
+    function ReadPalette(Flags: Byte; out Palette: TPalette): Boolean;
+    procedure ReadLoops;
+    function ReadStart: Boolean;
     function SkipBlocks: Boolean;
     function ReadExtension: Boolean;
     function JoinBlocks: TBytes;
@@ -41,6 +51,18 @@ type
     { Pixels are all 0, and Stride pixels from one line to the next. False if some of the picture is not there, or
       broken: then only what comes before that is drawn }
     function ReadPixels(Pixels: PLongWord; Stride: SizeInt): Boolean;
+    { passes over the pixels of a picture instead of reading them }
+    function SkipPixels: Boolean;
+    { after the pixels of one: goes to the next. False if there is none }
+    function NextPicture: Boolean;
+    { of the picture that is read }
+    property Left: LongInt read FLeft;
+    property Top: LongInt read FTop;
+    property Right: LongInt read FRight;
+    property Bottom: LongInt read FBottom;
+    property Duration: LongInt read FDuration;
+    property Disposal: TGifDisposal read FDisposal;
+    property Plays: LongInt read FPlays;
     property Width: LongInt read FWidth;
     property Height: LongInt read FHeight;
   end;
@@ -125,6 +147,7 @@ begin
   FData := Data;
   { no colour is transparent until one is named }
   FTransparentIndex := -1;
+  FPlays := 1;
 end;
 
 { are there so many bytes left? }
@@ -147,18 +170,18 @@ begin
 end;
 
 { colours that are not there are black }
-function TGifDecoder.ReadPalette(Flags: Byte): Boolean;
+function TGifDecoder.ReadPalette(Flags: Byte; out Palette: TPalette): Boolean;
 var
   Count, I: LongInt;
 begin
-  FillDWord(FPalette, Length(FPalette), $FF000000);
+  FillDWord(Palette, Length(Palette), $FF000000);
   { the flags tell the number of colours: 2 to 256 }
   Count := 2 shl (Flags and 7);
   Result := Has(Count * 3);
   if Result then
     for I := 0 to Count - 1 do
     begin
-      FPalette[I] := $FF000000 or LongWord(FData[FAt]) shl 16 or LongWord(FData[FAt + 1]) shl 8 or FData[FAt + 2];
+      Palette[I] := $FF000000 or LongWord(FData[FAt]) shl 16 or LongWord(FData[FAt + 1]) shl 8 or FData[FAt + 2];
       Inc(FAt, 3);
     end;
 end;
@@ -179,22 +202,55 @@ begin
   Result := False;
 end;
 
-{ all but the one that says which index is no colour is passed over }
+{ how often it is shown. Netscape came up with this, and gave it its name. Nothing is said of a GIF without it, so that
+  is shown once }
+procedure TGifDecoder.ReadLoops;
+const
+  kNames: array[0..1] of AnsiString = ('NETSCAPE2.0', 'ANIMEXTS1.0');
+var
+  Name: AnsiString;
+  Count: LongInt;
+begin
+  { a block of 11 bytes with the name, and one of 3 with the number }
+  if not Has(16) or (FData[FAt] <> 11) or (FData[FAt + 12] <> 3) or (FData[FAt + 13] <> 1) then
+    Exit;
+  SetString(Name, PAnsiChar(@FData[FAt + 1]), 11);
+  if (Name <> kNames[0]) and (Name <> kNames[1]) then
+    Exit;
+  { it is how often it is repeated after the first time. 0 stands for no end }
+  Count := FData[FAt + 14] or FData[FAt + 15] shl 8;
+  FPlays := 0;
+  if Count > 0 then
+    FPlays := Count + 1;
+end;
+
+{ all but the two for moving ones and the one that says which index is no colour is passed over }
 function TGifDecoder.ReadExtension: Boolean;
 const
   kGraphicControl = $F9;
+  kApplication = $FF;
 var
-  Flags: Byte;
+  Flags, Kind: Byte;
 begin
   if not Has(1) then
     Exit(False);
-  if TakeByte <> kGraphicControl then
+  Kind := TakeByte;
+  if Kind = kApplication then
+    ReadLoops;
+  if Kind <> kGraphicControl then
     Exit(SkipBlocks);
   if not Has(6) or (TakeByte <> 4) then
     Exit(False);
   Flags := TakeByte;
-  { how long it is shown }
-  TakeWord;
+  { how long it is shown, in hundredths of a second }
+  FDuration := TakeWord * 10;
+  { what becomes of it afterwards. 4 is a mistake that some programs make for 3 }
+  case (Flags shr 2) and 7 of
+    2: FDisposal := kGifClear;
+    3, 4: FDisposal := kGifRestore;
+  else
+    FDisposal := kGifKeep;
+  end;
   FTransparentIndex := TakeByte;
   { the lowest flag says whether there is one at all }
   if Flags and 1 = 0 then
@@ -203,11 +259,8 @@ begin
 end;
 
 function TGifDecoder.ReadInfo: Boolean;
-const
-  kExtension = $21;
-  kImage = $2C;
 var
-  Flags, Kind: Byte;
+  Flags: Byte;
 begin
   Result := False;
   { GIF87a or GIF89a }
@@ -222,10 +275,31 @@ begin
   { the colour of the background, which nobody minds, and how high a pixel is }
   TakeWord;
   { without a palette everything is black }
-  FillDWord(FPalette, Length(FPalette), $FF000000);
-  if (Flags and $80 <> 0) and not ReadPalette(Flags) then
+  FillDWord(FCommon, Length(FCommon), $FF000000);
+  if (Flags and $80 <> 0) and not ReadPalette(Flags, FCommon) then
     Exit;
-  { what stands before the first picture }
+  if not ReadStart then
+    Exit;
+  { a picture that is larger than the whole makes that larger. Later ones do not }
+  FWidth := Max(FWidth, FRight);
+  FHeight := Max(FHeight, FBottom);
+  Result := (FWidth > 0) and (FHeight > 0);
+end;
+
+{ what stands before the pixels of a picture. False if none comes }
+function TGifDecoder.ReadStart: Boolean;
+const
+  kExtension = $21;
+  kImage = $2C;
+var
+  Kind: Byte;
+begin
+  Result := False;
+  { these hold for one picture only }
+  FTransparentIndex := -1;
+  FDuration := 0;
+  FDisposal := kGifKeep;
+  FPalette := FCommon;
   repeat
     if not Has(1) then
       Exit;
@@ -240,10 +314,31 @@ begin
   FTop := TakeWord;
   FRight := FLeft + TakeWord;
   FBottom := FTop + TakeWord;
-  { a picture that is larger than the whole makes that larger }
-  FWidth := Max(FWidth, FRight);
-  FHeight := Max(FHeight, FBottom);
-  Result := (FWidth > 0) and (FHeight > 0);
+  Result := True;
+end;
+
+function TGifDecoder.NextPicture: Boolean;
+begin
+  Result := ReadStart;
+end;
+
+function TGifDecoder.SkipPixels: Boolean;
+var
+  Flags: Byte;
+begin
+  Result := False;
+  if not Has(1) then
+    Exit;
+  Flags := TakeByte;
+  { a palette of its own, with 3 bytes for each colour }
+  if Flags and $80 <> 0 then
+    Inc(FAt, 3 * (2 shl (Flags and 7)));
+  { how many bits the colours have, and the blocks }
+  Result := Has(1);
+  if not Result then
+    Exit;
+  TakeByte;
+  Result := SkipBlocks;
 end;
 
 { what is in the blocks up to the empty one, or as many of them as there are }
@@ -284,7 +379,7 @@ begin
     Exit;
   { a palette of its own takes the place of the common one }
   Flags := TakeByte;
-  if (Flags and $80 <> 0) and not ReadPalette(Flags) or not Has(1) then
+  if (Flags and $80 <> 0) and not ReadPalette(Flags, FPalette) or not Has(1) then
     Exit;
   { this colour stays transparent }
   if FTransparentIndex >= 0 then

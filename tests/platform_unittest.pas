@@ -442,11 +442,23 @@ begin
   begin
     EXPECT_EQ('some file', Names[0].Name);
     EXPECT_FALSE(Names[0].IsFolder);
+    EXPECT_EQ(6, Names[0].Size);
+    { just now, but the clock of a disk may be coarse }
+    EXPECT_TRUE(Abs(Names[0].Modified - PlatformTimeOfDay div 1000000) < 10, 'the time of the file');
   end;
   Names := PlatformFolder('/tmp/blaise-test');
   EXPECT_EQ(1, Length(Names));
   if Length(Names) = 1 then EXPECT_TRUE(Names[0].IsFolder);
   EXPECT_EQ(0, Length(PlatformFolder('/no/such/folder')));
+  { on Windows the drive comes in front }
+  EXPECT_EQ(Pos(kFolder + '/some file', PlatformFullName(kFolder + '/some file')) - 1,
+    Length(PlatformFullName(kFolder)) - Length(kFolder));
+  EXPECT_TRUE(PlatformFullName(kFolder) <> '');
+  EXPECT_EQ('', PlatformFullName('/no/such/folder'));
+  EXPECT_EQ('', PlatformFullName(''));
+  { the folder in which the test runs }
+  EXPECT_TRUE(PlatformFullName('.') <> '');
+  EXPECT_TRUE(PlatformFullName('.') <> '.');
 end;
 
 procedure RegisterTests;

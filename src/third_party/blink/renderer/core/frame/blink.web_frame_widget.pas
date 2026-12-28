@@ -79,7 +79,7 @@ uses
   blink.form_state,
   blink.fragment_painter,
   blink.keyboard_event_manager, blink.layout_object, blink.layout_style, blink.page_layout,
-  Math, SysUtils, blaise.platform, blink.paint_artifact, blink.style_engine;
+  Math, SysUtils, blaise.platform, blink.event_loop, blink.image, blink.paint_artifact, blink.style_engine;
 
 type
   Kw = TCSSValueID;
@@ -302,8 +302,16 @@ begin
   FPaintedWindow := nil;
 end;
 
+{ One of the pictures that were painted looks different by now. }
+procedure MovePictures(Window: TDOMWindow);
+begin
+  Window.PictureDue := 0;
+  Inc(Window.MarkVersion);
+end;
+
 procedure TWebFrameWidget.Paint(const Target: TSkPixmap);
 var
+  Wait: Double;
   Layout: TPageLayout;
   Artifact: TPaintArtifact;
   T0, T1, T2, T3, T4: Int64;
@@ -315,6 +323,8 @@ begin
   T2 := PlatformMicros;
   if Layout <> nil then
   begin
+    PictureTime := LoopTime / 1000000;
+    PictureWait := Infinity;
     Artifact := TPaintArtifact.Create;
     try
       PaintPage(Layout.View, Layout.Result_.Box, Layout.Engine.Images, Artifact, True);
@@ -335,6 +345,13 @@ begin
   FPaintedSheets := StyleSheetsVersion;
   FPaintedMoves := MovesOfAll(FFrame);
   FPaintedSize := TSize.Create(FFrame.Width, FFrame.Height);
+  if IsInfinite(PictureWait) then Exit;
+  { There are at most 60 pictures a second. Painting may take half of the time at most, so that something is left for all
+    others. }
+  Wait := Max(Max(PictureWait * 1000, 16.0), (PlatformMicros - T0) / 1000);
+  if (FFrame.Window.PictureDue > 0) and (FFrame.Window.PictureDue <= FFrame.Window.Now + Wait) then Exit;
+  FFrame.Window.PictureDue := FFrame.Window.Now + Wait;
+  FFrame.Window.Post(MovePictures, Wait);
 end;
 
 function TWebFrameWidget.ElementUnderMouse: TElement;

@@ -269,6 +269,8 @@ begin
   Result.HasBody := R.HasBody;
   Result.Origin := RawByteString(W.Origin);
   Result.Asker := CookieAskerOf(W);
+  { no files for scripts, whatever the page is }
+  Result.Asker.IsOfFile := False;
   { The usual: the page that asks. The rules for how much of it is told come later. }
   if R.Referrer = 'client' then
     Result.Referrer := PageThatAsks(W)

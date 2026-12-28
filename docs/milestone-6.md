@@ -67,7 +67,7 @@ For each frame there are two ways. A color, an opacity or a transform changes no
 
 One thing of Free Pascal cost some time here: `Max(0, X)` with a `Double` picks the version for `Single`, because of the `0`, and seven digits are left. `Max(0.0, X)` does not.
 
-Still missing: animations driven by scrolling (`animation-timeline`, `animation-range`), `@starting-style`, `computedStyleMap()`, and animations inside SVG pictures.
+Still missing: animations driven by scrolling (`animation-timeline`, `animation-range`), `@starting-style`, `computedStyleMap()`, and `<animate>` and its relatives in SVG.
 
 ## Scrolling
 
@@ -133,6 +133,20 @@ The heap for scripts gives whole megabytes that nobody uses back to the system (
 Between two such searches less may be added on a small computer than on a large one. `BLAISE_MACHINE=1000` lets a large computer behave as if it had 1,000 MB.
 
 Where the objects of JavaScript lie in a cage, as on macOS, an address is only how far into it something is. The collector cannot tell a number on the stack from an address, so it keeps what a number points at. The cage was filled from the bottom, just where small numbers and the lower halves of the program's own addresses point. It now begins at 2 GB, as on the other systems, and one collection gives back what it took two or more for.
+
+## Pictures that move
+
+GIF, PNG and WebP files may hold many pictures with a time for each. `blink.image_decoder` puts them together, as many of them only hold the part that changes. A picture decides for itself which one it shows when it is painted, and tells the page when it wants to be painted next (`NotePictureWait` in `blink.image`). So one that nobody sees costs nothing. If a page takes long to paint, its pictures skip some steps, so that half of the time is left for all else. What each step has to look like was taken from Chromium's own decoder.
+
+An SVG file that is used as a picture is a page of its own, and its style sheets may move things in it. It keeps its layout; if a step only changes how a shape is painted, turned or drawn along, nothing else in it is looked at. `<animate>` and its relatives are not there yet.
+
+103 of 105 pages of real sites look the same as in Chromium, point for point, when they are stopped at the same time.
+
+## Files of this computer
+
+`file:///home/me/page.html` works in the line with the address, and so do `/home/me/page.html`, `~/page.html` and on Windows `C:\Users\me\page.html`. The program takes the name of a file or folder too: `blaise page.html`. A folder is shown as a list.
+
+A page that is a file may show other files: pictures, scripts, style sheets, fonts, frames. Its scripts cannot read them, though. A page that somebody has saved from the web would otherwise be able to look through the whole computer and send away what it finds. Pages from the web cannot even show a file, and links to files do nothing there. All of that is as in Chromium. One thing is stricter: `file://server/share` leads nowhere on Windows either, since showing a picture from there could make the computer sign in at a foreign server.
 
 ## The browser's own parts are pages
 

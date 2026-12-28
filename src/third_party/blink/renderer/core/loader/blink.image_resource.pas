@@ -4,7 +4,9 @@
   copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
-  - A picture is there as soon as it is asked for. }
+  - A picture is there as soon as it is asked for.
+  - The clock of one that moves is in here too, after core/loader/resource and
+    platform/graphics/bitmap_image.cc. It only runs while somebody paints the picture. }
 unit blink.image_resource;
 {$mode delphi}{$H+}{$implicitexceptions off}
 
@@ -25,6 +27,31 @@ type
     class function Create(const AWidth, AHeight: Single): TNaturalSizing; static;
   end;
 
+  { the clock of a picture that moves, and its frames }
+  TMoviePlayer = class
+  private
+    FSource: TMovingImage;
+    { one for each frame. They stay as long as this, as somebody may have kept a list of what to draw. Only their pixels
+      come and go }
+    FFrames: array of TPaintImage;
+    { those that have pixels, the newest one last }
+    FReady: array of LongInt;
+    FNow: LongInt;
+    { how often the last frame was reached, and when the next one is to be seen. IsStarted once it was painted }
+    FRounds: LongInt;
+    FNext: Double;
+    FIsStarted: Boolean;
+    function GoesOn: Boolean;
+  public
+    { frees Source at the end }
+    constructor Create(Source: TMovingImage);
+    destructor Destroy; override;
+    { a frame has been drawn: others may have to go }
+    procedure NoteReady(Index: LongInt);
+    { which frame is to be seen at PictureTime }
+    function Current: TPaintImage;
+  end;
+
   TImageResource = class(TGarbageCollected)
   private
     FData: TBytes;
@@ -33,6 +60,9 @@ type
     FIsBroken: Boolean;
     { what comes of Data, once it is needed: as it is there, and turned }
     FRaw, FUpright: TPaintImage;
+    { nil if it does not move. WasOpened: that is known }
+    FMovie: TMoviePlayer;
+    FWasOpened: Boolean;
     { nil if it is none }
     FSvg: TGarbageCollected;
     procedure ReadSvg(const Fragment: RawByteString);
@@ -50,8 +80,8 @@ type
     { made of shapes, not of pixels }
     function IsDrawing: Boolean; inline;
     { for this size, which has the zoom of the page in it, if it can have any. nil if it cannot be drawn. It must not be
-      used longer than this }
-    function GetImage(const Size: TSizeF; Zoom: Single): IImage;
+      used longer than this. Of one that moves it is what is to be seen now, or with IsStill the first frame }
+    function GetImage(const Size: TSizeF; Zoom: Single; IsStill: Boolean = False): IImage;
     property Data: TBytes read FData;
     property Info: TImageInfo read FInfo;
     property Sizing: TNaturalSizing read FSizing;
@@ -104,6 +134,17 @@ type
     constructor Create(const Data: TBytes; const Info: TImageInfo);
   end;
 
+  { one of those that a moving picture is made of }
+  TFramePaintImage = class(TPaintImage)
+  private
+    FPlayer: TMoviePlayer;
+    FIndex: LongInt;
+  protected
+    function Decode(Width, Height: LongInt): ISkImage; override;
+  public
+    constructor Create(Player: TMoviePlayer; Index: LongInt);
+  end;
+
   { another one, turned as Orientation says }
   TTurnedPaintImage = class(TPaintImage)
   private
@@ -137,6 +178,102 @@ begin
   Result := nil;
   if DecodeImage(FData, FInfo, Width, Height, Bitmap) then
     Result := SkMakeImage(Bitmap);
+end;
+
+{ TFramePaintImage }
+
+constructor TFramePaintImage.Create(Player: TMoviePlayer; Index: LongInt);
+begin
+  inherited Create(Player.FSource.Width, Player.FSource.Height);
+  FPlayer := Player;
+  FIndex := Index;
+end;
+
+function TFramePaintImage.Decode(Width, Height: LongInt): ISkImage;
+begin
+  Result := nil;
+  if (Width <> Self.Width) or (Height <> Self.Height) then
+    Exit;
+  Result := SkMakeImage(FPlayer.FSource.Render(FIndex));
+  FPlayer.NoteReady(FIndex);
+end;
+
+{ TMoviePlayer }
+
+constructor TMoviePlayer.Create(Source: TMovingImage);
+var
+  I: LongInt;
+begin
+  inherited Create;
+  FSource := Source;
+  SetLength(FFrames, Source.Count);
+  for I := 0 to High(FFrames) do
+    FFrames[I] := TFramePaintImage.Create(Self, I);
+end;
+
+destructor TMoviePlayer.Destroy;
+var
+  I: LongInt;
+begin
+  for I := 0 to High(FFrames) do
+    FFrames[I].Free;
+  FSource.Free;
+  inherited;
+end;
+
+{ A small picture keeps all its frames, so that each is drawn only once. Of a large one there is room for some only. }
+procedure TMoviePlayer.NoteReady(Index: LongInt);
+const
+  kRoom = 16 * 1024 * 1024;
+  { the frame before may be on the screen still }
+  kLeast = 2;
+var
+  I: SizeInt;
+  Bytes: Int64;
+begin
+  for I := High(FReady) downto 0 do
+    if FReady[I] = Index then
+      Delete(FReady, I, 1);
+  Insert(Index, FReady, Length(FReady));
+  Bytes := Int64(FSource.Width) * FSource.Height * 4;
+  while (Length(FReady) > kLeast) and (Length(FReady) * Bytes > kRoom) do
+  begin
+    FFrames[FReady[0]].ForgetAll;
+    Delete(FReady, 0, 1);
+  end;
+end;
+
+{ is there anything to come after this frame? }
+function TMoviePlayer.GoesOn: Boolean;
+begin
+  Result := (FSource.Plays = 0) or (FRounds < FSource.Plays);
+end;
+
+{ As ImageAnimationController in Chromium's cc/trees/image_animation_controller.cc: a frame is to be seen when all before
+  it have had their time, however late the page was painted. }
+function TMoviePlayer.Current: TPaintImage;
+const
+  { it was not seen for so long that it just goes on from where it is, in seconds }
+  kTooLate = 300;
+begin
+  if not FIsStarted then
+  begin
+    FIsStarted := True;
+    FNext := PictureTime + FSource.Duration(0) / 1000;
+  end
+  else if PictureTime - FNext > kTooLate then
+    FNext := PictureTime + FSource.Duration(FNow) / 1000;
+  while GoesOn and (PictureTime >= FNext) do
+  begin
+    FNow := (FNow + 1) mod Length(FFrames);
+    FNext := FNext + FSource.Duration(FNow) / 1000;
+    { the last frame of the last round stays }
+    if FNow = High(FFrames) then
+      Inc(FRounds);
+  end;
+  if GoesOn then
+    NotePictureWait(FNext - PictureTime);
+  Result := FFrames[FNow];
 end;
 
 { TTurnedPaintImage }
@@ -232,16 +369,32 @@ begin
   if FUpright <> FRaw then
     FUpright.Free;
   FRaw.Free;
+  FMovie.Free;
   inherited;
 end;
 
 { Size and Zoom matter for drawings only, which are laid out anew for each size. }
-function TImageResource.GetImage(const Size: TSizeF; Zoom: Single): IImage;
+function TImageResource.GetImage(const Size: TSizeF; Zoom: Single; IsStill: Boolean): IImage;
+var
+  Moving: TMovingImage;
+  Frame: TPaintImage;
 begin
   if FSvg <> nil then
     Exit(TSVGImage(FSvg).GetImage(Size, Zoom));
   if FIsBroken or (FInfo.Kind = TImageKind.kUnknown) then
     Exit(nil);
+  if not FWasOpened and not IsStill then
+  begin
+    FWasOpened := True;
+    Moving := OpenMovingImage(FData, FInfo);
+    if Moving <> nil then
+      FMovie := TMoviePlayer.Create(Moving);
+  end;
+  if (FMovie <> nil) and not IsStill then
+  begin
+    Frame := FMovie.Current;
+    Exit(TBitmapImage.Create(Frame, Frame, 1, False));
+  end;
   if FRaw = nil then
   begin
     FRaw := TEncodedPaintImage.Create(FData, FInfo);

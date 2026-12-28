@@ -12,7 +12,7 @@ implementation
 
 uses
   SysUtils, Math, base.base64, base.strings.string_view, blaise.testing,
-  blink.image_decoder, blink.image_resource, skia.color, skia.pixmap;
+  blink.image_decoder, blink.image_resource, skia.color, skia.pixmap, zlib.zutil;
 
 { the tests write pictures as text }
 function Bytes(const Text: RawByteString): TBytes;
@@ -261,6 +261,93 @@ begin
   EXPECT_EQ(kOpaque9, LineOf(Bytes, 16, 16, 9));
 end;
 
+{ Pictures that move, of 5 by 4 pixels and with 5 frames each, in which a frame may be put over the last one, take its
+  place, or go back to the one before it. What each looks like is what the ImageDecoder of Chromium 150 says: the
+  numbers are check sums of the pixels as text. }
+procedure Moving;
+const
+  kGif = 'R0lGODlhBQAEAIIAAAAAAP8AAP//AAAA/wD/AAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwECAAAh+QQFBQAAACwAAAAABQAEAAAI' +
+    'EQADAAAgYCCBgQIBDEA4sGBAACH5BAkMAAAALAAAAAAFAAQAggAAAAD/AP//AAAA//8AAAAAAAAAAAAAAAgRAAEAECAwgEACAgcU' +
+    'FEgQQEAAIfkEDQAAAAAsAAAAAAUABACCAAAAAAD///8AAP8A/wAAAAAAAAAAAAAACBIAAQgAACAAQQIEDQIYQHBgwYAAIfkECR4A' +
+    'AAAsAAAAAAUABACCAAAA//8AAAD/AP8A/wAAAAAAAAAAAAAACBEAAwAAIGAggYECAQxAOLBgQAAh+QQFBwAAACwAAAAABQAEAIIA' +
+    'AAAAAP//AAAA/wD//wAAAAAAAAAAAAAIEQABAAggUIBAAgIHFBRIEEBAADs=';
+  kPng = 'iVBORw0KGgoAAAANSUhEUgAAAAUAAAAECAYAAABGM/VAAAAACGFjVEwAAAAFAAAAA9ikHtoAAAAaZmNUTAAAAAAAAAAFAAAABAAA' +
+    'AAAAAAAAAAEAFAAAligNwwAAACRJREFUeJxj+M/A8J8BCv7/R7AZGJA4yIoYGBj+NzBgk4FpBwCh3Q9yoNXkegAAABpmY1RMAAAA' +
+    'AQAAAAUAAAAEAAAAAAAAAAAAAwAZAQERXybzAAAAJWZkQVQAAAACeJxjYICC//8Z/jPAwX+GBgQTwYaoQ8j8RxaGcwASkwz1j5pO' +
+    'AgAAABpmY1RMAAAAAwAAAAUAAAAEAAAAAAAAAAAAAQDIAgEhb6q+AAAAKGZkQVQAAAAEeJxVyzEOACAMw8B7Oj93NyiZLFsB5bjr' +
+    'cWSVVmnr7z42hw31GscMkQAAABpmY1RMAAAABQAAAAUAAAAEAAAAAAAAAAAAAwAKAABhf5ueAAAAJ2ZkQVQAAAAGeJxj+P+f4T8D' +
+    'HPxHsP8zICTQFDE0MOCQ+c/AwMAAAOSaEHH1Wp0VAAAAGmZjVEwAAAAHAAAABQAAAAQAAAAAAAAAAAAHAGQBAVU8CUoAAAAkZmRB' +
+    'VAAAAAh4nGNggIP//xFMBoYGJOEGJEUM/5EUIXQgawcA7akL9oUVDRwAAAAASUVORK5CYII=';
+  kWebp = 'UklGRrwBAABXRUJQVlA4WAoAAAASAAAABAAAAwAAQU5JTQYAAAAAAAAAAwBBTk1GRgAAAAAAAAAAAAQAAAMAADIAAAJWUDhMLQAA' +
+    'AC8EwAAQJyAQSNofeo35FxAU+T+agKDoOdMD+FUZMMg2cqyfiTzKRfQ/mpfTAABBTk1GTAAAAAAAAAAAAAQAAAMAAHgAAAJWUDhM' +
+    'MwAAAC8EwAAQLyAQSNofeg0BQZH/owkIivwfTUBQ9JzpAXOjWwwUtG3DxtwdHoOwiP6HlfPGAgBBTk1GTAAAAAAAAAAAAAQAAAMA' +
+    'AAUAAAJWUDhMNAAAAC8EwAAQLyAQSNofeg0BQZH/owkIivwfTUBQ9JzpAfynbmmgoG0bNpae8SiURfQ/hjjyDAFBTk1GRgAAAAAA' +
+    'AAAAAAQAAAMAACwBAAJWUDhMLgAAAC8EwAAQJyAQSNofeo35FxAU+T+agKDoOdMD5pwZMMg2cq73/yCH8BH9j6t34gpBTk1GTAAA' +
+    'AAAAAAAAAAQAAAMAAEYAAAJWUDhMMwAAAC8EwAAQLyAQSNofeg0BQZH/owkIivwfTUBQ9JzpAfaoWxooaNuGjbk7PAZlEf0PLeet' +
+    'BgA=';
+
+  { for each frame how long it is shown and the sum. Then how often all is shown }
+  function FramesOf(const Text: RawByteString): string;
+  var
+    Coded: RawByteString;
+    Data: TBytes;
+    Info: TImageInfo;
+    Movie: TMovingImage;
+
+    function SumOf(Index: LongInt): string;
+    var
+      Bitmap: TSkBitmap;
+      Pixels: AnsiString;
+      X, Y: LongInt;
+    begin
+      Bitmap := Movie.Render(Index);
+      Pixels := '';
+      for Y := 0 to 3 do
+        for X := 0 to 4 do
+          Pixels := Pixels + IntToHex(Bitmap.Pixmap.Addr32(X, Y)^, 8) + ' ';
+      Result := IntToHex(crc32(0, @Pixels[1], Length(Pixels) - 1), 8);
+    end;
+
+  var
+    I: LongInt;
+  begin
+    EXPECT_TRUE(Base64Decode(SV(Text), Coded));
+    Data := Bytes(Coded);
+    EXPECT_TRUE(ReadImageInfo(Data, Info));
+    Movie := OpenMovingImage(Data, Info);
+    if Movie = nil then
+      Exit('it does not move');
+    Result := '';
+    for I := 0 to Movie.Count - 1 do
+      Result := Result + IntToStr(Movie.Duration(I)) + ' ' + SumOf(I) + ', ';
+    Result := Result + IntToStr(Movie.Plays);
+    { going back means to begin again }
+    EXPECT_EQ(SumOf(3), Copy(Result, Pos('300 ', Result) + 4, 8));
+    EXPECT_EQ(SumOf(1), Copy(Result, Pos('120 ', Result) + 4, 8));
+    Movie.Free;
+  end;
+
+  { one frame only }
+  function Moves(const Text: RawByteString): Boolean;
+  var
+    Info: TImageInfo;
+    Movie: TMovingImage;
+  begin
+    ReadImageInfo(Bytes(Text), Info);
+    Movie := OpenMovingImage(Bytes(Text), Info);
+    Result := Movie <> nil;
+    Movie.Free;
+  end;
+
+begin
+  { 0 and 5 milliseconds stand for a tenth of a second. In a GIF the first time does not count as a repetition }
+  EXPECT_EQ('50 90405542, 120 3FEC6221, 100 31E684DD, 300 CB7A8900, 70 36EF051D, 3', FramesOf(kGif));
+  EXPECT_EQ('50 7BC37432, 120 74DA2787, 100 DA7584E5, 300 9D1C214A, 70 F3180DF7, 3', FramesOf(kPng));
+  EXPECT_EQ('50 7BC37432, 120 526B1C85, 100 DA7584E5, 300 9D1C214A, 70 3376638D, 3', FramesOf(kWebp));
+  EXPECT_FALSE(Moves('GIF89a'#6#0#5#0#129#0#0#255#0#0#0#255#0#0#0#255#9#9#9'!'#249#4#1#0#0#3#0','#1#0#0#0#5#0#5#0'@'#2 +
+    #10#132#29#153#194#28'2@'#136'o'#20#0';'));
+end;
+
 procedure RegisterTests;
 begin
   TEST('ImageDecoder', 'Sizes', Sizes);
@@ -268,6 +355,7 @@ begin
   TEST('ImageDecoder', 'Svg', Svg);
   TEST('ImageDecoder', 'Png', Png);
   TEST('ImageDecoder', 'Gif', Gif);
+  TEST('ImageDecoder', 'Moving', Moving);
   TEST('ImageDecoder', 'Bmp', Bmp);
   TEST('ImageDecoder', 'Jpeg', Jpeg);
   TEST('ImageDecoder', 'Webp', Webp);

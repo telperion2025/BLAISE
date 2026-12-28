@@ -162,6 +162,11 @@ begin
   Data := PaintOf(AnObject);
   if (AnObject.SVG = nil) or (Data = nil) then
     Exit;
+  { A layer that nothing shows of would only cost time: Skia does not draw it either. Drawings that move often have many
+    parts that wait for their turn like this. }
+  if (AnObject.Style.Opacity * 255 < 1) and (AnObject.Style.MixBlendMode = Kw.kNormal) and
+    not (AnObject.SVG.Kind in [TSVGKind.kText, TSVGKind.kForeignObject]) then
+    Exit;
   Before := FArtifact.State;
   ContextPaints := FContextPaints;
   case AnObject.SVG.Kind of

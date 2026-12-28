@@ -727,6 +727,8 @@ var
   var
     Frame: TFrame;
   begin
+    { the same rule as for a link that is clicked }
+    if TGURL.Create(SV(UTF8Encode(Address))).SchemeIsFile and not Window.IsOfFile then Exit;
     Frame := NewPage;
     Frame.IsInBackground := True;
     Frame.Navigate(TGURL.Create(SV(UTF8Encode(Address))));

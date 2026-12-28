@@ -20,7 +20,8 @@ function AddressFor(const Text: UnicodeString): RawByteString;
 implementation
 
 uses
-  SysUtils, base.strings.string_view, net.ip_address, net.registry_controlled_domain, url.gurl, url.url_util;
+  SysUtils, base.strings.string_view, blaise.platform, net.filename_util, net.ip_address,
+    net.registry_controlled_domain, url.gurl, url.url_util;
 
 { Everything that has a meaning in an address, written so that it has none. }
 function EscapedQuery(const Text: RawByteString): RawByteString;
@@ -48,6 +49,20 @@ begin
     (GetRegistryLength(Url, EXCLUDE_UNKNOWN_REGISTRIES, INCLUDE_PRIVATE_REGISTRIES) <> kNoRegistryLength);
 end;
 
+{ Is it the name of a file or folder, written from the root on or from the folder of the person? }
+function LooksLikePath(var Typed: RawByteString): Boolean;
+begin
+  if ((Typed = '~') or (System.Copy(Typed, 1, 2) = '~/')) and (PlatformHome <> '') then
+    Typed := PlatformHome + System.Copy(Typed, 2, Length(Typed));
+  Result := Typed[1] = '/';
+  {$ifdef WINDOWS}
+  { C:\ or C:/, or only C: }
+  if (Length(Typed) >= 2) and (Typed[1] in ['A'..'Z', 'a'..'z']) and (Typed[2] = ':') and
+    ((Length(Typed) = 2) or (Typed[3] in ['/', '\'])) then
+    Result := True;
+  {$endif}
+end;
+
 function AddressFor(const Text: UnicodeString): RawByteString;
 var
   Typed, Host: RawByteString;
@@ -62,6 +77,9 @@ begin
   if Url.IsValid and (Url.SchemeIsHTTPOrHTTPS and (Pos('://', Typed) > 0) or Url.SchemeIs('about') or
     Url.SchemeIs('data') or Url.SchemeIs('blob') or Url.SchemeIs('javascript')) then
     Exit(Typed);
+  { something on this computer }
+  if Url.IsValid and Url.SchemeIsFile then Exit(Url.Spec);
+  if LooksLikePath(Typed) then Exit(FilePathToFileURL(Typed).Spec);
   { a question mark in front says that it is to be searched for }
   if Typed[1] = '?' then Exit(SearchAddress + EscapedQuery(RawByteString(Trim(System.Copy(Typed, 2, Length(Typed))))));
   { the name of a server ends where something else begins, and has no spaces }

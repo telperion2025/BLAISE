@@ -22,7 +22,7 @@ uses
   page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom,
     blink.element_geometry,
   blink.core_initializer, blink.event_handler, blink.focus_controller, blink.form_state, blink.keyboard_event_manager,
-  blink.local_frame,
+  blink.event_loop, blink.local_frame, blink.qualified_name,
   blink.selection, blink.shadow_elements, blink.text_finder,
   blink.web_frame_widget,
   skia.blend_mode, skia.canvas, skia.color, skia.image, skia.image_shader, skia.paint, skia.pixmap, skia.rect,
@@ -810,6 +810,64 @@ begin
   EXPECT_FALSE(B.NeedsPaint);
 end;
 
+{ A page with a picture that moves is painted again when the next frame of that is due. Once nobody sees the picture the
+  page rests. }
+procedure MovingPictures;
+const
+  { red and lime by turns, 40 milliseconds each }
+  kGif = 'R0lGODlhAQABAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQABAAAACwAAAAAAQABAAAIBAABBAQAIfkEAQQA' +
+    'AQAsAAAAAAEAAQCBAP8AAAAAAAAAAAAACAQAAQQEADs=';
+var
+  Frame: TFrame;
+  Widget: TWebFrameWidget;
+  Pixels: TSkBitmap;
+  Began: Int64;
+  Reds, Limes: LongInt;
+begin
+  PrepareCore;
+  Frame := TFrame.Create(nil, nil, '');
+  Frame.LeaveGroup;
+  Frame.Window.Document.ReplaceAll(nil);
+  OpenDocument(Frame.Window);
+  Frame.Window.Parser.Append('<!DOCTYPE html><style>html{background:url(data:image/gif;base64,' + kGif + ')}</style>');
+  Frame.Window.Parser.Finish;
+  Widget := TWebFrameWidget.Create(Frame);
+  Widget.Resize(20, 20);
+  Pixels.Allocate(20, 20);
+  Reds := 0;
+  Limes := 0;
+  Began := LoopTime;
+  { as the browser does it: paint if something has changed, and do what is to be done }
+  while (LoopTime - Began < 5000000) and (Reds + Limes < 6) do
+  begin
+    if Widget.NeedsPaint then
+    begin
+      Widget.Paint(Pixels.Pixmap);
+      case Pixels.Pixmap.Addr32(5, 5)^ of
+        $FFFF0000: Inc(Reds);
+        $FF00FF00: Inc(Limes);
+      end;
+    end;
+    RunTask;
+  end;
+  EXPECT_TRUE(Reds >= 1);
+  EXPECT_TRUE(Limes >= 1);
+  EXPECT_EQ(6, Reds + Limes);
+  { now there is none }
+  Frame.Window.Document.DocumentElement.SetAttribute(TQualifiedName(kStyleAttr),
+    TAtomicString.Create('background:none'));
+  Widget.Paint(Pixels.Pixmap);
+  Began := LoopTime;
+  while LoopTime - Began < 100000 do
+  begin
+    if Widget.NeedsPaint then
+      Widget.Paint(Pixels.Pixmap);
+    RunTask;
+  end;
+  EXPECT_FALSE(Widget.NeedsPaint);
+  EXPECT_TRUE(Frame.Window.PictureDue = 0);
+end;
+
 { A part of a picture that is put down on whole pixels is copied, with what is transparent left out. }
 procedure PartsOfPictures;
 var
@@ -953,6 +1011,7 @@ begin
   TEST('WebFrameWidget', 'LargerPages', LargerPages);
   TEST('WebFrameWidget', 'OnlyWhatHasChanged', OnlyWhatHasChanged);
   TEST('WebFrameWidget', 'PartsOfPictures', PartsOfPictures);
+  TEST('WebFrameWidget', 'MovingPictures', MovingPictures);
   TEST('TextFinder', 'FindInPage', FindInPage);
 end;
 

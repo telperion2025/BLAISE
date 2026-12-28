@@ -52,10 +52,15 @@ type
     { without the folder }
     Name: RawByteString;
     IsFolder: Boolean;
+    { in bytes, and when somebody wrote into it last, in seconds since 1970. 0 if that is not known }
+    Size, Modified: Int64;
   end;
   TPlatformNames = array of TPlatformName;
 { What is in a folder, in no order. Empty if there is no such folder. }
 function PlatformFolder(const Name: RawByteString): TPlatformNames;
+{ The name of a file or folder as it is from everywhere, with / between its parts. Name may also count from the folder
+  in which the program was started. '' if there is no such thing. }
+function PlatformFullName(const Name: RawByteString): RawByteString;
 { Writes a file anew. The old one stays as it was if that does not work. False then. }
 function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
 { Makes a folder, and those that it is in. True if it is there afterwards. IsPrivate: nobody else who uses the computer
@@ -318,12 +323,21 @@ begin
   Result := PlatformEnv('TZ');
 end;
 
+function IsFolder(const Name: RawByteString): Boolean;
+var
+  Info: TStat;
+begin
+  Result := (stat(Name, Info) = 0) and ((Info.st_mode and S_IFMT) = S_IFDIR);
+end;
+
 function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
 const
   kFirstRead = 64 * 1024;
 var h, Got, Size: LongInt;
 begin
   Bytes := '';
+  { this system would let a folder be read, as the list that it is on the disk }
+  if IsFolder(Name) then Exit(False);
   { the system knows no longer names }
   if Length(Name) > 255 then Exit(False);
   h := fdopen(Name, O_RDONLY);
@@ -350,6 +364,7 @@ var
   h, Got, Size: LongInt;
 begin
   Bytes := '';
+  if IsFolder(Name) then Exit(False);
   h := fdopen(Name, O_RDONLY);
   if h < 0 then Exit(False);
   Size := 0;
@@ -389,13 +404,6 @@ begin
   if not Result then unlink(Name + '.new');
 end;
 
-function IsFolder(const Name: RawByteString): Boolean;
-var
-  Info: TStat;
-begin
-  Result := (stat(Name, Info) = 0) and ((Info.st_mode and S_IFMT) = S_IFDIR);
-end;
-
 function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
 var
   I: SizeInt;
@@ -412,6 +420,7 @@ var
   Folder: TDir;
   Entry: ShortString;
   Number, Kind, Count: LongInt;
+  Info: TStat;
 begin
   Result := nil;
   if not opendir(Name, Folder) then Exit;
@@ -421,11 +430,29 @@ begin
     if (Entry = '.') or (Entry = '..') then Continue;
     if Count = Length(Result) then SetLength(Result, 16 + 2 * Count);
     Result[Count].Name := Entry;
-    Result[Count].IsFolder := IsFolder(Name + '/' + Entry);
+    if stat(Name + '/' + Entry, Info) = 0 then
+    begin
+      Result[Count].IsFolder := (Info.st_mode and S_IFMT) = S_IFDIR;
+      if not Result[Count].IsFolder then Result[Count].Size := Info.st_size;
+      { as unsigned, like all times of this system }
+      Result[Count].Modified := LongWord(Info.st_mtime);
+    end;
     Inc(Count);
   end;
   closedir(Folder);
   SetLength(Result, Count);
+end;
+
+function PlatformFullName(const Name: RawByteString): RawByteString;
+var
+  Info: TStat;
+begin
+  if (Name = '') or (stat(Name, Info) <> 0) then Exit('');
+  if Name[1] = '/' then Exit(Name);
+  Result := getcwd;
+  if Result = '' then Exit;
+  if Result[Length(Result)] <> '/' then Result := Result + '/';
+  Result := Result + Name;
 end;
 
 function PlatformDeleteFile(const Name: RawByteString): Boolean;

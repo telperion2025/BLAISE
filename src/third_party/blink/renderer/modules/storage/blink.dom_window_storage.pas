@@ -236,6 +236,8 @@ var
   Asker: TCookieAsker;
 begin
   Result := Window.Origin;
+  { Without a sandbox IsNobodys has let it through. }
+  if Window.IsOfFile then Result := 'file://';
   if (Window.Frame = nil) or (Window.Frame.Parent = nil) then Exit;
   Asker := CookieAskerOf(Window);
   if not Asker.TopPage.IsValid or (Asker.TopSite <> SiteOf(Asker.Initiator)) then

@@ -53,6 +53,8 @@ type
     function Image: ISkImage;
     { Src, a part of it, made smaller }
     function Scaled(const Src: TSkIRect; Width, Height: LongInt): ISkImage;
+    { lets go of all pixels. They are made again when they are needed }
+    procedure ForgetAll;
     { no other picture has this number }
     property UniqueID: QWord read FUniqueID;
     property Width: LongInt read FWidth;
@@ -200,6 +202,12 @@ begin
   if FImage = nil then
     FImage := Decode(FWidth, FHeight);
   Result := FImage;
+end;
+
+procedure TPaintImage.ForgetAll;
+begin
+  FImage := nil;
+  FScaled := nil;
 end;
 
 procedure TPaintImage.Forget(const Src: TSkIRect; Width, Height: LongInt);

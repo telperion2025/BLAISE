@@ -505,7 +505,8 @@ begin
   Result := nil;
   if (Resource = nil) or Resource.IsBroken then
     Exit;
-  Image := Resource.GetImage(TSizeF.Create(Width, Height), 1);
+  { of one that moves the first frame, as the standard says }
+  Image := Resource.GetImage(TSizeF.Create(Width, Height), 1, True);
   if Image = nil then
     Exit;
   Size := Image.Size;

@@ -23,16 +23,58 @@ type
     Orientation: LongInt;
   end;
 
+  { one picture of a moving one: where it is, how long it is shown in milliseconds, what becomes of its place afterwards,
+    and whether it is put over what is there instead of taking its place }
+  TFrameEnd = (kStays, kClears, kRestores);
+  TMovingFrame = record
+    Left, Top, Width, Height: LongInt;
+    Duration: LongInt;
+    End_: TFrameEnd;
+    IsOver: Boolean;
+  end;
+
+  { A picture that moves. Each of its pictures may be only what has changed since the one before, so to show one all
+    before it are needed. }
+  TMovingImage = class
+  private
+    FWidth, FHeight, FPlays: LongInt;
+    FFrames: array of TMovingFrame;
+    { FCanvas is how it looks with the frame FDrawn, or -1 if there is none yet. FBefore is what was there before that
+      frame, if that is to come back }
+    FCanvas, FBefore: TSkBitmap;
+    FDrawn: LongInt;
+    procedure Add(const Frame: TMovingFrame);
+    procedure DrawNext;
+  protected
+    { begins with the first one again }
+    procedure Restart; virtual; abstract;
+    { the pixels of the next one, multiplied by alpha, into Part, which is as large as the frame and empty }
+    procedure ReadNext(const Part: TSkPixmap); virtual; abstract;
+  public
+    function Count: LongInt;
+    property Width: LongInt read FWidth;
+    property Height: LongInt read FHeight;
+    { in milliseconds }
+    function Duration(Index: LongInt): LongInt;
+    { how it looks with this one }
+    function Render(Index: LongInt): TSkBitmap;
+    { how often all of it is shown. 0: for ever }
+    property Plays: LongInt read FPlays;
+  end;
+
 { False if it is no picture, or a broken one }
 function ReadImageInfo(const Data: TBytes; out Info: TImageInfo): Boolean;
 { its pixels, not yet turned. Of one that moves the first picture; of one that breaks off what comes before. False if
   there is nothing to be shown, or if it cannot be made of Width by Height at once. In its own size it can }
 function DecodeImage(const Data: TBytes; const Info: TImageInfo; Width, Height: LongInt;
   out Bitmap: TSkBitmap): Boolean;
+{ nil if it does not move }
+function OpenMovingImage(const Data: TBytes; const Info: TImageInfo): TMovingImage;
 
 implementation
 
-uses jpeg.decoder, png.decoder, webp.demux, wuffs.gif, skia.color, skia.color_space, skia.icc, blink.bmp_image_reader;
+uses Math, jpeg.decoder, png.decoder, webp.demux, wuffs.gif, skia.color, skia.color_space, skia.icc,
+  blink.bmp_image_reader;
 
 const
   { Chromium does not draw larger ones }
@@ -168,39 +210,49 @@ begin
   end;
 end;
 
+{ the pixels of the picture that the decoder is at, with their colours as they should be }
+procedure ReadPngPixels(Decoder: TPngDecoder; const Pixels: TSkPixmap);
+var
+  Profile: TSkIccProfile;
+  Space: TSkColorSpace;
+  HasProfile, HasSpace: Boolean;
+  Stride: SizeInt;
+begin
+  { broken profiles are ignored }
+  HasProfile := (Decoder.Profile <> nil) and Profile.Read(Decoder.Profile);
+  { a profile for gray in a picture with colors }
+  if HasProfile and Profile.IsGray and not (Decoder.ColorType in [kPngGray, kPngGrayAlpha]) then
+  begin
+    { it cannot be meant }
+    HasProfile := False;
+    HasSpace := False;
+  end
+  else
+    { without a profile there may be a gamma or primaries }
+    HasSpace := not HasProfile and Decoder.ColorSpace(Space);
+  { it would change nothing }
+  HasProfile := HasProfile and not Profile.IsNearly(TSkColorSpace.SRGB);
+  { the decoder counts from the corner of the whole. One of a moving picture is in Pixels by itself }
+  Stride := Pixels.RowBytes div 4;
+  { multiplied by alpha now, or after the colors are right }
+  Decoder.ReadPixels(PLongWord(Pixels.Addr32(0, 0)) - Decoder.FrameTop * Stride - Decoder.FrameLeft, Stride,
+    not HasProfile and not HasSpace);
+  if HasProfile then
+    ApplyProfile(Pixels, Profile)
+  else if HasSpace then
+    SkConvertToSRGB(Pixels, Space);
+end;
+
 { all of the picture, in its own size }
 procedure DecodePng(const Data: TBytes; var Bitmap: TSkBitmap);
 var
   Decoder: TPngDecoder;
-  Profile: TSkIccProfile;
-  Space: TSkColorSpace;
-  HasProfile, HasSpace: Boolean;
 begin
   Decoder := TPngDecoder.Create(Data);
   if Decoder.ReadInfo then
   begin
-    { broken profiles are ignored }
-    HasProfile := (Decoder.Profile <> nil) and Profile.Read(Decoder.Profile);
-    { a profile for gray in a picture with colors }
-    if HasProfile and Profile.IsGray and not (Decoder.ColorType in [kPngGray, kPngGrayAlpha]) then
-    begin
-      { it cannot be meant }
-      HasProfile := False;
-      HasSpace := False;
-    end
-    else
-      { without a profile there may be a gamma or primaries }
-      HasSpace := not HasProfile and Decoder.ColorSpace(Space);
-    { it would change nothing }
-    HasProfile := HasProfile and not Profile.IsNearly(TSkColorSpace.SRGB);
     Bitmap.Allocate(Decoder.Width, Decoder.Height);
-    { multiplied by alpha now, or after the colors are right }
-    Decoder.ReadPixels(PLongWord(Bitmap.Pixmap.Addr32(0, 0)), Bitmap.Pixmap.RowBytes div 4,
-      not HasProfile and not HasSpace);
-    if HasProfile then
-      ApplyProfile(Bitmap.Pixmap, Profile)
-    else if HasSpace then
-      SkConvertToSRGB(Bitmap.Pixmap, Space);
+    ReadPngPixels(Decoder, Bitmap.Pixmap);
   end;
   Decoder.Free;
 end;
@@ -562,6 +614,337 @@ begin
   end;
   { some decoders leave nothing after a mistake }
   Result := not Bitmap.IsEmpty;
+end;
+
+{ ---- pictures that move ----------------------------------------------------------- }
+
+type
+  TMovingGif = class(TMovingImage)
+  private
+    FData: TBytes;
+    FDecoder: TGifDecoder;
+    { the pixels of the picture that comes next were not read yet }
+    FIsAtPixels: Boolean;
+  protected
+    procedure Restart; override;
+    procedure ReadNext(const Part: TSkPixmap); override;
+  public
+    constructor Create(const Data: TBytes);
+    destructor Destroy; override;
+  end;
+
+  TMovingPng = class(TMovingImage)
+  private
+    FData: TBytes;
+    FDecoder: TPngDecoder;
+    FIsAtPixels: Boolean;
+  protected
+    procedure Restart; override;
+    procedure ReadNext(const Part: TSkPixmap); override;
+  public
+    constructor Create(const Data: TBytes);
+    destructor Destroy; override;
+  end;
+
+  TMovingWebp = class(TMovingImage)
+  private
+    FDemuxer: TWebpDemuxer;
+    FNext: LongInt;
+  protected
+    procedure Restart; override;
+    procedure ReadNext(const Part: TSkPixmap); override;
+  public
+    constructor Create(const Data: TBytes);
+    destructor Destroy; override;
+  end;
+
+{ TMovingImage }
+
+{ A frame may say that it is far larger than the whole. Such a one ends the list, as no program makes them. }
+procedure TMovingImage.Add(const Frame: TMovingFrame);
+begin
+  Insert(Frame, FFrames, Length(FFrames));
+end;
+
+function TMovingImage.Count: LongInt;
+begin
+  Result := Length(FFrames);
+end;
+
+{ Many pictures say 0 so as to flash as fast as possible, and all browsers take a tenth of a second for that. }
+function TMovingImage.Duration(Index: LongInt): LongInt;
+begin
+  Result := FFrames[Index].Duration;
+  if Result <= 10 then
+    Result := 100;
+end;
+
+function CopyOf(const Bitmap: TSkBitmap): TSkBitmap;
+var
+  Y: LongInt;
+begin
+  Result.Allocate(Bitmap.Pixmap.Width, Bitmap.Pixmap.Height);
+  for Y := 0 to Bitmap.Pixmap.Height - 1 do
+    Move(Bitmap.Pixmap.Addr32(0, Y)^, Result.Pixmap.Addr32(0, Y)^, Bitmap.Pixmap.Width * 4);
+end;
+
+{ Src over Dst, both multiplied by alpha }
+function Over(Src, Dst: LongWord): LongWord; inline;
+var
+  Rest, Even, Odd: LongWord;
+begin
+  { how much of what is below is seen, from 0 to 256 }
+  Rest := 256 - Src shr 24;
+  { two of the four numbers at a time }
+  Even := ((Dst and $FF00FF) * Rest) shr 8 and $FF00FF;
+  Odd := ((Dst shr 8) and $FF00FF) * Rest and $FF00FF00;
+  Result := Src + (Even or Odd);
+end;
+
+{ Puts the frame after FDrawn onto the canvas. }
+procedure TMovingImage.DrawNext;
+var
+  Frame, Last: TMovingFrame;
+  Part: TSkBitmap;
+  X, Y, FromX, ToX, ToY: LongInt;
+  Src, Dst: PLongWord;
+begin
+  if FDrawn < 0 then
+  begin
+    Restart;
+    FCanvas.Allocate(FWidth, FHeight);
+  end
+  else
+  begin
+    { what the one before leaves behind }
+    Last := FFrames[FDrawn];
+    case Last.End_ of
+      TFrameEnd.kClears:
+        for Y := Last.Top to Min(Last.Top + Last.Height, FHeight) - 1 do
+          if Last.Left < FWidth then
+            FillDWord(FCanvas.Pixmap.Addr32(Last.Left, Y)^, Min(Last.Width, FWidth - Last.Left), 0);
+      TFrameEnd.kRestores:
+        FCanvas := FBefore;
+    end;
+  end;
+  FBefore := Default(TSkBitmap);
+  Inc(FDrawn);
+  Frame := FFrames[FDrawn];
+  if Frame.End_ = TFrameEnd.kRestores then
+    FBefore := CopyOf(FCanvas);
+  Part.Allocate(Max(Frame.Width, 1), Max(Frame.Height, 1));
+  ReadNext(Part.Pixmap);
+  { what is outside of the whole is not seen }
+  FromX := Frame.Left;
+  ToX := Min(Frame.Left + Frame.Width, FWidth) - 1;
+  ToY := Min(Frame.Top + Frame.Height, FHeight) - 1;
+  if ToX < FromX then
+    Exit;
+  for Y := Frame.Top to ToY do
+  begin
+    Src := Part.Pixmap.Addr32(0, Y - Frame.Top);
+    Dst := FCanvas.Pixmap.Addr32(FromX, Y);
+    if not Frame.IsOver then
+      Move(Src^, Dst^, (ToX - FromX + 1) * 4)
+    else
+      for X := FromX to ToX do
+      begin
+        if Src^ shr 24 = 255 then
+          Dst^ := Src^
+        else if Src^ <> 0 then
+          Dst^ := Over(Src^, Dst^);
+        Inc(Src);
+        Inc(Dst);
+      end;
+  end;
+end;
+
+{ Mostly the next one is asked for. To go back means to begin again. }
+function TMovingImage.Render(Index: LongInt): TSkBitmap;
+begin
+  if Index < FDrawn then
+    FDrawn := -1;
+  while FDrawn < Index do
+    DrawNext;
+  Result := CopyOf(FCanvas);
+end;
+
+{ TMovingGif }
+
+{ Goes through the whole file once, without reading any pixels. }
+constructor TMovingGif.Create(const Data: TBytes);
+var
+  Frame: TMovingFrame;
+begin
+  inherited Create;
+  FData := Data;
+  FDrawn := -1;
+  Restart;
+  FWidth := FDecoder.Width;
+  FHeight := FDecoder.Height;
+  if FIsAtPixels then
+    repeat
+      Frame.Left := FDecoder.Left;
+      Frame.Top := FDecoder.Top;
+      Frame.Width := FDecoder.Right - FDecoder.Left;
+      Frame.Height := FDecoder.Bottom - FDecoder.Top;
+      if Int64(Frame.Width) * Frame.Height > Max(4 * Int64(FWidth) * FHeight, 1 shl 20) then
+        Break;
+      Frame.Duration := FDecoder.Duration;
+      Frame.End_ := TFrameEnd.kStays;
+      case FDecoder.Disposal of
+        kGifClear: Frame.End_ := TFrameEnd.kClears;
+        kGifRestore: Frame.End_ := TFrameEnd.kRestores;
+      end;
+      { it has colours and holes, and nothing between }
+      Frame.IsOver := True;
+      { one that breaks off is not shown }
+      if not FDecoder.SkipPixels then
+        Break;
+      Add(Frame);
+    until not FDecoder.NextPicture;
+  { how often it is repeated can stand anywhere }
+  FPlays := FDecoder.Plays;
+end;
+
+destructor TMovingGif.Destroy;
+begin
+  FDecoder.Free;
+  inherited;
+end;
+
+procedure TMovingGif.Restart;
+begin
+  FDecoder.Free;
+  FDecoder := TGifDecoder.Create(FData);
+  FIsAtPixels := FDecoder.ReadInfo;
+end;
+
+procedure TMovingGif.ReadNext(const Part: TSkPixmap);
+var
+  Stride: SizeInt;
+begin
+  if not FIsAtPixels and not FDecoder.NextPicture then
+    Exit;
+  FIsAtPixels := False;
+  { the decoder counts from the corner of the whole }
+  Stride := Part.RowBytes div 4;
+  FDecoder.ReadPixels(PLongWord(Part.Addr32(0, 0)) - FDecoder.Top * Stride - FDecoder.Left, Stride);
+end;
+
+{ TMovingPng }
+
+constructor TMovingPng.Create(const Data: TBytes);
+var
+  Frame: TMovingFrame;
+begin
+  inherited Create;
+  FData := Data;
+  FDrawn := -1;
+  Restart;
+  FWidth := FDecoder.Width;
+  FHeight := FDecoder.Height;
+  FPlays := FDecoder.Plays;
+  if FIsAtPixels then
+    repeat
+      Frame.Left := FDecoder.FrameLeft;
+      Frame.Top := FDecoder.FrameTop;
+      Frame.Width := FDecoder.FrameWidth;
+      Frame.Height := FDecoder.FrameHeight;
+      Frame.Duration := FDecoder.Duration;
+      Frame.End_ := TFrameEnd.kStays;
+      case FDecoder.Disposal of
+        kPngClear: Frame.End_ := TFrameEnd.kClears;
+        kPngRestore: Frame.End_ := TFrameEnd.kRestores;
+      end;
+      Frame.IsOver := FDecoder.IsOver;
+      Add(Frame);
+    until not FDecoder.NextPicture;
+end;
+
+destructor TMovingPng.Destroy;
+begin
+  FDecoder.Free;
+  inherited;
+end;
+
+procedure TMovingPng.Restart;
+begin
+  FDecoder.Free;
+  FDecoder := TPngDecoder.Create(FData);
+  FIsAtPixels := FDecoder.ReadInfo and FDecoder.FirstPicture;
+end;
+
+procedure TMovingPng.ReadNext(const Part: TSkPixmap);
+begin
+  if not FIsAtPixels and not FDecoder.NextPicture then
+    Exit;
+  FIsAtPixels := False;
+  ReadPngPixels(FDecoder, Part);
+end;
+
+{ TMovingWebp }
+
+constructor TMovingWebp.Create(const Data: TBytes);
+var
+  Source: TWebpFrame;
+  Frame: TMovingFrame;
+  I: LongInt;
+begin
+  inherited Create;
+  FDrawn := -1;
+  FDemuxer := TWebpDemuxer.Create(Data);
+  if not FDemuxer.Read or not FDemuxer.IsAnimated then
+    Exit;
+  FWidth := FDemuxer.Width;
+  FHeight := FDemuxer.Height;
+  FPlays := FDemuxer.Plays;
+  for I := 0 to FDemuxer.FrameCount - 1 do
+  begin
+    Source := FDemuxer.GetFrame(I);
+    Frame.Left := Source.X;
+    Frame.Top := Source.Y;
+    Frame.Width := Source.Width;
+    Frame.Height := Source.Height;
+    Frame.Duration := Source.Duration;
+    Frame.End_ := TFrameEnd.kStays;
+    if Source.IsCleared then
+      Frame.End_ := TFrameEnd.kClears;
+    Frame.IsOver := Source.IsOver;
+    Add(Frame);
+  end;
+end;
+
+destructor TMovingWebp.Destroy;
+begin
+  FDemuxer.Free;
+  inherited;
+end;
+
+procedure TMovingWebp.Restart;
+begin
+  FNext := 0;
+end;
+
+procedure TMovingWebp.ReadNext(const Part: TSkPixmap);
+begin
+  ReadWebpFrame(FDemuxer.GetFrame(FNext), PLongWord(Part.Addr32(0, 0)), Part.RowBytes div 4, FDemuxer.HasAlpha);
+  Inc(FNext);
+end;
+
+function OpenMovingImage(const Data: TBytes; const Info: TImageInfo): TMovingImage;
+begin
+  Result := nil;
+  { one that has to be turned does not move here. No camera makes such a picture }
+  if Info.Orientation > 1 then
+    Exit;
+  case Info.Kind of
+    TImageKind.kGif: Result := TMovingGif.Create(Data);
+    TImageKind.kPng: Result := TMovingPng.Create(Data);
+    TImageKind.kWebp: Result := TMovingWebp.Create(Data);
+  end;
+  if (Result <> nil) and (Result.Count < 2) then
+    FreeAndNil(Result);
 end;
 
 end.

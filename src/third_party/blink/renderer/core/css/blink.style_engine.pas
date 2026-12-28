@@ -51,7 +51,7 @@ type
     FFeatures: TRuleFeatureSet;
     FOnLoadStyleSheet: TLoadStyleSheet;
     FMayHaveFocus: Boolean;
-    FTakesSheetsOfNodes: Boolean;
+    FTakesSheetsOfNodes, FIsPicture: Boolean;
     FImages: TImageLoader;
     { by address: how long it is. Less than 0 if it is no sound }
     FDurations: THashMap<RawByteString, Double>;
@@ -110,6 +110,9 @@ type
     property MayHaveFocus: Boolean read FMayHaveFocus write FMayHaveFocus;
     { of a live page: the style sheets are those that its elements have loaded, and that scripts have changed }
     property TakesSheetsOfNodes: Boolean read FTakesSheetsOfNodes write FTakesSheetsOfNodes;
+    { of a picture made with SVG, in which style sheets may move something }
+    property IsPicture: Boolean read FIsPicture write FIsPicture;
+    property Document: TDocument read FDocument;
     property BaseUrl: TGURL read FBaseUrl;
     { as it was created }
     property GivenUrl: TGURL read FGivenUrl;
@@ -735,7 +738,7 @@ var
 begin
   Style := Resolver.StyleForElement(Element, Surroundings);
   Style.SetIsEnsuredInDisplayNone(IsHidden);
-  if FTakesSheetsOfNodes and Assigned(AnimateStyle) then
+  if (FTakesSheetsOfNodes or FIsPicture) and Assigned(AnimateStyle) then
   begin
     Old := StyleOf(Element);
     if (Old = nil) and (FOldStyles.Size > 0) and FOldStyles.Contains(Element) then Old := FOldStyles.At(Element);

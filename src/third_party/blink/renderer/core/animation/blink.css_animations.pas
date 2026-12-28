@@ -26,7 +26,7 @@ uses
   blink.css_parser_mode, blink.css_value, blink.css_value_keywords, blink.css_values, blink.css_primitive_value,
   blink.css_unparsed_values, blink.css_direction_aware_resolver, blink.style_rule, blink.dom, blink.computed_style,
   blink.computed_style_constants, blink.computed_style_text, blink.style_resolver, blink.style_engine,
-  blink.interpolation, blink.timing, blink.local_frame, blink.dom_window, blink.animation;
+  blink.interpolation, blink.timing, blink.local_frame, blink.dom_window, blink.heap, blink.svg_image, blink.animation;
 
 type
   Kw = TCSSValueID;
@@ -166,7 +166,7 @@ begin
     IsNew := Animation = nil;
     if IsNew then
     begin
-      Animation := TAnimation.Create(Page.Window, TAnimationKind.kCSSAnimation, TKeyframeEffect.Create);
+      Animation := TAnimation.Create(Page, TAnimationKind.kCSSAnimation, TKeyframeEffect.Create);
       Animation.Name := Name;
       Animation.Effect.Target := Element;
       Animation.Effect.PseudoId := PseudoId;
@@ -274,7 +274,7 @@ var
     Effect.Timing.StartDelay := Delay;
     Effect.Timing.Fill := TFillMode.kBackwards;
     Effect.Timing.Easing := Easing;
-    Animation := TAnimation.Create(Page.Window, TAnimationKind.kCSSTransition, Effect);
+    Animation := TAnimation.Create(Page, TAnimationKind.kCSSTransition, Effect);
     Animation.TransitionProperty := ID;
     Animation.StartValue := From;
     Animation.EndValue := Target;
@@ -409,8 +409,17 @@ begin
     (not IsWord(Base.AnimationName, Kw.kNone) or MayHaveTransitions(Base));
   if not MayMove and not Element.GetFlag(kHasAnimationsFlag) then Exit;
   Window := WindowOf(Element);
-  if (Window = nil) or not Window.IsShown then Exit;
-  Page := AnimationsOf(Window, True);
+  if Window <> nil then
+  begin
+    if not Window.IsShown then Exit;
+    Page := AnimationsOf(Window, True);
+  end
+  else
+  begin
+    { a picture made with SVG is a page of its own, without a window }
+    Page := PictureAnimations;
+    if Page = nil then Exit;
+  end;
   { one without the flag is left over from when the element was in the page before }
   Entry := Page.Find(Element, PseudoId);
   if (Entry <> nil) and not Element.GetFlag(kHasAnimationsFlag) then
@@ -489,9 +498,31 @@ begin
   Entry.Style := Result;
 end;
 
+{ --- pictures made with SVG --- }
+
+function NewAnimations: TGarbageCollected;
+begin
+  Result := NewPictureAnimations;
+end;
+
+function EnterAnimations(Animations: TGarbageCollected): TGarbageCollected;
+begin
+  Result := PictureAnimations;
+  PictureAnimations := TPageAnimations(Animations);
+end;
+
+function MoveAnimations(Animations: TGarbageCollected; Now: Double; Engine: TStyleEngine;
+  out Wait: Double): TPictureChange;
+begin
+  Result := TPageAnimations(Animations).MoveTo(Now, Engine, Wait);
+end;
+
 procedure RegisterCSSAnimations;
 begin
   AnimateStyle := Animate;
+  NewPictureMover := NewAnimations;
+  EnterPictureMover := EnterAnimations;
+  MovePicture := MoveAnimations;
 end;
 
 end.

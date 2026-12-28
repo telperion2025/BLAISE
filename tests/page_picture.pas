@@ -7,7 +7,8 @@ program page_picture;
 {$mode delphi}{$H+}
 
 uses
-  SysUtils, blaise.platform, skia.pixmap, blink.fragment_painter, blink.layer_drawing, blink.paint_artifact,
+  SysUtils, blaise.platform, skia.pixmap, blink.css_animations, blink.fragment_painter, blink.layer_drawing,
+    blink.paint_artifact,
   loaded_page;
 
 type
@@ -42,6 +43,8 @@ var
   Page: TPage;
   I: LongInt;
 begin
+  { a page without scripts stands still, but a picture in it is at the first moment of what moves in it }
+  RegisterCSSAnimations;
   PageRoot := ParamStr(1);
   AhemFile := ParamStr(4);
   PrepareFonts(ParamStr(2), ParamStr(3));

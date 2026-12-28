@@ -6,7 +6,9 @@
   What is different here:
   - It is laid out anew for each size, and kept as a list of what to draw.
   - All of it is drawn, even if only a part is seen.
-  - Not here yet: animations, dark mode. }
+  - It moves only as style sheets say, not yet with <animate> and the like. Its time goes on while it is painted, and
+    is the same for all places where it is shown.
+  - Not here yet: dark mode. }
 unit blink.svg_image;
 
 {$mode delphi}{$H+}{$implicitexceptions off}
@@ -15,9 +17,12 @@ interface
 
 uses
   SysUtils, gfx.geometry, blink.heap, blink.dom, blink.image, blink.image_resource, blink.layout_object,
-  blink.style_engine, blink.svg_view_spec, cc.paint_op_buffer;
+  blink.style_engine, blink.svg_view_spec, blink.embedded_page, cc.paint_op_buffer;
 
 type
+  { what has happened to a picture: only to colours and places, or to its styles, which must be worked out again }
+  TPictureChange = (kPictureStays, kPicturePaints, kPictureRestyles);
+
   TSVGImage = class(TGarbageCollected)
   private type
     TDrawing = record
@@ -25,6 +30,8 @@ type
       { it has the pictures that are in this one }
       Engine: TStyleEngine;
       Rec: IPaintRecord;
+      { of one that moves: its boxes, to be painted again }
+      Page: TLaidOutPage;
     end;
   private
     FDocument: TDocument;
@@ -33,10 +40,16 @@ type
     FDrawings: array of TDrawing;
     { that for which it is being laid out }
     FSizeNow: TSizeF;
+    { what moves in it, or nil if this program has nothing that could move it. Its time begins when it is painted first }
+    FMover: TGarbageCollected;
+    FHasBegun: Boolean;
+    FBegan, FTime, FWait: Double;
     function Root: TElement;
     function StyleFor(const Window: TSize): TStyleEngine;
     procedure FindSizing;
     procedure Prepare(View: TLayoutView);
+    procedure Restyle(Engine: TStyleEngine);
+    procedure MoveOn(const Size: TSizeF);
     function RecordFor(const Size: TSizeF): IPaintRecord;
   public
     { Fragment is what the address has after its # }
@@ -51,11 +64,21 @@ type
 { of a file }
 function DocumentOfSVG(const Data: TBytes): TDocument;
 
+{ The animations of style sheets are in units that know scripts and windows, which a picture has none of. Programs with
+  these units put here what a picture needs of them. }
+var
+  NewPictureMover: function: TGarbageCollected = nil;
+  { the styles that are worked out from here on are those of the picture with this one. The result was there before }
+  EnterPictureMover: function(Mover: TGarbageCollected): TGarbageCollected;
+  { takes all that moves to the time Now, in seconds from its beginning. Wait is as in NotePictureWait }
+  MovePicture: function(Mover: TGarbageCollected; Now: Double; Engine: TStyleEngine;
+    out Wait: Double): TPictureChange;
+
 implementation
 
 uses
-  base.containers.span, base.strings.string_view, base.strings.utf_string_conversions, url.gurl, url.url_util,
-  blink.atomic_string, blink.computed_style, blink.embedded_page, blink.float_rounded_rect, blink.layout_geometry,
+  Math, base.containers.span, base.strings.string_view, base.strings.utf_string_conversions, url.gurl, url.url_util,
+  blink.atomic_string, blink.computed_style, blink.float_rounded_rect, blink.layout_geometry,
   blink.layout_unit, blink.media_values, blink.qualified_name, blink.svg_length, blink.svg_preserve_aspect_ratio,
   blink.text_encoding, blink.text_resource_decoder, blink.xml_document_parser, cc.paint_image, skia.blend_mode,
   skia.color, skia.matrix, skia.paint, skia.rect, skia.shader;
@@ -126,8 +149,12 @@ var
 begin
   Visitor.Trace(FDocument);
   Visitor.Trace(FView);
+  Visitor.Trace(FMover);
   for I := 0 to High(FDrawings) do
+  begin
     Visitor.Trace(FDrawings[I].Engine);
+    Visitor.Trace(FDrawings[I].Page);
+  end;
   inherited;
 end;
 
@@ -146,8 +173,62 @@ begin
   { only what is in the file itself is loaded }
   Result := TStyleEngine.Create(FDocument, TGURL.Create(SV('about:blank')),
     TMediaValuesData.Create(Window.Width, Window.Height));
+  Result.IsPicture := True;
+  if (FMover = nil) and Assigned(NewPictureMover) then
+    FMover := NewPictureMover();
   Result.UpdateActiveStyle;
-  Result.RecalcStyle;
+  Restyle(Result);
+end;
+
+procedure TSVGImage.Restyle(Engine: TStyleEngine);
+var
+  Around: TGarbageCollected;
+begin
+  Around := nil;
+  if FMover <> nil then
+    Around := EnterPictureMover(FMover);
+  Engine.RecalcStyle;
+  if FMover <> nil then
+    EnterPictureMover(Around);
+  FDocument.StyleChangeCount := 0;
+end;
+
+{ Lets the time go on to PictureTime. Mostly the picture is shown at one size, for which it can be changed where it is.
+  Otherwise it is made anew for each size. }
+procedure TSVGImage.MoveOn(const Size: TSizeF);
+var
+  Now: Double;
+begin
+  if not FHasBegun then
+  begin
+    FHasBegun := True;
+    FBegan := PictureTime;
+    FTime := -1;
+  end;
+  Now := PictureTime - FBegan;
+  if Now = FTime then
+    Exit;
+  FTime := Now;
+  if (Length(FDrawings) <> 1) or (FDrawings[0].Size <> Size) then
+  begin
+    { nothing has ever moved in it }
+    if (FDrawings <> nil) and IsInfinite(FWait) then
+      Exit;
+    FDrawings := nil;
+    SetLength(FDrawings, 1);
+    FDrawings[0].Size := Size;
+    FDrawings[0].Engine := StyleFor(ToRoundedSize(Size));
+  end;
+  case MovePicture(FMover, Now, FDrawings[0].Engine, FWait) of
+    kPicturePaints:
+      FDrawings[0].Rec := nil;
+    kPictureRestyles:
+      begin
+        Restyle(FDrawings[0].Engine);
+        FDrawings[0].Page := nil;
+        FDrawings[0].Rec := nil;
+      end;
+  end;
 end;
 
 { How large the picture itself wants to be, which can be a width, a height, both, only a ratio or nothing. }
@@ -194,10 +275,31 @@ var
   I: SizeInt;
   Drawing: TDrawing;
 begin
+  if Assigned(MovePicture) then
+  begin
+    MoveOn(Size);
+    NotePictureWait(FWait);
+  end;
   for I := 0 to High(FDrawings) do
     if FDrawings[I].Size = Size then
+    begin
+      if FDrawings[I].Rec = nil then
+      begin
+        if FDrawings[I].Page = nil then
+        begin
+          FSizeNow := Size;
+          FDrawings[I].Page := TLaidOutPage.Create(FDocument, FDrawings[I].Engine, Prepare);
+          FDrawings[I].Page.Lay;
+        end;
+        FDrawings[I].Rec := FDrawings[I].Page.Paint;
+        { most pictures never move, and need no boxes after they are painted }
+        if IsInfinite(FWait) then
+          FDrawings[I].Page := nil;
+      end;
       Exit(FDrawings[I].Rec);
+    end;
   Drawing.Size := Size;
+  Drawing.Page := nil;
   Drawing.Engine := StyleFor(ToRoundedSize(Size));
   FSizeNow := Size;
   Drawing.Rec := RecordPage(FDocument, Drawing.Engine, Prepare);

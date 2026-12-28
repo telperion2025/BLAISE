@@ -26,6 +26,9 @@ type
     IsMainFrame: Boolean;
     { there is a page, and not only the browser }
     IsPage: Boolean;
+    { It has nothing to do with cookies, but with who asks: the page is a file of this computer, or the person has asked
+      for one. Nobody else gets anything from a file: address. }
+    IsOfFile: Boolean;
   end;
 
 { Those for a request, as in the header Cookie. }

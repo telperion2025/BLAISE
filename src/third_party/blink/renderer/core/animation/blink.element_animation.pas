@@ -945,7 +945,7 @@ var
 begin
   Given := nil;
   if C.Has(0) then Given := TKeyframeEffect(C.Obj(0));
-  Made := TAnimation.Create(WindowOfRealm(C.Realm), TAnimationKind.kScript, nil);
+  Made := TAnimation.Create(AnimationsOf(WindowOfRealm(C.Realm), True), TAnimationKind.kScript, nil);
   if C.Has(1) then Made.SetTimeline(TDocumentTimeline(C.Obj(1)));
   if Given <> nil then Made.SetEffect(Given);
   C.Return(Made);
@@ -965,7 +965,7 @@ begin
   if Made = nil then Exit;
   Window := WindowOf(Target);
   if Window = nil then Window := WindowOfRealm(C.Realm);
-  Animation := TAnimation.Create(Window, TAnimationKind.kScript, Made);
+  Animation := TAnimation.Create(AnimationsOf(Window, True), TAnimationKind.kScript, Made);
   if C.Has(1) and (C.Args[1].Kind = TIdlKind.kDictionary) then
   begin
     Animation.Id := C.Args[1].FieldText('id');

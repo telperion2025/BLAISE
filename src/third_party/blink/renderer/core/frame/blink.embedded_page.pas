@@ -16,7 +16,8 @@ unit blink.embedded_page;
 interface
 
 uses
-  SysUtils, gfx.geometry, blink.heap, url.gurl, blink.dom, blink.layout_object, blink.style_engine, cc.paint_op_buffer;
+  SysUtils, gfx.geometry, blink.heap, url.gurl, blink.dom, blink.layout_object, blink.layout_result,
+  blink.layout_tree_builder, blink.style_engine, cc.paint_op_buffer;
 
 type
   { may be nil. It sees each view before it is laid out }
@@ -43,6 +44,24 @@ type
     function IsFromElsewhere: Boolean;
   end;
 
+  { What Engine has styles for, in boxes. It can be painted again and again, as long as nothing else lays out the same
+    document. }
+  TLaidOutPage = class(TGarbageCollected)
+  private
+    FDocument: TDocument;
+    FEngine: TStyleEngine;
+    FPrepare: TPrepareView;
+    FBuilder: TLayoutTreeBuilder;
+    FView: TLayoutView;
+    FFragment: TPhysicalBoxFragment;
+  public
+    constructor Create(Document: TDocument; Engine: TStyleEngine; Prepare: TPrepareView);
+    destructor Destroy; override;
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Lay;
+    function Paint: IPaintRecord;
+  end;
+
 { lays out what Engine has styles for, and draws it }
 function RecordPage(Document: TDocument; Engine: TStyleEngine; Prepare: TPrepareView): IPaintRecord;
 
@@ -55,7 +74,7 @@ implementation
 uses
   base.containers.span, base.strings.string_view, blink.atomic_string, blink.block_node,
   blink.embedded_content, blink.fragment_painter, blink.html_document_parser, blink.html_parser_idioms,
-  blink.layout_result, blink.layout_tree_builder, blink.media_controls, blink.media_values, blink.network_utils,
+  blink.media_controls, blink.media_values, blink.network_utils,
   blink.paint_artifact, blink.qualified_name, blink.text_encoding, blink.text_resource_decoder,
   blink.xml_document_parser;
 
@@ -67,54 +86,84 @@ var
   { the addresses of the pages around the one that is being drawn }
   Around: array of RawByteString;
 
-{ Styles, lays out and paints the inner page, all in one go. What comes out is a record of drawing steps that the outer
-  page can play in the place of its frame. }
-function RecordPage(Document: TDocument; Engine: TStyleEngine; Prepare: TPrepareView): IPaintRecord;
-var
-  Builder: TLayoutTreeBuilder;
-  View: TLayoutView;
-  Fragment: TPhysicalBoxFragment;
-  Artifact: TPaintArtifact;
-  List: TDisplayItemList;
+constructor TLaidOutPage.Create(Document: TDocument; Engine: TStyleEngine; Prepare: TPrepareView);
+begin
+  inherited Create;
+  FDocument := Document;
+  FEngine := Engine;
+  FPrepare := Prepare;
+end;
 
-  procedure Lay;
+destructor TLaidOutPage.Destroy;
+begin
+  FBuilder.Free;
+  inherited;
+end;
+
+procedure TLaidOutPage.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(FDocument);
+  Visitor.Trace(FEngine);
+  Visitor.Trace(FView);
+  Visitor.Trace(FFragment);
+end;
+
+procedure TLaidOutPage.Lay;
+
+  procedure Once;
   begin
-    Builder.Free;
-    Builder := TLayoutTreeBuilder.Create(Engine);
-    View := Builder.Build(Document);
-    if Assigned(Prepare) then
-      Prepare(View);
-    Fragment := LayoutPage(View).Box;
+    FreeAndNil(FBuilder);
+    FBuilder := TLayoutTreeBuilder.Create(FEngine);
+    FView := FBuilder.Build(FDocument);
+    if Assigned(FPrepare) then
+      FPrepare(FView);
+    FFragment := LayoutPage(FView).Box;
   end;
 
 begin
-  Builder := nil;
-  Artifact := nil;
+  Once;
+  { which fonts it takes is known only once there are letters to be drawn }
+  while FEngine.FontSelector.Loader.HasWaiting do
+  begin
+    FEngine.FontSelector.Loader.LoadWaiting;
+    FEngine.RecalcStyle;
+    Once;
+  end;
+  { The controls of a video depend on how large it came out, and the size of the page can depend on the controls. }
+  while UpdateMediaControls(FDocument) do
+  begin
+    FEngine.RecalcStyle;
+    Once;
+  end;
+end;
+
+function TLaidOutPage.Paint: IPaintRecord;
+var
+  Artifact: TPaintArtifact;
+  List: TDisplayItemList;
+begin
   List := nil;
+  Artifact := TPaintArtifact.Create;
   try
-    Lay;
-    { which fonts it takes is known only once there are letters to be drawn }
-    while Engine.FontSelector.Loader.HasWaiting do
-    begin
-      Engine.FontSelector.Loader.LoadWaiting;
-      Engine.RecalcStyle;
-      Lay;
-    end;
-    { The controls of a video depend on how large it came out, and the size of the page can depend on the controls. }
-    while UpdateMediaControls(Document) do
-    begin
-      Engine.RecalcStyle;
-      Lay;
-    end;
-    Artifact := TPaintArtifact.Create;
-    PaintPage(View, Fragment, Engine.Images, Artifact);
+    PaintPage(FView, FFragment, FEngine.Images, Artifact);
     List := Artifact.ToDisplayList(Artifact.Trees.Root);
     Result := List.AsRecord;
   finally
     List.Free;
     Artifact.Free;
-    Builder.Free;
   end;
+end;
+
+{ Lays out and paints the inner page, all in one go. What comes out is a record of drawing steps that the outer page can
+  play in the place of its frame. }
+function RecordPage(Document: TDocument; Engine: TStyleEngine; Prepare: TPrepareView): IPaintRecord;
+var
+  Page: TLaidOutPage;
+begin
+  Page := TLaidOutPage.Create(Document, Engine, Prepare);
+  Page.Lay;
+  Result := Page.Paint;
 end;
 
 { A page that shows nothing but a picture. }

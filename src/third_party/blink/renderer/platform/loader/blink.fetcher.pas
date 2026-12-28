@@ -157,7 +157,7 @@ uses
   net.net_errors, blaise.platform, url.origin, base.containers.span, base.strings.string_view, net.http_util,
     net.url_util,
   net.registry_controlled_domain, blink.heap,
-  blink.network_utils, blink.text_encoding;
+  content.file_url_loader_factory, blink.network_utils, blink.text_encoding;
 
 { Also if there is one of this name already. }
 procedure AddHeader(var Headers: THeaders; const Name, Value: RawByteString);
@@ -507,6 +507,7 @@ type
     procedure NextStep;
     procedure TakeAnswer;
     procedure Finish(HasAnswer: Boolean);
+    procedure ReadFile;
   public
     Answer: TFetched;
     IsThere: Boolean;
@@ -889,12 +890,41 @@ begin
   FState := TState.kNextStep;
 end;
 
+{ A file of this computer. Only pages that are files themselves get one, and only to show it: a picture, a script, a style
+  sheet, a frame. What a script asks for in order to read it does not come through, or a page that somebody has saved
+  could look at all that is on the computer, and send it away. Fonts are asked for as if they were to be read, but no
+  script sees anything of them. The same rules as in the original. }
+procedure TFetchJob.ReadFile;
+var
+  Loaded: TLoadedFile;
+begin
+  if not FRequest.Asker.IsOfFile or not (FRequest.Mode in [TFetchMode.kAny, TFetchMode.kNoCors]) and
+    (FRequest.Destination <> 'font') then
+  begin
+    Answer.Error := ERR_ACCESS_DENIED;
+    Finish(False);
+    Exit;
+  end;
+  Answer.Error := LoadFile(FRequest.Url, Loaded);
+  if Answer.Error = OK then
+  begin
+    Answer.Status := 200;
+    Answer.StatusText := 'OK';
+    Answer.Url := Loaded.Url;
+    Answer.Body := Loaded.Bytes;
+    if FRequest.Mode <> TFetchMode.kAny then
+      Answer.Kind := TAnswerKind.kOpaque;
+    AddHeader(Answer.Headers, 'Content-Type', Loaded.ContentType);
+  end;
+  Finish(Answer.Error = OK);
+end;
+
 function TFetchJob.Advance: Boolean;
 begin
   repeat
     case FState of
       TState.kBegin:
-        { These two need no server. }
+        { These need no server. }
         if not FRequest.Url.IsValid then
           Finish(False)
         else if FRequest.Url.SchemeIs('data') then
@@ -909,6 +939,8 @@ begin
           Answer.Url := FRequest.Url;
           FState := TState.kDone;
         end
+        else if FRequest.Url.SchemeIsFile then
+          ReadFile
         else
           FState := TState.kNextStep;
       TState.kNextStep:

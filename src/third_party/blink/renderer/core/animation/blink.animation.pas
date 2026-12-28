@@ -25,7 +25,7 @@ interface
 uses
   v8.objects, blink.heap, blink.atomic_string, blink.script_wrappable, blink.css_property_names, blink.css_value,
   blink.css_property_value_set, blink.dom, blink.computed_style, blink.computed_style_constants, blink.style_resolver,
-  blink.style_engine, blink.dom_window, blink.local_frame, blink.timing;
+  blink.style_engine, blink.dom_window, blink.local_frame, blink.svg_image, blink.timing;
 
 type
   TAnimation = class;
@@ -153,6 +153,7 @@ type
     FHasToldFinish: Boolean;
     { promises for scripts, 0 until somebody asks }
     FReady, FFinished: TTagged;
+    FPage: TPageAnimations;
     procedure Tell(const EventType: UnicodeString; Elapsed: Double);
     procedure TellScript(const EventType: UnicodeString);
     procedure SettleReady;
@@ -190,7 +191,7 @@ type
     { where the one came from that this one turned back, and how much of the way that was }
     ReversingStart: TCSSValue;
     ReversingShortening: Double;
-    constructor Create(AWindow: TDOMWindow; AKind: TAnimationKind; AEffect: TKeyframeEffect);
+    constructor Create(APage: TPageAnimations; AKind: TAnimationKind; AEffect: TKeyframeEffect);
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
     function Calculate: TCalculatedTiming;
@@ -274,6 +275,8 @@ type
     FIsWoken: Boolean;
     { they are at their end, and their promises are kept as soon as the script that runs is done }
     FFinishing: TAnimations;
+    { of a picture: a style was changed in place }
+    FHasPainted: Boolean;
     function GetTime: Double;
     { some of the list may be hidden by others }
     procedure LetGo(Entry: TElementAnimations);
@@ -293,6 +296,10 @@ type
     procedure Wake;
     procedure TellFinishLater(Animation: TAnimation);
     procedure TellFinishNow;
+    { Those of a picture made with SVG have no window, and so no frames of their own: whoever paints the picture says
+      what time it is, in seconds. Wait becomes after how many seconds something may look different again, Infinity if
+      never }
+    function MoveTo(Now: Double; Engine: TStyleEngine; out Wait: Double): TPictureChange;
     property Time: Double read GetTime;
   end;
 
@@ -304,7 +311,14 @@ function AnimationsOf(Window: TDOMWindow; MayCreate: Boolean = False): TPageAnim
 { May an animation change this? }
 function IsAnimatable(ID: TCSSPropertyID): Boolean;
 
+{ for a picture made with SVG }
+function NewPictureAnimations: TPageAnimations;
+
 procedure RegisterAnimations;
+
+var
+  { those of the picture whose styles are being worked out. nil if it is a page }
+  PictureAnimations: TPageAnimations = nil;
 
 implementation
 
@@ -313,7 +327,7 @@ uses
   blaise.platform, blink.idl, blink.event, blink.v8_binding,
   blink.css_value_keywords, blink.css_values, blink.css_primitive_value, blink.css_unparsed_values,
   blink.css_direction_aware_resolver, blink.computed_style_text, blink.interpolation,
-  blink.property_registration, blink.page_layout;
+  blink.property_registration, blink.page_layout, blink.layout_object, blink.svg_layout;
 
 type
   P = TCSSPropertyID;
@@ -339,6 +353,12 @@ begin
   Result := TPageAnimations.Create(Window, iDocumentTimeline);
   Result.Timeline := TDocumentTimeline.Create(Result);
   Window.Parts['animations'] := Result;
+end;
+
+function NewPictureAnimations: TPageAnimations;
+begin
+  Result := TPageAnimations.Create(nil, iDocumentTimeline);
+  Result.Timeline := TDocumentTimeline.Create(Result);
 end;
 
 function PseudoName(PseudoId: TPseudoId): UnicodeString;
@@ -566,9 +586,10 @@ end;
 
 { --- TAnimation --- }
 
-constructor TAnimation.Create(AWindow: TDOMWindow; AKind: TAnimationKind; AEffect: TKeyframeEffect);
+constructor TAnimation.Create(APage: TPageAnimations; AKind: TAnimationKind; AEffect: TKeyframeEffect);
 begin
-  inherited Create(AWindow, iAnimation);
+  inherited Create(APage.Window, iAnimation);
+  FPage := APage;
   Kind := AKind;
   Effect := AEffect;
   if Effect <> nil then Effect.Animation := Self;
@@ -577,7 +598,7 @@ begin
   FPreviousTime := kNoTime;
   FPendingRate := kNoTime;
   FPlaybackRate := 1;
-  Timeline := AnimationsOf(AWindow, True).Timeline;
+  Timeline := APage.Timeline;
   Inc(LastSequence);
   Sequence := LastSequence;
   FLastPhase := TPhase.kNone;
@@ -586,6 +607,7 @@ end;
 procedure TAnimation.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
+  Visitor.Trace(FPage);
   Visitor.Trace(Effect);
   Visitor.Trace(Timeline);
   Visitor.Trace(StartValue);
@@ -755,7 +777,7 @@ begin
   begin
     if FHasToldFinish then Exit;
     if IsNow then TellFinish
-    else AnimationsOf(Window, True).TellFinishLater(Self);
+    else FPage.TellFinishLater(Self);
   end
   else if FHasToldFinish then
   begin
@@ -777,7 +799,7 @@ end;
 procedure TAnimation.Moved;
 begin
   Enlist;
-  AnimationsOf(Window, True).Wake;
+  FPage.Wake;
 end;
 
 { One of a script has its place with its target as long as it has a say there, or will have by itself. }
@@ -789,7 +811,7 @@ var
 begin
   if (Kind <> TAnimationKind.kScript) or (ReplaceState = TReplaceState.kRemoved) or
     (PlayState = TPlayState.kIdle) then Exit;
-  Page := AnimationsOf(Window, True);
+  Page := FPage;
   if Effect = nil then Entry := Page.Ensure(nil, kPseudoIdNone)
   else Entry := Page.Ensure(Effect.Target, Effect.PseudoId);
   { the one that was made last is the strongest }
@@ -807,7 +829,7 @@ var
   Entry: TElementAnimations;
   I: SizeInt;
 begin
-  Page := AnimationsOf(Window, True);
+  Page := FPage;
   for Entry in Page.List do
     for I := High(Entry.List) downto 0 do
       if Entry.List[I] = Self then Delete(Entry.List, I, 1);
@@ -845,7 +867,7 @@ var
   State: TReplaceState;
 begin
   Result := nil;
-  Page := AnimationsOf(Window, True);
+  Page := FPage;
   if Effect = nil then Exit;
   Entry := Page.Ensure(Effect.Target, Effect.PseudoId);
   Before := Copy(Entry.List);
@@ -1136,7 +1158,7 @@ begin
   Event := TEvent.CreateOf(iAnimationPlaybackEvent, EventType);
   Event.IsTrusted := True;
   if not IsNoTime(CurrentTime) then Event.Fields.PutNumber('currentTime', CurrentTime * 1000);
-  Event.Fields.PutNumber('timelineTime', AnimationsOf(Window, True).Time * 1000);
+  Event.Fields.PutNumber('timelineTime', FPage.Time * 1000);
   FireBeforeFrame(Window, Self, Event);
 end;
 
@@ -1145,7 +1167,8 @@ procedure TAnimation.Tell(const EventType: UnicodeString; Elapsed: Double);
 var
   Event: TEvent;
 begin
-  if (Effect = nil) or (Effect.Target = nil) then Exit;
+  { in a picture there is nobody who could hear it }
+  if (Window = nil) or (Effect = nil) or (Effect.Target = nil) then Exit;
   if Kind = TAnimationKind.kCSSAnimation then
   begin
     Event := TEvent.CreateOf(iAnimationEvent, 'animation' + EventType, True);
@@ -1387,12 +1410,25 @@ begin
   end;
 end;
 
+{ Does it only move a shape of a drawing, or change its outline? Then nothing but the boxes around it has to know. }
+function IsOfOneShape(Entry: TElementAnimations; ID: TCSSPropertyID): Boolean;
+begin
+  case ID of
+    TCSSPropertyID.kTransform, TCSSPropertyID.kTranslate, TCSSPropertyID.kRotate, TCSSPropertyID.kScale,
+    TCSSPropertyID.kTransformOrigin, TCSSPropertyID.kStrokeWidth, TCSSPropertyID.kStrokeDasharray,
+    TCSSPropertyID.kCx, TCSSPropertyID.kCy, TCSSPropertyID.kR, TCSSPropertyID.kRx, TCSSPropertyID.kRy,
+    TCSSPropertyID.kX, TCSSPropertyID.kY, TCSSPropertyID.kD:
+      Result := Entry.Element.IsSVGElement and CanLayoutAlone(LayoutObjectOf(Entry.Element));
+    else Result := False;
+  end;
+end;
+
 { Brings the style of Entry to the values of this moment. }
 procedure ApplyNow(Entry: TElementAnimations; Engine: TStyleEngine);
 var
   Next: TAppliedValues;
   I: SizeInt;
-  IsSame, IsOnlyPaint: Boolean;
+  IsSame, IsOnlyPaint, IsShape, IsMoved: Boolean;
 begin
   Next := Entry.Values(Engine);
   { the same properties as the last time, and in the same order? }
@@ -1401,6 +1437,7 @@ begin
     for I := 0 to High(Next) do
       IsSame := IsSame and (Next[I].ID = Entry.Applied[I].ID) and (Next[I].CustomName = Entry.Applied[I].CustomName)
         and (Next[I].IsTransition = Entry.Applied[I].IsTransition);
+  IsMoved := False;
   IsOnlyPaint := IsSame and (Entry.Style <> nil) and (Entry.Style <> Entry.Base);
   if IsSame then
   begin
@@ -1410,7 +1447,12 @@ begin
       if not Entry.Applied[I].IsOverridden and not TCSSValue.Same(Next[I].Value, Entry.Applied[I].Value) then
       begin
         IsSame := True;
-        IsOnlyPaint := IsOnlyPaint and IsOnlyPainted(Entry, Next[I].ID);
+        if IsOnlyPaint then
+        begin
+          IsShape := IsOfOneShape(Entry, Next[I].ID);
+          IsMoved := IsMoved or IsShape;
+          IsOnlyPaint := IsShape or IsOnlyPainted(Entry, Next[I].ID);
+        end;
       end;
     if not IsSame then Exit;
   end;
@@ -1425,8 +1467,10 @@ begin
       Engine.ChangeStyle(Entry.Style, Entry.Element, Entry.PseudoId, Next[I].ID, Next[I].Value);
       Entry.Applied[I].Value := Next[I].Value;
     end;
+  if IsMoved then LayoutAlone(LayoutObjectOf(Entry.Element));
   { so that it is painted once more }
-  if WindowOf(Entry.Element) <> nil then Inc(WindowOf(Entry.Element).MoveVersion);
+  if WindowOf(Entry.Element) <> nil then Inc(WindowOf(Entry.Element).MoveVersion)
+  else if PictureAnimations <> nil then PictureAnimations.FHasPainted := True;
 end;
 
 procedure TPageAnimations.Trace(Visitor: TVisitor);
@@ -1443,7 +1487,7 @@ end;
   that of the clock, and there will be a frame. }
 function TPageAnimations.GetTime: Double;
 begin
-  if not FIsMoving then
+  if (Window <> nil) and not FIsMoving then
   begin
     FTime := Window.Now / 1000;
     FIsMoving := True;
@@ -1480,6 +1524,7 @@ var
 begin
   for Other in FFinishing do
     if Other = Animation then Exit;
+  if Window = nil then Exit;
   Insert(Animation, FFinishing, Length(FFinishing));
   if (Length(FFinishing) = 1) and Window.IsShown then RunInRealm(Window.Realm, Queue);
 end;
@@ -1515,7 +1560,8 @@ end;
 
 function TDocumentTimeline.GetCurrentTime: Double;
 begin
-  if (FPage = nil) or not FPage.Window.IsShown then Result := kNoTime else Result := FPage.Time - FOrigin;
+  if (FPage = nil) or (FPage.Window <> nil) and not FPage.Window.IsShown then Result := kNoTime else Result :=
+    FPage.Time - FOrigin;
 end;
 
 function TPageAnimations.Find(Element: TElement; PseudoId: TPseudoId): TElementAnimations;
@@ -1556,7 +1602,7 @@ begin
   FIsMoving := True;
   FIsWoken := True;
   FNextTime := 0;
-  RequestFrame(Window);
+  if Window <> nil then RequestFrame(Window);
 end;
 
 { WakeTime becomes when the next one that waits for its delay begins, if that is earlier. }
@@ -1634,6 +1680,44 @@ begin
   if (Length(Kept) < Length(Entry.List)) and (Entry.Element <> nil) then
     Entry.Element.NoteStyleChange(kAnimationChanged);
   Entry.List := Kept;
+end;
+
+function TPageAnimations.MoveTo(Now: Double; Engine: TStyleEngine; out Wait: Double): TPictureChange;
+var
+  Around: TPageAnimations;
+  Entries: array of TElementAnimations;
+  Entry: TElementAnimations;
+  Version: QWord;
+  IsMoving: Boolean;
+  WakeTime: Double;
+begin
+  Wait := Infinity;
+  WakeTime := Infinity;
+  FTime := Now;
+  FHasPainted := False;
+  Result := kPictureStays;
+  Entries := Copy(List);
+  if Entries = nil then Exit;
+  Version := VersionOf(Engine.Document);
+  { a picture may be shown within another one }
+  Around := PictureAnimations;
+  PictureAnimations := Self;
+  for Entry in Entries do
+  begin
+    Step(Entry, IsMoving, WakeTime);
+    if IsMoving then Wait := 0;
+    ApplyNow(Entry, Engine);
+    if Entry.IsEmpty and (Entry.PseudoId = kPseudoIdNone) then Remove(Entry);
+  end;
+  PictureAnimations := Around;
+  if VersionOf(Engine.Document) <> Version then
+  begin
+    Result := kPictureRestyles;
+    { with the new styles others may begin }
+    WakeTime := Now;
+  end
+  else if FHasPainted then Result := kPicturePaints;
+  Wait := Min(Wait, WakeTime - Now);
 end;
 
 procedure WakeFrame(Window: TDOMWindow);

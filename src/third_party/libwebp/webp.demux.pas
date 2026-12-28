@@ -4,8 +4,7 @@
   Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/libwebp.txt and LICENSE.
 
   What is different here:
-  - All of a file is there from the beginning, so one that breaks off is broken.
-  - Only the first picture of an animation is kept, though all are looked at. }
+  - All of a file is there from the beginning, so one that breaks off is broken. }
 unit webp.demux;
 
 {$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}
@@ -18,6 +17,10 @@ type
   TWebpFrame = record
     X, Y, Width, Height: LongInt;
     HasAlpha: Boolean;
+    { of a moving one: how long it is shown, in milliseconds, whether its place is emptied afterwards, and whether it is
+      put over what is there instead of taking its place }
+    Duration: LongInt;
+    IsCleared, IsOver: Boolean;
     { 0 while nothing was found }
     Number: LongInt;
     IsLossless: Boolean;
@@ -39,8 +42,10 @@ type
     { with the longer header, and with more in it than there ought to be }
     FIsExtended, FHasMore: Boolean;
     FWidth, FHeight: LongInt;
-    FFrame: TWebpFrame;
+    FFrames: array of TWebpFrame;
+    { there may be more room in FFrames }
     FFrameCount: LongInt;
+    FPlays: LongInt;
     FFrameIsIncomplete, FFramesFit: Boolean;
     FProfile: TBytes;
     function Left: SizeInt; inline;
@@ -60,10 +65,15 @@ type
     function IsAnimated: Boolean;
     { if not, it is not looked at whether pixels have any }
     function HasAlpha: Boolean;
+    { one of FrameCount, from 0 }
+    function GetFrame(Index: LongInt): TWebpFrame;
     property Width: LongInt read FWidth;
     property Height: LongInt read FHeight;
+    property FrameCount: LongInt read FFrameCount;
     { the first one }
-    property Frame: TWebpFrame read FFrame;
+    property Frame: TWebpFrame index 0 read GetFrame;
+    { how often a moving one is shown. 0: for ever }
+    property Plays: LongInt read FPlays;
     { nil if there is none }
     property Profile: TBytes read FProfile;
   end;
@@ -168,6 +178,13 @@ begin
   Result := FFlags and kAlphaFlag <> 0;
 end;
 
+function TWebpDemuxer.GetFrame(Index: LongInt): TWebpFrame;
+begin
+  Result := Default(TWebpFrame);
+  if Index < FFrameCount then
+    Result := FFrames[Index];
+end;
+
 { one picture, with its alpha before it. Least is how much there must be }
 function TWebpDemuxer.ReadFrame(var Frame: TWebpFrame; Number_: LongInt; Least: SizeInt;
   out IsComplete: Boolean): TState;
@@ -261,9 +278,9 @@ begin
   if not Result then
     Exit;
   FFrameIsIncomplete := not IsComplete;
-  { only the first is kept }
-  if FFrameCount = 0 then
-    FFrame := Frame;
+  if FFrameCount = Length(FFrames) then
+    SetLength(FFrames, FFrameCount * 2 + 1);
+  FFrames[FFrameCount] := Frame;
   Inc(FFrameCount);
   { alpha comes first, and it all lies within the picture }
   if (Frame.Alpha <> nil) and (Frame.Alpha > Frame.Image) then
@@ -332,6 +349,9 @@ begin
   Frame.Width := Number(FPosition + 6, 3) + 1;
   Frame.Height := Number(FPosition + 9, 3) + 1;
   { how long it is to be seen, and how it is put over the one before }
+  Frame.Duration := Number(FPosition + 12, 3);
+  Frame.IsCleared := FData[FPosition + 15] and 1 <> 0;
+  Frame.IsOver := FData[FPosition + 15] and 2 = 0;
   Inc(FPosition, kFrameSize);
   { this is more than any picture may have }
   if Int64(Frame.Width) * Frame.Height >= kLargestArea then
@@ -397,6 +417,8 @@ begin
           { a colour, and how often it is repeated }
           if Padded < 6 then
             Exit(kError);
+          if Left >= 6 then
+            FPlays := Number(FPosition + 4, 2);
           Skip;
           HasAnimation := True;
         end;

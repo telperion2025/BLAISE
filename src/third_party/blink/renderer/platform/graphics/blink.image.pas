@@ -3,7 +3,7 @@
   gradient_generated_image.cc and image_orientation.cc, and what graphics_context.cc has for images.
   Copyright (C) 2006, 2007, 2008, 2009 Apple Inc. and others, The Chromium Authors; Pascal version copyright (c) 2026
   telperion2025. BSD licence, see LICENSE, and licences/blink-apple.txt. What is different here:
-  - One picture without movement.
+  - It is one picture at one moment. What moves is made anew for each, see PictureTime.
   - The upright copy of a picture that lies on its side comes with it. It is not made anew each time.
   - Not here yet: a picture mixed from two, and SVG. }
 unit blink.image;
@@ -112,6 +112,17 @@ type
       Quality: TFilterQuality); override;
   end;
 
+var
+  { Pictures that move are painted as they look at this time, in seconds. Whoever paints a page sets it before. As long
+    as it stays 0 they stand still }
+  PictureTime: Double = 0;
+  { how many seconds later one of those that were painted looks different. Infinity if none does }
+  PictureWait: Double = 1 / 0;
+
+{ A picture that moves calls this while it is painted, so that the page is painted again in time. Pictures that nobody
+  sees are not painted, and so cost nothing. }
+procedure NotePictureWait(Seconds: Double);
+
 { what makes a picture of the upright size Width by Height upright }
 function OrientationTransform(Orientation: LongInt; const Width, Height: Single): TSkMatrix;
 
@@ -119,6 +130,12 @@ implementation
 
 uses
   skia.color, skia.rect;
+
+procedure NotePictureWait(Seconds: Double);
+begin
+  if Seconds < PictureWait then
+    PictureWait := Seconds;
+end;
 
 { how a picture is put down: opaque black stands for no change of its colours }
 function FlagsFor(Blend: TSkBlendMode; Quality: TFilterQuality): TPaintFlags;

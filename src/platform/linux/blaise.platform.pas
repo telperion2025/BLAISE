@@ -53,10 +53,15 @@ type
     { without the folder }
     Name: RawByteString;
     IsFolder: Boolean;
+    { in bytes, and when somebody wrote into it last, in seconds since 1970. 0 if that is not known }
+    Size, Modified: Int64;
   end;
   TPlatformNames = array of TPlatformName;
 { What is in a folder, in no order. Empty if there is no such folder. }
 function PlatformFolder(const Name: RawByteString): TPlatformNames;
+{ The name of a file or folder as it is from everywhere, with / between its parts. Name may also count from the folder
+  in which the program was started. '' if there is no such thing. }
+function PlatformFullName(const Name: RawByteString): RawByteString;
 { Writes a file anew. The old one stays as it was if that does not work. False then. }
 function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
 { Makes a folder, and those that it is in. True if it is there afterwards. IsPrivate: nobody else who uses the computer

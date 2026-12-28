@@ -53,10 +53,15 @@ type
     { without the folder }
     Name: RawByteString;
     IsFolder: Boolean;
+    { in bytes, and when somebody wrote into it last, in seconds since 1970. 0 if that is not known }
+    Size, Modified: Int64;
   end;
   TPlatformNames = array of TPlatformName;
 { What is in a folder, in no order. Empty if there is no such folder. }
 function PlatformFolder(const Name: RawByteString): TPlatformNames;
+{ The name of a file or folder as it is from everywhere, with / between its parts. Name may also count from the folder
+  in which the program was started. '' if there is no such thing. }
+function PlatformFullName(const Name: RawByteString): RawByteString;
 { Writes a file anew. The old one stays as it was if that does not work. False then. }
 function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
 { Makes a folder, and those that it is in. True if it is there afterwards. IsPrivate: nobody else who uses the computer
@@ -139,6 +144,8 @@ const
   kUseSystemPreferredRng = 2;
   kMoveReplaceExisting = 1;
   kInvalidAttributes = DWORD(-1);
+  { from the year 1601 to 1970 }
+  kSecondsTo1970 = Int64(11644473600);
 
 type
   TZoneInformation = record
@@ -609,10 +616,35 @@ begin
     if Count = Length(Result) then SetLength(Result, 16 + 2 * Count);
     Result[Count].Name := Found;
     Result[Count].IsFolder := Entry.dwFileAttributes and FILE_ATTRIBUTE_DIRECTORY <> 0;
+    if not Result[Count].IsFolder then
+      Result[Count].Size := Int64(Entry.nFileSizeHigh) shl 32 or Entry.nFileSizeLow;
+    { Windows counts tenths of a microsecond since 1601 }
+    Result[Count].Modified := (Int64(Entry.ftLastWriteTime.dwHighDateTime) shl 32 or
+      Entry.ftLastWriteTime.dwLowDateTime) div 10000000 - kSecondsTo1970;
     Inc(Count);
   until not FindNextFileW(Handle, Entry);
   Windows.FindClose(Handle);
   SetLength(Result, Count);
+end;
+
+function PlatformFullName(const Name: RawByteString): RawByteString;
+var
+  Path, Full: UnicodeString;
+  Size: DWORD;
+  { where the last part of the name begins, which nobody asks here }
+  Last: PWideChar;
+begin
+  Result := '';
+  if Name = '' then Exit;
+  Path := PathOf(Name);
+  if GetFileAttributesW(PWideChar(Path)) = kInvalidAttributes then Exit;
+  { once for the length, with the zero at the end, and once for the name }
+  Size := GetFullPathNameW(PWideChar(Path), 0, nil, Last);
+  if Size = 0 then Exit;
+  SetLength(Full, Size);
+  Size := GetFullPathNameW(PWideChar(Path), Size, PWideChar(Full), Last);
+  SetLength(Full, Size);
+  Result := WithSlashes(Full);
 end;
 
 { ---- names of computers ---- }

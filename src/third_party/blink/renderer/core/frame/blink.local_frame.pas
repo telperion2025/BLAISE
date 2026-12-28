@@ -90,8 +90,10 @@ type
     IsRestored: Boolean;
     { how often something was scrolled in it, or moved by an animation without a new layout }
     MoveVersion: LongInt;
-    { how often something was marked in it }
+    { how often something was marked in it, or a picture in it has moved }
     MarkVersion: LongInt;
+    { when it is painted again because a picture in it moves, on the clock of Now. 0 if that is not going to be }
+    PictureDue: Double;
     { how many frames it has ever had }
     FrameCount: LongInt;
     { how many things there are that the event load waits for }
@@ -171,6 +173,8 @@ type
     function MayRunScripts: Boolean;
     { its origin is that of no other }
     function IsNobodys: Boolean;
+    { is it a file of this computer? }
+    function IsOfFile: Boolean;
     { P is called later, if the page is still there }
     procedure Post(P: TWindowTask; Delay: Double = 0);
     { what is there once for a window: navigator, history and the like. nil if nobody has asked }
@@ -678,9 +682,16 @@ begin
   Result := not (TSandboxFlag.kScripts in Sandbox);
 end;
 
+{ A page that is a file has an origin that is equal to no other, but as in the original it may still keep something in
+  localStorage. All files of the computer share that. }
 function TDOMWindow.IsNobodys: Boolean;
 begin
-  Result := Origin = 'null';
+  Result := (Origin = 'null') and (not IsOfFile or (TSandboxFlag.kOrigin in Sandbox));
+end;
+
+function TDOMWindow.IsOfFile: Boolean;
+begin
+  Result := Copy(Document.Url, 1, 5) = 'file:';
 end;
 
 function TDOMWindow.PassError(Event: TEvent): Boolean;
@@ -1420,6 +1431,9 @@ begin
   Window.ReadyState := TReadyState.kLoading;
   if not IsOfNobody(Url) then
     Window.Origin := OriginText(Url);
+  { Files do not belong together: a page that somebody has saved must not look into others by way of a frame. }
+  if Url.SchemeIsFile then
+    Window.Origin := 'null';
   if Assigned(WindowIsMade) then
     WindowIsMade(Window);
 end;
@@ -2163,6 +2177,7 @@ var
   IsMixed: Boolean;
 begin
   Result.IsPage := True;
+  Result.IsOfFile := Window.IsOfFile;
   Result.IsMainFrame := False;
   Result.Initiator := PageOf(Window);
   Result.TopPage := Result.Initiator;
@@ -2264,6 +2279,8 @@ begin
   T.Request.Destination := 'document';
   if Frame.Parent <> nil then
     T.Request.Destination := 'iframe';
+  { Navigate has looked whether that may be. }
+  T.Request.Asker.IsOfFile := T.Request.Url.SchemeIsFile;
   { Loaded again: what was kept is not taken without asking. }
   if T.Kind = TNavigationKind.kReload then
     T.Request.Cache := TFetchCache.kNoCache
@@ -2287,6 +2304,7 @@ begin
     { The answer will be within the pages around the frame, and not within those around the one that asks. }
     if Frame.Parent <> nil then
       T.Request.Asker := CookieAskerOf(Frame.Parent.Window);
+    T.Request.Asker.IsOfFile := T.Request.Url.SchemeIsFile;
     T.Request.Asker.IsPage := True;
     T.Request.Asker.IsMainFrame := Frame.Parent = nil;
     T.Request.Asker.Initiator := T.Request.Referrer;
@@ -2337,6 +2355,9 @@ var
 begin
   { A page on its way out cannot be sent elsewhere, and neither can one that is just being asked in beforeunload. }
   if IsClosed or Window.IsUnloading or Window.IsWarned or (Source <> nil) and not MayNavigate(Source, Self) then
+    Exit;
+  { A page from elsewhere cannot lead to the files of this computer. Nothing happens then, as in the original. }
+  if (Source <> nil) and Request.Url.SchemeIsFile and not Source.IsOfFile then
     Exit;
   { The outer page was come back to, and this is the first thing that its frame loads. What it showed then comes, and
     not what its element says. }

@@ -184,7 +184,8 @@ end;
 { Only what has an address that stays the same is remembered. }
 function IsKept(const Origin: UnicodeString): Boolean;
 begin
-  Result := (Copy(Origin, 1, 7) = 'http://') or (Copy(Origin, 1, 8) = 'https://');
+  Result := (Copy(Origin, 1, 7) = 'http://') or (Copy(Origin, 1, 8) = 'https://') or
+    (Origin = 'file://');
 end;
 
 procedure LoadArea(const Origin: UnicodeString; out Keys, Values: TNameArray);

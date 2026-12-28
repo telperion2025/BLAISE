@@ -50,6 +50,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/url/url.gurl.pas` | `url/gurl.h`, `.cc` | BSD |
 | `src/url/url.scheme_host_port.pas` | `url/scheme_host_port.h`, `.cc` | BSD |
 | `src/url/url.origin.pas` | `url/origin.h`, `.cc` | BSD |
+| `tests/file_url_unittest.pas` (some) | `net/base/filename_util_unittest.cc`, `mime_util_unittest.cc` | BSD |
 | `tests/scoped_refptr_unittest.pas` | `base/memory/ref_counted_unittest.cc` | BSD |
 | `tests/auto_reset_unittest.pas`, `bits_unittest.pas`, `observer_list_unittest.pas` | those of the same names in `base/` | BSD |
 | `tests/callback_unittest.pas` | `base/functional/callback_unittest.cc`, `callback_helpers_unittest.cc`, `base/cancelable_callback_unittest.cc`, `base/barrier_closure_unittest.cc` | BSD |
@@ -773,6 +774,10 @@ These come from `net/` of Chromium and are under its own licence, a BSD one: see
 | File here | From Chromium |
 | --- | --- |
 | `src/net/base/net.net_errors.pas`, `net.net_error_list.inc` | `net/base/net_errors.cc`, `net_error_list.h` |
+| `src/net/base/net.mime_util.pas` | `net/base/mime_util.cc` |
+| `src/net/base/net.filename_util.pas` | `net/base/filename_util.cc` |
+| `src/net/base/net.directory_listing.pas` | `net/base/directory_listing.cc`, `dir_header.html` |
+| `src/content/browser/loader/content.file_url_loader_factory.pas` | `content/browser/loader/file_url_loader_factory.cc`, `net/base/mime_sniffer.cc` |
 | `src/net/base/net.ip_address.pas` | `net/base/ip_address.h`, `.cc` |
 | `src/net/base/net.url_util.pas` | parts of `net/base/url_util.h`, `.cc` |
 | `src/net/base/net.registry_controlled_domain.pas` | `net/base/registry_controlled_domains/registry_controlled_domain.cc` |

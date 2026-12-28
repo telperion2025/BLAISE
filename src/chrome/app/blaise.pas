@@ -1,5 +1,5 @@
 { blaise - the browser:
-    blaise [ADDRESS]
+    blaise [ADDRESS or FILE or FOLDER]
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 program blaise;
 
@@ -12,7 +12,25 @@ program blaise;
 uses
   SysUtils, blaise.platform, blaise.window, ui.platform_window, blink.core_initializer, blink.dom_window,
   blink.page_layout, network.url_loader, components.autocomplete_input, chrome.browser, chrome.profile,
-  chrome.system_fonts;
+  chrome.system_fonts, net.filename_util;
+
+{ What is to be opened first. A name that is there on this computer counts as that, also if it is written from the folder
+  in which the program is started. All else is what somebody could write into the line with the address. }
+function FirstAddress: RawByteString;
+var
+  Asked, Name: RawByteString;
+begin
+  if ParamCount = 0 then Exit('');
+  {$ifdef WINDOWS}
+  { Windows gives it in the letters of the country }
+  Asked := UTF8Encode(UnicodeString(ParamStr(1)));
+  {$else}
+  Asked := ParamStr(1);
+  {$endif}
+  Name := PlatformFullName(Asked);
+  if Name <> '' then Exit(FilePathToFileURL(Name).Spec);
+  Result := AddressFor(UTF8Decode(Asked));
+end;
 
 var
   Window: TPlatformWindow;
@@ -35,6 +53,6 @@ begin
   if Profile = '' then Profile := PlatformProfileFolder;
   if Profile <> 'none' then OpenProfile(Profile);
   Browser := TBrowser.Create(Window);
-  if ParamCount > 0 then Browser.AddTab(AddressFor(UTF8Decode(ParamStr(1)))) else Browser.AddTab('');
+  Browser.AddTab(FirstAddress);
   Browser.Run;
 end.

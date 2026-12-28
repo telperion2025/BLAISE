@@ -1,6 +1,6 @@
 { svg_image_unittest - after Chromium 150's third_party/blink/renderer/core/svg/graphics/svg_image_test.cc, and more.
   Copyright 2016 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
-  Not here: those about animations, layout shifts and the frame that Chromium puts such a picture in. }
+  Not here: those about layout shifts and the frame that Chromium puts such a picture in. }
 unit svg_image_unittest;
 
 {$mode delphi}{$H+}
@@ -12,7 +12,7 @@ procedure RegisterTests;
 implementation
 
 uses
-  SysUtils, gfx.geometry, blaise.testing, blink.heap, blink.image, blink.image_resource,
+  SysUtils, Math, gfx.geometry, blaise.testing, blink.css_animations, blink.heap, blink.image, blink.image_resource,
   blink.svg_image, cc.paint_image, cc.paint_op_buffer, skia.blend_mode, skia.canvas, skia.pixmap;
 
 const
@@ -120,12 +120,61 @@ begin
     '<rect id=''a'' width=''50'' height=''50'' fill=''red''/></svg>', 'a'), 20, 2.5));
 end;
 
+{ Style sheets move something in it. Its time begins when it is painted first, and each time it says when it has to be
+  painted again. }
+procedure Animations;
+
+  procedure At(Image: TSVGImage; Seconds: Double; const Color: string; Wait: Double);
+  begin
+    PictureTime := Seconds;
+    PictureWait := Infinity;
+    EXPECT_EQ(Color, ColorOf(Image, 20, 1));
+    if Wait < 0 then
+      EXPECT_TRUE(IsInfinite(PictureWait))
+    else
+      EXPECT_TRUE(Abs(PictureWait - Wait) < 0.001);
+  end;
+
+var
+  Holder: TPersistent<TSVGImage>;
+begin
+  RegisterCSSAnimations;
+  { only a shape moves: after a second it has come to the middle }
+  Holder.Obj := ImageOf('<svg ' + kSpace + ' viewBox=''0 0 20 20''><style>@keyframes m{to{transform:translate(20px)}}' +
+    'rect{animation:m 2s linear}</style><g><rect x=''-8'' width=''6'' height=''20'' fill=''red''/></g></svg>');
+  At(Holder.Obj, 100, '00000000', 0);
+  At(Holder.Obj, 100.5, '00000000', 0);
+  At(Holder.Obj, 101.4, 'FFFF0000', 0);
+  At(Holder.Obj, 101.95, '00000000', 0);
+  { it is over }
+  At(Holder.Obj, 103, '00000000', 0);
+  At(Holder.Obj, 103.1, '00000000', -1);
+  { in steps, and after a delay }
+  Holder.Obj := ImageOf('<svg ' + kSpace + ' viewBox=''0 0 20 20''><style>@keyframes o{0%{opacity:0}50%{opacity:1}}' +
+    'rect{animation:o 2s 3s step-end infinite}</style><rect width=''20'' height=''20'' fill=''blue''/></svg>');
+  At(Holder.Obj, 100, 'FF0000FF', 3);
+  At(Holder.Obj, 100.5, 'FF0000FF', 2.5);
+  At(Holder.Obj, 103.5, '00000000', 0);
+  At(Holder.Obj, 104.5, 'FF0000FF', 0);
+  At(Holder.Obj, 105.5, '00000000', 0);
+  { and what needs new styles }
+  Holder.Obj := ImageOf('<svg ' + kSpace + ' viewBox=''0 0 20 20''><style>@keyframes c{to{color:lime}}g{color:red;' +
+    'animation:c 1s step-start forwards}</style><g><rect width=''20'' height=''20'' fill=''currentColor''/></g></svg>');
+  At(Holder.Obj, 100, 'FF00FF00', 0);
+  At(Holder.Obj, 101, 'FF00FF00', -1);
+  { nothing moves }
+  Holder.Obj := ImageOf('<svg ' + kSpace + '><rect width=''50'' height=''50'' fill=''red''/></svg>');
+  At(Holder.Obj, 100, 'FFFF0000', -1);
+  PictureTime := 0;
+end;
+
 procedure RegisterTests;
 begin
   TEST('SVGImageTest', 'IsSizeAvailable', IsSizeAvailable);
   TEST('SVGImageTest', 'PaintFrameForCurrentFrameWithMQAndZoom', PaintFrameForCurrentFrameWithMQAndZoom);
   TEST('SVGImageTest', 'NaturalSize', NaturalSize);
   TEST('SVGImageTest', 'Views', Views);
+  TEST('SVGImageTest', 'Animations', Animations);
 end;
 
 end.

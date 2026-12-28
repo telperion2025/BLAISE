@@ -92,6 +92,10 @@ function MarkerTransformation(Marker: TLayoutObject; const Position: TSVGMarkerP
 function MarkerFor(Shape: TLayoutObject; const Position: TSVGMarkerPosition): TLayoutObject;
 { what the unit of a marker is }
 function StrokeWidthForMarkers(Shape: TLayoutObject): Single;
+{ May it be laid out by itself after its place or its own shape has changed? Then only the boxes around it change with it,
+  and LayoutAlone does that. It is what an animation of one shape needs for each frame }
+function CanLayoutAlone(AnObject: TLayoutObject): Boolean;
+procedure LayoutAlone(AnObject: TLayoutObject);
 { overflow says that what is outside is not to be seen }
 function CutsOffOverflow(Style: TComputedStyle): Boolean;
 { of a text or of an inline in it: with lines around letters and shadows, for a box without them }
@@ -1601,6 +1605,56 @@ begin
   Data.LocalTransform := Data.ToParent;
   MarkForLayout(Root);
   LayoutChildren(Root);
+end;
+
+{ is there something in it that depends on how large it is on the screen? }
+function DependsOnScale(AnObject: TLayoutObject): Boolean;
+var
+  Child: TLayoutObject;
+begin
+  if (AnObject.SVG = nil) or AnObject.SVG.IsText or AnObject.SVG.HasNonScalingStroke or
+    (AnObject.SVG.Kind = TSVGKind.kForeignObject) then
+    Exit(True);
+  Child := AnObject.FirstChild;
+  while Child <> nil do
+  begin
+    if DependsOnScale(Child) then
+      Exit(True);
+    Child := Child.NextSibling;
+  end;
+  Result := False;
+end;
+
+function CanLayoutAlone(AnObject: TLayoutObject): Boolean;
+var
+  Above: TLayoutObject;
+begin
+  Result := False;
+  if (AnObject = nil) or (AnObject.SVG = nil) or not AnObject.SVG.IsLaidOut or DependsOnScale(AnObject) or
+    (AnObject.SVG.Markers <> nil) then
+    Exit;
+  { up to the outermost svg there must be nothing that others ask for, such as a pattern }
+  Above := AnObject;
+  while (Above <> nil) and not (Above is TLayoutSVGRoot) do
+  begin
+    if (Above.SVG = nil) or Above.SVG.IsHidden or Above.SVG.IsText then
+      Exit;
+    Above := Above.Parent;
+  end;
+  { what sticks out of it may make the page longer, but not a picture }
+  Result := (Above <> nil) and (Above.SVG <> nil) and (Above.SVG.IsInImage or CutsOffOverflow(Above.Style));
+end;
+
+procedure LayoutAlone(AnObject: TLayoutObject);
+begin
+  { all others in it are laid out and stay as they are }
+  while not (AnObject is TLayoutSVGRoot) do
+  begin
+    AnObject.SVG.IsLaidOut := False;
+    LayoutObjectInSVG(AnObject);
+    AnObject := AnObject.Parent;
+  end;
+  LayoutChildren(AnObject);
 end;
 
 procedure LayoutIfSVG(Fragment: TPhysicalFragment);

@@ -6,7 +6,8 @@
 
   What is different here:
   - All of a file is there from the beginning.
-  - Of one that moves only the first picture is read.
+  - The pictures of one that moves are read one after the other, as they are in the file. Whoever reads them puts them
+    together (blink.image_decoder).
   - Colours are left as they are; ColorSpace and Profile say what they stand for.
     cICP is not read. }
 unit png.decoder;
@@ -19,6 +20,9 @@ uses SysUtils, skia.color_space;
 
 type
   TPngColorType = (kPngGray, kPngRgb, kPngIndexed, kPngGrayAlpha, kPngRgba);
+
+  { what becomes of a picture when the next one of a moving PNG comes }
+  TPngDisposal = (kPngKeep, kPngClear, kPngRestore);
 
   TPngDecoder = class
   private
@@ -38,6 +42,12 @@ type
     FPrimaries: array[0..7] of Single;
     FIsPremultiplied: Boolean;
     FFrameLeft, FFrameTop, FFrameWidth, FFrameHeight: LongInt;
+    { of the picture that is read: how long it is shown, in milliseconds, what becomes of it afterwards, and whether it
+      is put over what is there instead of taking its place }
+    FDuration: LongInt;
+    FDisposal: TPngDisposal;
+    FIsOver: Boolean;
+    FPlays: LongInt;
     FTable: array[Byte] of LongWord;
     function Long(Offset: SizeInt): LongWord;
     function ReadHeader(Offset: SizeInt): Boolean;
@@ -47,6 +57,7 @@ type
     function ReadChunk(const Kind: AnsiString; Offset: SizeInt; Size: LongWord): Boolean;
     function ReadUntil(const Kind: AnsiString): Boolean;
     function JoinData(const Kind: AnsiString; out Joined: TBytes): Boolean;
+    procedure SkipData;
     function Packed_(R, G, B, A: LongWord): LongWord; inline;
     procedure ReadProfile(Offset: SizeInt; Size: LongWord);
     procedure MakeTable;
@@ -62,6 +73,22 @@ type
       alpha if so asked. False if some of the picture is not there, or broken: then only what comes before that is
       drawn }
     function ReadPixels(Pixels: PLongWord; Stride: SizeInt; IsPremultiplied: Boolean): Boolean;
+    { of a moving one: the first of its pictures, which need not be the one that is shown where nothing can move. False
+      if there is none }
+    function FirstPicture: Boolean;
+    { goes to the next one, whether the last one was read or not. False if there is none }
+    function NextPicture: Boolean;
+    property IsAnimated: Boolean read FIsAnimated;
+    { of the picture that is read }
+    property FrameLeft: LongInt read FFrameLeft;
+    property FrameTop: LongInt read FFrameTop;
+    property FrameWidth: LongInt read FFrameWidth;
+    property FrameHeight: LongInt read FFrameHeight;
+    property Duration: LongInt read FDuration;
+    property Disposal: TPngDisposal read FDisposal;
+    property IsOver: Boolean read FIsOver;
+    { how often all of it is shown. 0: for ever }
+    property Plays: LongInt read FPlays;
     property Width: LongInt read FWidth;
     property Height: LongInt read FHeight;
     { how the picture was held: a TIFF header and what comes after it }
@@ -188,7 +215,10 @@ begin
   Result := not FHasImageData and not FIsAnimated;
   Frames := Long(Offset);
   if Result and (Frames > 0) and (Frames <= $7FFFFFFF) and (Long(Offset + 4) <= $7FFFFFFF) then
+  begin
     FIsAnimated := True;
+    FPlays := Long(Offset + 4);
+  end;
 end;
 
 function TPngDecoder.ReadFrameControl(Offset: SizeInt): Boolean;
@@ -217,6 +247,14 @@ begin
   FFrameTop := Y;
   FFrameWidth := W;
   FFrameHeight := H;
+  { a part of a second, both numbers of it with 16 bits. 0 below stands for 100 }
+  W := FData[Offset + 20] shl 8 or FData[Offset + 21];
+  H := FData[Offset + 22] shl 8 or FData[Offset + 23];
+  if H = 0 then
+    H := 100;
+  FDuration := Int64(W) * 1000 div H;
+  FDisposal := TPngDisposal(FData[Offset + 24]);
+  FIsOver := FData[Offset + 25] = 1;
   FHasFrameControl := True;
   Result := True;
 end;
@@ -447,6 +485,36 @@ begin
 end;
 
 { C * A / 255, rounded }
+{ passes over the pixels that come next }
+procedure TPngDecoder.SkipData;
+var
+  Name: AnsiString;
+begin
+  FHasImageData := True;
+  while FOffset + 8 <= Length(FData) do
+  begin
+    SetString(Name, PAnsiChar(@FData[FOffset + 4]), 4);
+    if (Name <> 'IDAT') and (Name <> 'fdAT') then
+      Exit;
+    { these are counted together with those that say where a picture is }
+    if Name = 'fdAT' then
+      Inc(FNextSequence);
+    FOffset := FOffset + 12 + Long(FOffset);
+  end;
+end;
+
+function TPngDecoder.FirstPicture: Boolean;
+begin
+  Result := FIsAnimated and (FHasFrameControl or NextPicture);
+end;
+
+function TPngDecoder.NextPicture: Boolean;
+begin
+  SkipData;
+  FHasFrameControl := False;
+  Result := ReadUntil('fdAT') and FHasFrameControl;
+end;
+
 function Premultiplied(C, A: LongWord): LongWord; inline;
 begin
   C := C * A + 128;
@@ -622,6 +690,7 @@ var
   Count, At: SizeInt;
   I, Last, Y, W, H, RowSize: LongInt;
   Pass: TPass;
+  Kind: AnsiString;
   Above: PByte;
 
   { the part of the picture that a pass draws }
@@ -653,7 +722,11 @@ begin
     JoinData('fdAT', Joined);
   end
   else
-    JoinData('IDAT', Joined);
+  begin
+    { the first picture of all is in the pieces that every PNG has }
+    SetString(Kind, PAnsiChar(@FData[FOffset + 4]), 4);
+    JoinData(Kind, Joined);
+  end;
   if (FColorType in [kPngGray, kPngIndexed]) and (FBitDepth <= 8) then
     MakeTable;
   { the seven passes of an interlaced picture, or one }
