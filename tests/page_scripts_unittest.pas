@@ -5,7 +5,7 @@
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit page_scripts_unittest;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$pointermath on}
 
 interface
 
@@ -18,7 +18,8 @@ procedure ExpectScript(const Expected, Script: RawByteString; IsSlow: Boolean = 
 implementation
 
 uses
-  blaise.testing, base.strings.string_view, url.gurl, skia.pixmap, blink.core_initializer, blink.event_loop, blink.heap,
+  SysUtils, blaise.testing, base.strings.string_view, base.threading.worker_pool, url.gurl, skia.pixmap, skia.strike,
+  blink.core_initializer, blink.event_loop, blink.heap,
   blink.html_document_parser,
   net.net_errors, blink.fetcher, blink.local_frame, blink.page_layout, blink.fragment_painter, blink.layer_drawing,
   blink.paint_artifact, blink.qualified_name, blink.session_history, v8.compilation_cache;
@@ -1077,8 +1078,67 @@ begin
   end;
 end;
 
+{ The tiles of a page are drawn side by side by several cores. It must look the same to the last bit as with only one,
+  also when all letters and all pictures in other sizes still have to be made. }
+procedure PageTilesTest_AnyNumberOfCores;
+const
+  kStyle = '<!DOCTYPE html><style>body { background: linear-gradient(30deg, white, silver, #fe8) } ' +
+    'div { float: left; width: 240px; height: 230px; margin: 5px; overflow: hidden } ' +
+    'div:nth-child(3n) { filter: blur(2px) } div:nth-child(4n) { opacity: .7 } ' +
+    'div:nth-child(5n) { text-shadow: 2px 2px 3px red; border-radius: 30px; background: rgba(0, 0, 255, .3) } ' +
+    'svg { width: 100px }</style>';
+var
+  Frame: TFrame;
+  Before: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+  I, J, Wrong, Usual: LongInt;
+  Alone, Together: TSkBitmap;
+
+  { from the beginning, with nothing kept }
+  procedure Draw(Cores: LongInt; out Bitmap: TSkBitmap);
+  var
+    Layout: TPageLayout;
+    Artifact: TPaintArtifact;
+  begin
+    UseCores(Cores);
+    SkPurgeStrikes;
+    Layout := LaidOut(Frame.Window.Document);
+    Artifact := TPaintArtifact.Create;
+    PaintPage(Layout.View, Layout.Result_.Box, Layout.Engine.Images, Artifact, True);
+    Bitmap.Allocate(Layout.Size.Width, Layout.Size.Height);
+    DrawArtifact(Artifact, Bitmap.Pixmap);
+    Artifact.Free;
+  end;
+
+begin
+  PrepareCore;
+  Page := kStyle;
+  for I := 1 to 24 do
+    Page := Page + '<div style="font-size: ' + IntToStr(8 + I mod 17) + 'px">Letters ' + IntToStr(I) +
+      ' of many sizes, quickly drawn by <b>any</b> number of <i>cores</i>, 0123456789 ' +
+      '<svg viewBox="0 0 10 10"><path d="M1 1Q9 1 5 9T1 1" stroke="red" fill="none"/></svg></div>';
+  Before := OnFetch;
+  OnFetch := Serve;
+  Frame := NewPage;
+  Frame.Navigate(TGURL.Create(SV(RawByteString('http://blaise.test/page'))));
+  while RunTask do
+    ;
+  Usual := CoresToUse;
+  Draw(1, Alone);
+  for I := 1 to 10 do
+  begin
+    Draw(2 + I mod 4, Together);
+    Wrong := 0;
+    for J := 0 to Alone.Pixmap.Width * Alone.Pixmap.Height - 1 do
+      if PLongWord(Alone.Pixmap.Pixels)[J] <> PLongWord(Together.Pixmap.Pixels)[J] then Inc(Wrong);
+    EXPECT_EQ(0, Wrong);
+  end;
+  UseCores(Usual);
+  OnFetch := Before;
+end;
+
 procedure RegisterTests;
 begin
+  TEST('PageTilesTest', 'AnyNumberOfCores', PageTilesTest_AnyNumberOfCores);
   TEST('PageScriptTest', 'SameScriptTwice', PageScriptTest_SameScriptTwice);
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
   TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);

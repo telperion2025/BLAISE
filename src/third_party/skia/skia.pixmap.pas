@@ -38,11 +38,17 @@ type
     function Subset(const R: TSkIRect): TSkPixmap;
   end;
 
+  { memory for pixels, given back when nobody has it any more }
+  ISkStorage = interface
+    ['{5D0C8B4E-3A57-4B1B-9A3C-7E1D2F60A914}']
+    function Address: PByte;
+  end;
+
   { pixels of its own. Copies share them }
   PSkBitmap = ^TSkBitmap;
   TSkBitmap = record
   private
-    FStorage: array of LongWord;
+    FStorage: ISkStorage;
   public
     Pixmap: TSkPixmap;
     { all of it transparent }
@@ -73,6 +79,9 @@ procedure SkBlitRowColor32(Dst: PSkPMColor; Count: LongInt; Color: TSkPMColor);
 function SkBlitRowFor(HasSrcAlpha, HasGlobalAlpha: Boolean): TSkBlitRowProc;
 
 implementation
+
+uses
+  base.threading.worker_pool, blaise.platform, skia.opts;
 
 const
   kMask = LongWord($00FF00FF);
@@ -174,27 +183,14 @@ end;
 
 { one colour over a row of others }
 procedure SkBlitRowColor32(Dst: PSkPMColor; Count: LongInt; Color: TSkPMColor);
-var
-  Scale, D: LongWord;
-  I: LongInt;
 begin
-  { nothing can be seen of it }
-  if Color shr 24 = 0 then
-    Exit;
-  { it hides everything }
-  if Color shr 24 = 255 then
-  begin
-    SkMemSet32(Dst, Color, Count);
-    Exit;
-  end;
-  { the same number for all pixels }
-  Scale := 256 - Color shr 24;
-  for I := 0 to Count - 1 do
-  begin
-    { what goes over 255 begins again at 0, in each byte for itself: so it is there }
-    D := SkAlphaMulQ(Dst[I], Scale);
-    Dst[I] := (D and kMask + Color and kMask) and kMask
-      or ((D shr 8 and kMask + Color shr 8 and kMask) and kMask) shl 8;
+  case Color shr 24 of
+    { nothing can be seen of it }
+    0: ;
+    { it hides everything }
+    255: SkMemSet32(Dst, Color, Count);
+  else
+    SkColorRow(Dst, Count, Color);
   end;
 end;
 
@@ -213,21 +209,10 @@ begin
     Dst[I] := SkPMLerp(Src[I], Dst[I], Alpha + 1);
 end;
 
-{ The picture has alpha of its own. Most pixels of most pictures are either transparent or opaque, and then there is
-  nothing to be worked out. }
+{ the picture has alpha of its own }
 procedure RowSrcAlpha(Dst, Src: PSkPMColor; Count: LongInt; Alpha: Byte);
-var
-  I: LongInt;
-  Color: TSkPMColor;
 begin
-  for I := 0 to Count - 1 do
-  begin
-    Color := Src[I];
-    if Color shr 24 = 255 then
-      Dst[I] := Color
-    else if Color <> 0 then
-      Dst[I] := SkPMSrcOver(Color, Dst[I]);
-  end;
+  SkSrcOverRow(Dst, Src, Count);
 end;
 
 { both at once }
@@ -300,8 +285,87 @@ begin
 end;
 
 { memory that is freed by itself }
+{ ---- memory for pixels ------------------------------------------------------------- }
+
+{ Pages are drawn in tiles that all have the same size, and with each picture some are given up and others are made.
+  Memory that comes fresh from the system is slow at first: in small pages of 4 KB it is looked for, cleared and
+  entered in tables, which took longer than drawing the tile. So some of these blocks are kept for the next ones. }
+const
+  kKeptSize = 256 * 256 * 4;
+  kMostKept = 32;
+
+var
+  Kept: array[0..kMostKept - 1] of Pointer;
+  KeptCount: LongInt;
+  { how many at most. -1: not known yet }
+  KeptLimit: LongInt = -1;
+  KeptLock: TPieceLock;
+
+type
+  TSkStorage = class(TInterfacedObject, ISkStorage)
+  private
+    FBytes: PByte;
+    FSize: PtrInt;
+    { all of it is 0 }
+    constructor Create(Size: PtrInt);
+  public
+    destructor Destroy; override;
+    function Address: PByte;
+  end;
+
+constructor TSkStorage.Create(Size: PtrInt);
+begin
+  inherited Create;
+  FSize := Size;
+  if Size = kKeptSize then
+  begin
+    KeptLock.Enter;
+    if KeptCount > 0 then
+    begin
+      Dec(KeptCount);
+      FBytes := Kept[KeptCount];
+    end;
+    KeptLock.Leave;
+    if FBytes <> nil then
+    begin
+      FillChar(FBytes^, Size, 0);
+      Exit;
+    end;
+  end;
+  FBytes := AllocMem(Size);
+end;
+
+destructor TSkStorage.Destroy;
+begin
+  if FSize = kKeptSize then
+  begin
+    KeptLock.Enter;
+    if KeptLimit < 0 then
+      { 8 MB, but only 1 where there is little memory }
+      if PlatformMemory >= Int64(2) shl 30 then
+        KeptLimit := kMostKept
+      else
+        KeptLimit := 4;
+    if KeptCount < KeptLimit then
+    begin
+      Kept[KeptCount] := FBytes;
+      Inc(KeptCount);
+      FBytes := nil;
+    end;
+    KeptLock.Leave;
+  end;
+  FreeMem(FBytes);
+  inherited;
+end;
+
+function TSkStorage.Address: PByte;
+begin
+  Result := FBytes;
+end;
+
 procedure TSkBitmap.Allocate(Width, Height: LongInt; Format: TSkPixelFormat);
 begin
+  { given back first, so that it may be used at once }
   FStorage := nil;
   Pixmap := Default(TSkPixmap);
   { no pixels at all }
@@ -316,9 +380,8 @@ begin
   else
     { four bytes for each pixel }
     Pixmap.RowBytes := Width * 4;
-  { rounded up to whole pixels }
-  SetLength(FStorage, PtrInt(Pixmap.RowBytes div 4) * Height);
-  Pixmap.Pixels := @FStorage[0];
+  FStorage := TSkStorage.Create(PtrInt(Pixmap.RowBytes) * Height);
+  Pixmap.Pixels := FStorage.Address;
 end;
 
 function TSkBitmap.IsEmpty: Boolean;
@@ -326,4 +389,16 @@ begin
   Result := Pixmap.Pixels = nil;
 end;
 
+initialization
+  KeptLock.Init;
+
+finalization
+  while KeptCount > 0 do
+  begin
+    Dec(KeptCount);
+    FreeMem(Kept[KeptCount]);
+  end;
+  { what is freed after this goes to the system }
+  KeptLimit := 0;
+  KeptLock.Done;
 end.

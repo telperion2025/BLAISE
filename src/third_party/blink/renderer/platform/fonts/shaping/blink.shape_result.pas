@@ -172,7 +172,7 @@ type
     function ForEachGraphemeClusters(const Text: TStringView16; InitialAdvance: Single; From, To_, IndexOffset: LongInt;
       Callback: TGraphemeClusterCallback): Single;
     { what the glyphs cover, from the beginning of the baseline }
-    function ComputeInkBounds: TRectF;
+    function ComputeInkBounds: TRectF; virtual;
     { each once }
     function UsedFonts: TArray<TSimpleFontData>;
     function GetRunFontData: TArray<TRunFontData>;
@@ -308,6 +308,10 @@ type
   TShapeResultView = class(TShapeResultBase)
   private
     FParts: TArray<TShapeResultPart>;
+    { What ComputeInkBounds has found. A view never changes, and painting asks for it each time to know whether the text
+      is near the window. }
+    FInkBounds: TRectF;
+    FHasInkBounds: Boolean;
     procedure Populate(const Segment: TShapeResultSegment);
   protected
     function GetStartIndex: LongInt; override;
@@ -319,6 +323,7 @@ type
     procedure Trace(Visitor: TVisitor); override;
     function PartCount: LongInt; override;
     procedure GetPart(I: LongInt; out Part: TShapeResultPart); override;
+    function ComputeInkBounds: TRectF; override;
     function CreateShapeResult: TShapeResult;
     function PreviousSafeToBreakOffset(Index: LongInt): LongInt;
   end;
@@ -2320,6 +2325,16 @@ end;
 procedure TShapeResultView.GetPart(I: LongInt; out Part: TShapeResultPart);
 begin
   Part := FParts[I];
+end;
+
+function TShapeResultView.ComputeInkBounds: TRectF;
+begin
+  if not FHasInkBounds then
+  begin
+    FInkBounds := inherited ComputeInkBounds;
+    FHasInkBounds := True;
+  end;
+  Result := FInkBounds;
 end;
 
 { adds what a segment shows of its source }

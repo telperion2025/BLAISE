@@ -28,6 +28,8 @@ function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
 { how many bytes of memory the computer has; 0 if that is not known }
 function PlatformMemory: Int64;
+{ how many cores of the processor this program may use, at least 1 }
+function PlatformCores: LongInt;
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -130,7 +132,8 @@ function PlatformAccept(Listener: TPlatformSocket): TPlatformSocket;
 
 implementation
 
-uses Math, BaseUnix, Unix, UnixType, Linux, Sockets;
+{ blaise.threads is only named: with it, Free Pascal can start threads }
+uses blaise.threads, Math, BaseUnix, Unix, UnixType, Linux, Sockets;
 
 { one of the kernel's clocks, in microseconds }
 function Clock(Which: clockid_t): Int64;
@@ -138,6 +141,12 @@ var t: TTimeSpec;
 begin
   clock_gettime(Which, @t);
   Result := Int64(t.tv_sec) * 1000000 + t.tv_nsec div 1000;
+end;
+
+function PlatformCores: LongInt;
+begin
+  Result := CPUCount;
+  if Result < 1 then Result := 1;
 end;
 
 function PlatformMemory: Int64;

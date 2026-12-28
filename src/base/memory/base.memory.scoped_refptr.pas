@@ -16,7 +16,9 @@
   - The same holds for every result of a function that is used without being
     assigned to a variable: C++ gives it up at the end of the statement, Pascal
     at the end of the procedure. See docs/conventions.md.
-  - Not here yet: RefCountedThreadSafe, and counts that start from one
+  - There is no RefCountedThreadSafe: the counts of all objects are safe while several threads are at work, which is
+    what IsMultiThread says (see base.threading.worker_pool). At all other times they are the ordinary, faster ones.
+  - Not here yet: counts that start from one
     (AdoptRef, REQUIRE_ADOPTION_FOR_REFCOUNTED_TYPE). }
 unit base.memory.scoped_refptr;
 
@@ -78,6 +80,11 @@ implementation
 
 procedure TRefCounted.AddRef;
 begin
+  if IsMultiThread then
+  begin
+    InterlockedIncrement(FRefCount);
+    Exit;
+  end;
   Inc(FRefCount);
   { a count that has gone round would free an object in use }
   if FRefCount = 0 then RunError(204);
@@ -87,6 +94,12 @@ procedure TRefCounted.Release;
 begin
   { more was given up than was taken }
   if FRefCount = 0 then RunError(204);
+  if IsMultiThread then
+  begin
+    { only one of them gets the 0 }
+    if InterlockedDecrement(FRefCount) = 0 then Destroy;
+    Exit;
+  end;
   Dec(FRefCount);
   { Destroy is virtual, so the object is freed as what it really is }
   if FRefCount = 0 then Destroy;

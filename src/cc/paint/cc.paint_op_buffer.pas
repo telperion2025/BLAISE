@@ -1217,7 +1217,8 @@ begin
   if KeepsState then
     Canvas.Save;
   I := 0;
-  while I < Last do
+  { nobody will see a tile that is to be drawn again }
+  while (I < Last) and not IsTileLost do
   begin
     Op := Peek(0);
     if (Op.Kind = kSaveLayerAlphaOp) and Fold then

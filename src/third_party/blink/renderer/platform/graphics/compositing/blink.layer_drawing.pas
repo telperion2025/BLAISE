@@ -61,7 +61,8 @@ procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache:
 implementation
 
 uses
-  Math, base.content_hash, cc.paint_image, cc.paint_op_buffer, gfx.geometry, gfx.transform, skia.blend_mode,
+  Math, base.content_hash, base.threading.worker_pool, cc.paint_image, cc.paint_op_buffer, gfx.geometry,
+    gfx.transform, skia.blend_mode,
     skia.canvas, skia.color,
   skia.draw, skia.image, skia.image_filter_types, skia.image_shader, skia.m44, skia.matrix, skia.paint, skia.path,
   skia.rect, skia.rrect, skia.shader, blink.compositor_filter_operations, blink.paint_property_nodes,
@@ -894,6 +895,71 @@ begin
   Result := Hash.Value;
 end;
 
+type
+  { a tile whose pixels have to be made }
+  TTileJob = record
+    Key: QWord;
+    Tile: TRect;
+    Pixels: TSkBitmap;
+    IsDone: Boolean;
+  end;
+  { all of them that a layer has }
+  TTileJobs = record
+    Layer: TCompositedLayer;
+    Raster: TAxisTransform;
+    Count: LongInt;
+    Items: array of TTileJob;
+  end;
+  PTileJobs = ^TTileJobs;
+  { something that is put on the target: a tile, or one colour }
+  TTileStep = record
+    { where it goes, and which part of the tile }
+    Geometry: TRect;
+    Part: TRectF;
+    { the one that will have the pixels. -1: they are there. -2: it has only Color }
+    Job: LongInt;
+    Pixels: TSkBitmap;
+    Color: TSkColor4f;
+    IsAA: Boolean;
+  end;
+
+{ one tile, while others are drawn beside it by other cores }
+procedure DrawJob(Data: Pointer; Index: LongInt);
+var
+  Jobs: PTileJobs;
+  Job: ^TTileJob;
+begin
+  Jobs := PTileJobs(Data);
+  Job := @Jobs.Items[Index];
+  BeginSharedTile;
+  RasterTile(Jobs.Layer, Jobs.Raster, Job.Tile, Job.Pixels);
+  Job.IsDone := EndSharedTile;
+end;
+
+{ Makes the pixels of all of them. The result is the same however many cores there are. }
+procedure DrawJobs(var Jobs: TTileJobs);
+var
+  I: LongInt;
+begin
+  if (Jobs.Count > 1) and (CoresToUse > 1) then
+    ForAll(DrawJob, @Jobs, Jobs.Count);
+  { Those that need pictures of the page in a size that is not there yet. The order in which such versions are made
+    counts, as one can be made from another. }
+  for I := 0 to Jobs.Count - 1 do
+    with Jobs.Items[I] do
+      if not IsDone then
+      begin
+        { pictures that are used in a tile stay ready until it is done. If there was no room for all, it is drawn
+          again }
+        BeginTileImages;
+        RasterTile(Jobs.Layer, Jobs.Raster, Tile, Pixels);
+        if not EndTileImages then
+          RasterTile(Jobs.Layer, Jobs.Raster, Tile, Pixels);
+      end;
+end;
+
+{ First it finds out which tiles are needed and which of them have to be drawn, then these are drawn, and then all are
+  put where they belong. }
 procedure TLayerDrawing.DrawTiles(const P: TPlacing);
 const
   { edges are taken this much further, because of rounding }
@@ -917,6 +983,31 @@ var
   Key: QWord;
   Pixels: TSkBitmap;
   Paint, Plain: TSkPaint;
+  Jobs: TTileJobs;
+  Steps: array of TTileStep;
+  StepCount: LongInt;
+
+  { the pixels for Key are to be made. Two tiles that look the same need them only once }
+  function JobFor(Key: QWord; const Tile: TRect): LongInt;
+  var
+    I: LongInt;
+  begin
+    if FCache <> nil then
+      for I := 0 to Jobs.Count - 1 do
+        if Jobs.Items[I].Key = Key then
+        begin
+          Inc(FCache.Found);
+          Exit(I);
+        end;
+    Result := Jobs.Count;
+    if Result = Length(Jobs.Items) then
+      SetLength(Jobs.Items, Result * 2 + 8);
+    Jobs.Items[Result].Key := Key;
+    Jobs.Items[Result].Tile := Tile;
+    Jobs.Items[Result].IsDone := False;
+    Inc(Jobs.Count);
+  end;
+
 begin
   Layer := P.Layer;
   { only where something was recorded }
@@ -1022,6 +1113,12 @@ begin
     Paint.Color := TSkColor4f.Create(0, 0, 0, AlphaOf(P.Opacity));
   end;
 
+  Jobs.Layer := Layer;
+  Jobs.Raster := Raster;
+  Jobs.Count := 0;
+  Jobs.Items := nil;
+  SetLength(Steps, Tiling.CountX * Tiling.CountY);
+  StepCount := 0;
   IsFirst := True;
   Last := TRect.Create(0, 0, 0, 0);
   { row by row, and in each row from left to right }
@@ -1074,31 +1171,50 @@ begin
         Plain.Color.A := P.Opacity * Color.A;
         if Plain.Color.A < 1.1920929e-7 then
           Continue;
-        Plain.BlendMode := Paint.BlendMode;
-        Plain.AntiAlias := IsAA;
-        OnCanvas(Canvas).DrawRect(SkRectOf(Geometry), Plain);
+        Steps[StepCount].Job := -2;
+        Steps[StepCount].Color := Plain.Color;
+        Steps[StepCount].Geometry := Geometry;
+        Steps[StepCount].IsAA := IsAA;
+        Inc(StepCount);
         Continue;
       end;
       { the last tiles are as large as the others, also where nothing is left to be drawn }
       Tile := TRect.Create(Tile.X, Tile.Y, Tiling.Width, Tiling.Height);
-      { pictures that are used in a tile stay ready until it is done. If there was no room for all, it is
-        drawn again }
       Key := 0;
       if FCache <> nil then
         Key := KeyOfTile(Layer, Raster, Tile);
-      if (FCache = nil) or not FCache.Find(Key, Pixels) then
-      begin
-        BeginTileImages;
-        RasterTile(Layer, Raster, Tile, Pixels);
-        if not EndTileImages then
-          RasterTile(Layer, Raster, Tile, Pixels);
-        if FCache <> nil then
-          FCache.Add(Key, Pixels);
-      end;
-      Paint.AntiAlias := IsAA;
-      OnCanvas(Canvas).DrawImageRect(SkMakeImage(Pixels), SkRectOf(Texture), SkRectOf(Geometry),
-        TSkSampling.Make(kSkFilterLinear, kSkMipmapNone), Paint, True);
+      Steps[StepCount].Job := -1;
+      if (FCache <> nil) and FCache.Find(Key, Pixels) then
+        Steps[StepCount].Pixels := Pixels
+      else
+        Steps[StepCount].Job := JobFor(Key, Tile);
+      Steps[StepCount].Geometry := Geometry;
+      Steps[StepCount].Part := Texture;
+      Steps[StepCount].IsAA := IsAA;
+      Inc(StepCount);
     end;
+  end;
+
+  DrawJobs(Jobs);
+  if FCache <> nil then
+    for I := 0 to Jobs.Count - 1 do
+      FCache.Add(Jobs.Items[I].Key, Jobs.Items[I].Pixels);
+
+  for I := 0 to StepCount - 1 do
+  begin
+    if Steps[I].Job = -2 then
+    begin
+      Plain.Color := Steps[I].Color;
+      Plain.BlendMode := Paint.BlendMode;
+      Plain.AntiAlias := Steps[I].IsAA;
+      OnCanvas(Canvas).DrawRect(SkRectOf(Steps[I].Geometry), Plain);
+      Continue;
+    end;
+    if Steps[I].Job >= 0 then
+      Steps[I].Pixels := Jobs.Items[Steps[I].Job].Pixels;
+    Paint.AntiAlias := Steps[I].IsAA;
+    OnCanvas(Canvas).DrawImageRect(SkMakeImage(Steps[I].Pixels), SkRectOf(Steps[I].Part), SkRectOf(Steps[I].Geometry),
+      TSkSampling.Make(kSkFilterLinear, kSkMipmapNone), Paint, True);
   end;
   Canvas.Restore;
 end;

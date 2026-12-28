@@ -62,7 +62,7 @@ function SkMipmapLevel(ScaleX, ScaleY: Single): Single;
 
 implementation
 
-uses libm.singles;
+uses base.threading.worker_pool, libm.singles;
 
 const
   kMask = LongWord($00FF00FF);
@@ -87,12 +87,14 @@ type
 
 var
   LastImageID: QWord;
+  { around the making of smaller versions }
+  LevelLock: TPieceLock;
 
 constructor TSkImage.Create;
 begin
   inherited Create;
-  Inc(LastImageID);
-  FUniqueID := LastImageID;
+  { tiles that are drawn side by side make pictures as well }
+  FUniqueID := InterlockedIncrement64(LastImageID);
 end;
 
 function TSkImage.UniqueID: QWord;
@@ -190,8 +192,6 @@ var
   Width, Height, Count, I: LongInt;
   Src: TSkPixmap;
 begin
-  { only made once, even if there are none }
-  FHasLevels := True;
   Width := FBitmap.Pixmap.Width;
   Height := FBitmap.Pixmap.Height;
   { a picture that can't get smaller }
@@ -227,7 +227,18 @@ function TSkImage.GetLevel(Index: LongInt; out Level: TSkPixmap): Boolean;
 begin
   { made when somebody asks for the first time }
   if not FHasLevels then
-    MakeLevels;
+  begin
+    LevelLock.Enter;
+    { another tile may have made them in the meantime. They are made only once, even if there are none }
+    if not FHasLevels then
+    begin
+      MakeLevels;
+      Publish;
+      FHasLevels := True;
+    end;
+    LevelLock.Leave;
+  end;
+  AfterMark;
   Result := (Index >= 0) and (Index < Length(FLevels));
   if Result then
     Level := FLevels[Index].Pixmap;
@@ -311,4 +322,9 @@ begin
   UpperInverse := ScaleTo(Upper);
 end;
 
+initialization
+  LevelLock.Init;
+
+finalization
+  LevelLock.Done;
 end.

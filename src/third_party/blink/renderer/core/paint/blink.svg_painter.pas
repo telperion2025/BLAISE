@@ -319,7 +319,8 @@ begin
   ApplyTransform(Data);
   Transformed := FArtifact.State;
   ApplyEffects(Data);
-  if IsShown then
+  { far from the window it need not be made ready }
+  if IsShown and FArtifact.IsNear(gfx.geometry.ToEnclosingRect(AnObject.SVG.DecoratedBox)) then
   begin
     DrawShape(FArtifact.BeginItem, AnObject);
     EndItemOf(AnObject);

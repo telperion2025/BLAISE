@@ -85,6 +85,17 @@ function SamplingFor(Quality: TFilterQuality; IsUpscale: Boolean): TSkSampling;
 procedure BeginTileImages;
 function EndTileImages: Boolean;
 
+{ Around the drawing of a tile while others are drawn beside it. Pixels that are there are used, but none are made, as
+  this changes the picture, and the order in which it is done counts. False: some were missing, so the tile has to be
+  drawn again by the main thread alone. }
+procedure BeginSharedTile;
+function EndSharedTile: Boolean;
+{ it is certain already that the present tile will be drawn again }
+function IsTileLost: Boolean; inline;
+
+threadvar
+  IsTileShared, WasPictureMissing: Boolean;
+
 implementation
 
 uses skia.image_shader;
@@ -113,6 +124,32 @@ begin
   R.Width := Width;
   R.Height := Height;
   Insert(R, Requests, Length(Requests));
+end;
+
+procedure BeginSharedTile;
+begin
+  IsTileShared := True;
+  WasPictureMissing := False;
+end;
+
+function EndSharedTile: Boolean;
+begin
+  IsTileShared := False;
+  Result := not WasPictureMissing;
+  WasPictureMissing := False;
+end;
+
+function IsTileLost: Boolean;
+begin
+  Result := WasPictureMissing;
+end;
+
+{ Called before pixels are made: True if they must not be }
+function IsRefused: Boolean;
+begin
+  Result := IsTileShared;
+  if Result then
+    WasPictureMissing := True;
 end;
 
 procedure BeginTileImages;
@@ -191,8 +228,7 @@ var
 constructor TPaintImage.Create(Width, Height: LongInt);
 begin
   inherited Create;
-  Inc(LastPictureID);
-  FUniqueID := LastPictureID;
+  FUniqueID := InterlockedIncrement64(LastPictureID);
   FWidth := Width;
   FHeight := Height;
 end;
@@ -200,7 +236,11 @@ end;
 function TPaintImage.Image: ISkImage;
 begin
   if FImage = nil then
+  begin
+    if IsRefused then
+      Exit(nil);
     FImage := Decode(FWidth, FHeight);
+  end;
   Result := FImage;
 end;
 
@@ -242,7 +282,11 @@ begin
   S.Image := nil;
   { not there in just this size: one will be made }
   if (Best < 0) or (FScaled[Best].Width <> Width) or (FScaled[Best].Height <> Height) then
+  begin
+    if IsRefused then
+      Exit(nil);
     Note(Self, Src, Width, Height);
+  end;
   if Best >= 0 then
   begin
     { the same size, or a larger one to make it from }

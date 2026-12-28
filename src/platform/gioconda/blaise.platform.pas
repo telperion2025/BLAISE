@@ -27,6 +27,8 @@ function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
 { how many bytes of memory the computer has; 0 if that is not known }
 function PlatformMemory: Int64;
+{ how many cores of the processor this program may use, at least 1 }
+function PlatformCores: LongInt;
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -146,6 +148,14 @@ begin
   syscall(SYS_gettimeofday, PtrInt(@t), 0);
   { taken as unsigned, which is what makes it last until 2106 }
   Result := Int64(LongWord(t.tv_sec)) * 1000000 + t.tv_usec;
+end;
+
+function PlatformCores: LongInt;
+const
+  CTL_HW = 6;
+  HW_NCPU = 3;
+begin
+  Result := Max(sysctlnumber(CTL_HW, HW_NCPU), 1);
 end;
 
 function PlatformMemory: Int64;

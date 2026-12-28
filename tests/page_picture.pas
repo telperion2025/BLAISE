@@ -1,13 +1,14 @@
 { page_picture - draws pages, to be compared with Chromium by tools/pictures.py:
     page_picture ROOT LIST FONTS AHEM FOLDER PAGE...
   The first four are as for page_boxes. FOLDER/PAGE.raw gets the picture, 4 bytes for each pixel: blue, green, red and
-  alpha. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  alpha. BLAISE_TIMES=N draws each page N times and writes how long that took, in microseconds: the fastest list of what
+  is to be drawn, and the fastest drawing. Nothing is kept from one picture to the next. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 program page_picture;
 
 {$mode delphi}{$H+}
 
 uses
-  SysUtils, blaise.platform, skia.pixmap, blink.css_animations, blink.fragment_painter, blink.layer_drawing,
+  Math, SysUtils, blaise.platform, skia.pixmap, blink.css_animations, blink.fragment_painter, blink.layer_drawing,
     blink.paint_artifact,
   loaded_page;
 
@@ -22,16 +23,33 @@ var
   Artifact: TPaintArtifact;
   Bitmap: TSkBitmap;
   F: file;
+  I, Times: LongInt;
+  Began, Listed, Prepared, Drawn, BestList, BestDrawing: Int64;
 begin
-  { a list of what is to be drawn, and then the drawing }
-  Artifact := TPaintArtifact.Create;
-  try
-    PaintPage(FView.Obj, FResult.Obj.Box, FEngine.Obj.Images, Artifact, True);
-    Bitmap.Allocate(PageWidth, PageHeight);
-    DrawArtifact(Artifact, Bitmap.Pixmap);
-  finally
-    Artifact.Free;
+  Times := StrToIntDef(GetEnvironmentVariable('BLAISE_TIMES'), 0);
+  BestList := High(Int64);
+  BestDrawing := High(Int64);
+  for I := 1 to Max(Times, 1) do
+  begin
+    Began := PlatformMicros;
+    { a list of what is to be drawn, and then the drawing }
+    Artifact := TPaintArtifact.Create;
+    try
+      PaintPage(FView.Obj, FResult.Obj.Box, FEngine.Obj.Images, Artifact, True);
+      Listed := PlatformMicros;
+      { a browser has these all the time, so that they are fresh from the system is not counted }
+      Bitmap.Allocate(PageWidth, PageHeight);
+      Bitmap.Pixmap.Erase(0);
+      Prepared := PlatformMicros;
+      DrawArtifact(Artifact, Bitmap.Pixmap);
+      Drawn := PlatformMicros;
+    finally
+      Artifact.Free;
+    end;
+    BestList := Min(BestList, Listed - Began);
+    BestDrawing := Min(BestDrawing, Drawn - Prepared);
   end;
+  if Times > 0 then WriteLn(ExtractFileName(FileName), ' list ', BestList, ' drawing ', BestDrawing);
   Assign(F, FileName);
   Rewrite(F, 1);
   { the pixels as they are, line after line }

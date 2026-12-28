@@ -28,6 +28,8 @@ function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
 { how many bytes of memory the computer has; 0 if that is not known }
 function PlatformMemory: Int64;
+{ how many cores of the processor this program may use, at least 1 }
+function PlatformCores: LongInt;
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -141,7 +143,8 @@ function PlatformAccept(Listener: TPlatformSocket): TPlatformSocket;
 implementation
 
 uses
-  Math, BaseUnix, Unix, UnixType, Sockets, BSD;
+  { first, as it brings the threads of the system }
+  cthreads, Math, BaseUnix, Unix, UnixType, Sockets, BSD;
 
 { What the compiler's own units do not have. All of it is in libSystem, the library that every program on macOS has. }
 type
@@ -169,6 +172,12 @@ var
   TimeBase: TTimeBase;
 
 { clock_gettime came with macOS 10.12, and BLAISE also runs on 10.11. }
+function PlatformCores: LongInt;
+begin
+  Result := CPUCount;
+  if Result < 1 then Result := 1;
+end;
+
 function PlatformMemory: Int64;
 var
   Size: size_t;

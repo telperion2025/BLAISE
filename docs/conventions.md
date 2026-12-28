@@ -76,7 +76,16 @@ Objects are only collected between tasks, when `CollectGarbageIfNeeded` is calle
 
 ## Threads
 
-There are none yet: GIOCONDA's programs cannot have any. Everything runs in one queue of tasks, `TSingleThreadTaskExecutor`, and what Chromium gives to other threads is posted there too. So locks, `Thread`, `WaitableEvent` and the thread pool are not ported, and whatever takes long must be done in parts. Threads come with milestone 7, on the systems that have them; a unit that is ported before says at its top what it would then need.
+All scripts, styles, layouts and lists of what to paint belong to the main thread. It has one queue of tasks, `TSingleThreadTaskExecutor`, and what Chromium gives to other threads is posted there too. So `Thread`, `WaitableEvent` and Chromium's thread pool are not ported, and whatever takes long must be done in parts.
+
+Other processor cores help in one way only: `ForAll` of `base.threading.worker_pool` does a number of pieces side by side, and the main thread goes on when all are done. The tiles of a page are drawn like that. For whatever is called from a piece:
+
+- It must not touch objects of the collected heap other than to read them, and never make one.
+- What it makes for all, such as the pixels of a letter, needs a `TPieceLock`. Mark a thing as made only when it is complete, with `Publish` before the mark is set and `AfterMark` after it was read.
+- The result must not depend on which piece is first. Where it would, as with smaller versions of pictures, the piece gives up and the main thread does it afterwards.
+- `IsMultiThread` is only set while there are pieces. The counts of texts, arrays, interfaces and `TRefCounted` are safe then, and faster at all other times.
+
+`BLAISE_CORES=1` turns this off, and a picture must be the same to the pixel either way. On Linux threads come from `blaise.threads`, as Free Pascal's own need the C library. On macOS it is `cthreads`, and Windows and GIOCONDA bring theirs.
 
 ## Traps
 

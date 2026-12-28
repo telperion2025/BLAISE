@@ -13,7 +13,7 @@ unit skia.argb32_blitter;
 
 interface
 
-uses skia.rect, skia.color, skia.pixmap, skia.blitter, skia.shader;
+uses skia.rect, skia.color, skia.opts, skia.pixmap, skia.blitter, skia.shader;
 
 { colours are kept multiplied with their alpha }
 type
@@ -24,8 +24,6 @@ type
     FDevice: TSkPixmap;
     FColor: TSkColor;
     FPMColor: TSkPMColor;
-    { one pixel that is covered by AA of 255 }
-    function MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor; virtual;
   public
     constructor Create(const Device: TSkPixmap; Color: TSkColor);
     { rows, columns, rectangles and masks of one colour }
@@ -40,8 +38,6 @@ type
 
   { for a colour that hides what is there }
   TSkARGB32OpaqueBlitter = class(TSkARGB32Blitter)
-  protected
-    function MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor; override;
   public
     procedure BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt); override;
     procedure BlitAntiH2(X, Y: LongInt; A0, A1: Byte); override;
@@ -50,8 +46,6 @@ type
 
   { black needs no multiplications for the colour }
   TSkARGB32BlackBlitter = class(TSkARGB32OpaqueBlitter)
-  protected
-    function MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor; override;
   public
     procedure BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt); override;
     procedure BlitAntiH2(X, Y: LongInt; A0, A1: Byte); override;
@@ -201,15 +195,6 @@ begin
 end;
 
 { for bits and bytes of masks }
-function TSkARGB32Blitter.MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor;
-var
-  Src: TSkPMColor;
-begin
-  { (x y + x) / 256: the mask is y, once with the colour as x and once with what is there }
-  Src := SkApproxScale(FPMColor, AA);
-  Result := AddBytes(Src, SkApproxScale(Dst, 255 - Src shr 24));
-end;
-
 { the shape of a letter, for example }
 procedure TSkARGB32Blitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect);
 var
@@ -225,14 +210,7 @@ begin
     Device := FDevice.Addr32(Clip.Left, Y);
     { bytes, bits or colours of its own }
     case Mask.Format of
-      kSkMaskA8:
-        begin
-          Src := Mask.Addr8(Clip.Left, Y);
-          for X := 0 to Clip.Width - 1 do
-            { most of a letter's picture is empty }
-            if Src[X] <> 0 then
-              Device[X] := MaskPixel(Device[X], Src[X]);
-        end;
+      kSkMaskA8: SkMaskRow(Device, Mask.Addr8(Clip.Left, Y), Clip.Width, FPMColor);
       kSkMaskBW:
         begin
           Src := Mask.Row(Y);
@@ -297,11 +275,6 @@ begin
 end;
 
 { one colour and the rest of the other always give 255 together }
-function TSkARGB32OpaqueBlitter.MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor;
-begin
-  Result := AddBytes(SkApproxScale(FPMColor, AA), SkApproxScale(Dst, 255 - AA));
-end;
-
 { ---- black ------------------------------------------------------------------------- }
 
 { only alpha has to be worked out }
@@ -351,11 +324,6 @@ begin
 end;
 
 { the mask itself is the alpha }
-function TSkARGB32BlackBlitter.MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor;
-begin
-  Result := AA shl 24 + SkApproxScale(Dst, 255 - AA);
-end;
-
 { ---- many colours ------------------------------------------------------------------ }
 
 { what comes from the shader is put here first, unless it hides all that is there }

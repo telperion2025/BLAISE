@@ -66,7 +66,8 @@ type
     { the block with the caret of a page that can be written in, or nil, and the place of the caret }
     FCaretBox: TLayoutObject;
     FCaretPlace: TBoundary;
-    procedure BeginItem;
+    procedure StartItem;
+    function BeginItem(const VisualRect: TRect): Boolean;
     procedure EndItem(const VisualRect: TRect; Kind: TPaintItemKind = kOrdinaryItem);
     procedure PaintTextMask(const MaskRect: TRect);
     procedure PaintSVGMask(Url: TCSSValue; const Box: TRectF; Zoom: Single; Composite: TSkBlendMode;
@@ -152,13 +153,23 @@ end;
 
 { --- items }
 
-procedure TPagePainter.BeginItem;
+{ an item that may be anywhere }
+procedure TPagePainter.StartItem;
 begin
   { items are never within each other }
   Assert(FContext = nil);
   { all that draws a box goes to this recorder until the end }
   FContext := FArtifact.BeginItem;
   FDecorations.Context := FContext;
+end;
+
+{ VisualRect: the item draws nothing outside of it. False if that is too far from the window: then the item is left out,
+  and there is no EndItem. On a long page nearly everything is,
+    so nothing should be made ready for an item before this. }
+function TPagePainter.BeginItem(const VisualRect: TRect): Boolean;
+begin
+  Result := FArtifact.IsNear(VisualRect);
+  if Result then StartItem;
 end;
 
 procedure TPagePainter.EndItem(const VisualRect: TRect; Kind: TPaintItemKind);
@@ -343,6 +354,7 @@ end;
 procedure TPagePainter.PaintObject(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase; const Offset: TPhysicalOffset);
 var
   IsShown: Boolean;
+  Shown: TRect;
   Rects: TOutlineRects;
 begin
   IsShown := IsVisible(Fragment);
@@ -372,9 +384,12 @@ begin
   { collapsed borders belong to the table, and lie over the backgrounds of its cells }
   if (Phase = kDescendantBlockBackgroundsPhase) and Fragment.IsTable and Fragment.HasCollapsedBorders then
   begin
-    BeginItem;
-    FDecorations.PaintCollapsedBorders(Fragment, Offset);
-    EndItem(BoxVisualRect(TPhysicalRect.Create(Offset, Fragment.Size), Fragment.Style));
+    Shown := BoxVisualRect(TPhysicalRect.Create(Offset, Fragment.Size), Fragment.Style);
+    if BeginItem(Shown) then
+    begin
+      FDecorations.PaintCollapsedBorders(Fragment, Offset);
+      EndItem(Shown);
+    end;
   end;
   if (Phase in [kOutlinePhase, kSelfOutlinePhase]) and Fragment.Style.HasOutline then
   begin
@@ -430,9 +445,11 @@ begin
   begin
     { where the window is, for a fixed background }
     SetViewportFor(Fragment.LayoutObject, Fragment.Style);
-    BeginItem;
-    FDecorations.Paint(Fragment, Rect);
-    EndItem(Shown, kBackgroundItem);
+    if BeginItem(Shown) then
+    begin
+      FDecorations.Paint(Fragment, Rect);
+      EndItem(Shown, kBackgroundItem);
+    end;
   end;
   { rows and groups of a table are not hit, only cells }
   if not (Fragment.IsTablePart and not Fragment.IsTable and not Fragment.LayoutObject.IsTableCell) then
@@ -495,9 +512,11 @@ begin
     else if NeedsPaintReplaced(Fragment, FImages, Data.PaintOffset, VisualRect) then
     begin
       FArtifact.State := Data.Contents;
-      BeginItem;
-      PaintReplaced(FContext, Fragment, FImages, Data.PaintOffset);
-      EndItem(VisualRect);
+      if BeginItem(VisualRect) then
+      begin
+        PaintReplaced(FContext, Fragment, FImages, Data.PaintOffset);
+        EndItem(VisualRect);
+      end;
     end;
   end;
   FArtifact.State := Before;
@@ -626,7 +645,7 @@ begin
   if HasScroll(PaintOf(FView)) then
     Own.Effect.Reasons := [kWillChangeOpacityReason];
   FArtifact.State := Own;
-  BeginItem;
+  StartItem;
   { caret-color: auto is the colour of the text }
   Color := Style.CurrentColor;
   if not IsWordValue(Style.CaretColor, Kw.kAuto) then
@@ -649,9 +668,8 @@ begin
   { Each says exactly where it is. If it were said to be anywhere in the box, tiles as large as the whole window would be
     made for it with each step of scrolling. }
   for IsHorizontal := False to True do
-    if ScrollbarPixels(Fragment, Place, IsHorizontal, Pixels) then
+    if ScrollbarPixels(Fragment, Place, IsHorizontal, Pixels) and BeginItem(Pixels) then
     begin
-      BeginItem;
       PaintScrollbar(FContext, Fragment, Place, IsHorizontal);
       EndItem(Pixels);
     end;
@@ -667,7 +685,7 @@ begin
     or not Fragment.Style.IsScrollContainer or (Fragment.Style.Visibility <> Kw.kVisible) then
     Exit;
   Corner := ResizerCorner(Fragment, Offset);
-  BeginItem;
+  if not BeginItem(Corner) then Exit;
   PaintResizer(FContext, Corner, IsResizerOnLeft(Fragment.Style));
   EndItem(Corner);
 end;
@@ -679,7 +697,7 @@ begin
   { there may be nothing to go round }
   if (Rects = nil) or not OutlineVisualRect(Rects, Style, VisualRect) then
     Exit;
-  BeginItem;
+  if not BeginItem(VisualRect) then Exit;
   PaintOutline(FContext, Rects, Style);
   EndItem(VisualRect);
 end;
@@ -746,6 +764,7 @@ var
   Style: TComputedStyle;
   Piece: TInlinePiece;
   Text: TFontHeight;
+  Shown: TRect;
 begin
   Style := Line.Line.Style;
   { without ::first-line it has the style of the block }
@@ -775,9 +794,10 @@ begin
   FMaskBox := Container;
   FMaskItem := -1;
   FMaskOffset := Offset;
-  BeginItem;
+  Shown := BoxVisualRect(Piece.Rect, Style);
+  if not BeginItem(Shown) then Exit;
   FDecorations.PaintInline(Piece);
-  EndItem(BoxVisualRect(Piece.Rect, Style), kBackgroundItem);
+  EndItem(Shown, kBackgroundItem);
 end;
 
 { Offset: of Container. ParentOffset: of the line or the inline box around these, within Container }
@@ -786,6 +806,7 @@ procedure TPagePainter.PaintItems(Container: TPhysicalBoxFragment; First, Next: 
 var
   Item: TFragmentItem;
   Rect: TPhysicalRect;
+  Shown: TRect;
 begin
   { the items within one follow it directly, and are skipped with it }
   while First < Next do
@@ -804,9 +825,12 @@ begin
             { normally the box around it has said this, but a text can differ }
             if (Item.Style.PointerEvents = Kw.kNone) or FArtifact.IsClickedThrough then
               FArtifact.RecordHitTest(ToPixelSnappedRect(Rect), IsClickedThrough(Item.Style));
-            BeginItem;
-            PaintText(FContext, Container, First, Rect, Offset, False);
-            EndItem(TextVisualRect(Container, First, Rect));
+            Shown := TextVisualRect(Container, First, Rect);
+            if BeginItem(Shown) then
+            begin
+              PaintText(FContext, Container, First, Rect, Offset, False);
+              EndItem(Shown);
+            end;
           end;
         end;
       TFragmentItemType.kBox:
@@ -938,21 +962,25 @@ var
   Item: TFragmentItem;
   Style: TComputedStyle;
   Piece: TInlinePiece;
+  Shown: TRect;
 begin
   Item := Container.Items.Items[Index];
   Style := Item.Style;
   { one hidden behind its own content needs none }
   if (Style.Visibility <> Kw.kVisible) or Item.Box.IsOpaque or not Style.HasBoxDecorationBackground then
     Exit;
+  { PieceOf looks at all pieces of the block, so this comes first }
+  Shown := BoxVisualRect(TPhysicalRect.Create(Offset + Item.Rect.Offset, Item.Box.Size), Style);
+  if not FArtifact.IsNear(Shown) then Exit;
   Piece := PieceOf(Container, Index, Offset);
   SetViewportFor(Item.LayoutObject, Style);
   { for a background clipped to the letters }
   FMaskBox := Container;
   FMaskItem := Index;
   FMaskOffset := Offset;
-  BeginItem;
+  if not BeginItem(Shown) then Exit;
   FDecorations.PaintInline(Piece);
-  EndItem(BoxVisualRect(Piece.Rect, Style), kBackgroundItem);
+  EndItem(Shown, kBackgroundItem);
 end;
 
 { around all pieces at once, and what stands in them }
@@ -1107,7 +1135,7 @@ begin
     Own := StateOfRootBackground;
     HasOwnEffect := Own.Effect <> ViewData.Contents.Effect;
     FArtifact.State := ViewData.Contents;
-    BeginItem;
+    StartItem;
     FContext.FillRect(Window, Base);
     EndItem(Window, kBackgroundItem);
   end;
@@ -1118,7 +1146,7 @@ begin
   { no root element was laid out: only the plain colour is left }
   if (RootData = nil) or (RootData.Fragment = nil) then
   begin
-    BeginItem;
+    StartItem;
     FContext.FillRect(Window, Base);
     EndItem(Window, kBackgroundItem);
     if FDecorations.IsInContents then
@@ -1164,7 +1192,7 @@ begin
   Background.Geometry.ElementOffset := ImageOffset;
   Background.Geometry.HasViewport := FDecorations.HasViewport;
   Background.Geometry.Viewport := FDecorations.Viewport;
-  BeginItem;
+  StartItem;
   Background.Context := FContext;
   if IsSeparate and not HasOwnEffect then
   begin
@@ -1403,7 +1431,7 @@ begin
   if Data.Fragment <> nil then
   begin
     Rect := TPhysicalRect.Create(Data.PaintOffset, Data.Fragment.Size);
-    BeginItem;
+    StartItem;
     FDecorations.PaintMask(Data.Fragment, Rect);
     Finish(Rect);
     Exit;
@@ -1414,7 +1442,7 @@ begin
     if (Items.Items[I].LayoutObject = Data.LayoutObject) and (Items.Items[I].Box <> nil) then
     begin
       Piece := PieceOf(Data.Container, I, Data.PaintOffset);
-      BeginItem;
+      StartItem;
       FDecorations.PaintInlineMask(Piece, Data.LayoutObject);
       Finish(Piece.Rect);
     end;

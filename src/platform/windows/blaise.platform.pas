@@ -28,6 +28,8 @@ function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
 { how many bytes of memory the computer has; 0 if that is not known }
 function PlatformMemory: Int64;
+{ how many cores of the processor this program may use, at least 1 }
+function PlatformCores: LongInt;
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -180,6 +182,12 @@ function BCryptGenRandom(Algorithm: Pointer; Buffer: Pointer; Size, Flags: ULONG
 var
   { how often a second the counter goes up }
   CounterRate: Int64;
+
+function PlatformCores: LongInt;
+begin
+  Result := CPUCount;
+  if Result < 1 then Result := 1;
+end;
 
 function PlatformMemory: Int64;
 var

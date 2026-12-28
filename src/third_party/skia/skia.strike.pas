@@ -32,7 +32,8 @@ procedure SkPurgeStrikes;
 implementation
 
 uses
-  SysUtils, Math, base.memory.scoped_refptr, libm.singles, skia.blitter, skia.color, skia.color_filter,
+  SysUtils, Math, base.memory.scoped_refptr, base.threading.worker_pool, libm.singles, skia.blitter, skia.color,
+    skia.color_filter,
   skia.dash, skia.geometry, skia.mask_blur, skia.matrix, skia.path, skia.pixmap, skia.raster_clip, skia.scan_hair,
   skia.stroke, skia.typeface, skrifa.bitmap, skrifa.outline, png.decoder;
 
@@ -72,11 +73,13 @@ type
     Next: PGlyph;
     { the number of the glyph, and how many quarters of a pixel it is moved right and down }
     ID: LongWord;
+    { HasImage: Mask or Picture is made, or cannot be. Nothing in here changes after that, and until then only while the
+      strike is locked. }
     HasPath, HasImage, IsHairline: Boolean;
     { not for one that is a picture }
     Path: TSkPath;
     Mask: TSkOwnMask;
-    { it is a picture: Bounds is that of Mask }
+    { it is a picture: Bounds is that of Mask. A soft one gets a mask instead of Picture }
     IsPicture: Boolean;
     Picture: ISkImage;
   end;
@@ -92,12 +95,18 @@ type
     FRemaining: TSkMatrix;
     FGlyphs: array[0..kBuckets - 1] of PGlyph;
     FByteCount: LongInt;
+    { around the making of letters and their pixels. Those that are there are found without it }
+    FLock: TPieceLock;
     { what is done with letters after they have their size and slant }
     function PostMatrix: TSkMatrix;
     procedure ComputeMatrices;
     procedure MakePath(G: PGlyph);
     function MatrixOfPicture(G: PGlyph; const Bitmap: TGlyphBitmap): TSkMatrix;
     function PreparePicture(G: PGlyph): Boolean;
+    function Find(ID: LongWord): PGlyph; inline;
+    function NewGlyph(ID: LongWord): PGlyph;
+    procedure MakePixels(G: PGlyph);
+    procedure MakeImage(G: PGlyph);
   public
     constructor Create(const Key: TStrikeKey; Typeface: TSkTypeface);
     destructor Destroy; override;
@@ -183,6 +192,7 @@ end;
 constructor TStrike.Create(const Key: TStrikeKey; Typeface: TSkTypeface);
 begin
   inherited Create;
+  FLock.Init;
   { the key says all that makes these letters different }
   FKey := Key;
   FTypeface.Assign(Typeface);
@@ -206,6 +216,7 @@ begin
       G := Next;
     end;
   end;
+  FLock.Done;
   inherited;
 end;
 
@@ -407,11 +418,7 @@ var
   Clip: TSkRasterClip;
   Paint: TSkPaint;
 begin
-  Result := G.Picture <> nil;
-  { it is there, or it was tried before }
-  if Result or G.HasImage then
-    Exit;
-  G.HasImage := True;
+  Result := False;
   { there is none in this size }
   if not FindGlyphBitmap(FTypeface.Get.Font, G.ID shr 2 and $FFFF, FOutlineSize, Bitmap) then
     Exit;
@@ -453,15 +460,20 @@ begin
 end;
 
 { the letter with this number, made if it is new }
+{ This is called for each letter that is drawn, and nearly always finds it. The records that a new one needs are in
+  NewGlyph, because Free Pascal makes them ready at the beginning of a function, whether they are used or not. }
 function TStrike.Glyph(ID: LongWord): PGlyph;
-var
-  Bitmap: TGlyphBitmap;
-  Bucket: LongInt;
-  Bounds: TSkRect;
+begin
+  Result := Find(ID);
+  if Result = nil then
+    Result := NewGlyph(ID);
+end;
+
+{ nil if it is not there }
+function TStrike.Find(ID: LongWord): PGlyph;
 begin
   { looked for among those that share this place }
-  Bucket := (ID xor ID shr 7) mod kBuckets;
-  Result := FGlyphs[Bucket];
+  Result := FGlyphs[(ID xor ID shr 7) mod kBuckets];
   while Result <> nil do
   begin
     { it was used before }
@@ -469,7 +481,23 @@ begin
       Exit;
     Result := Result.Next;
   end;
-  { a new one }
+end;
+
+function TStrike.NewGlyph(ID: LongWord): PGlyph;
+var
+  Bitmap: TGlyphBitmap;
+  Bucket: LongInt;
+  Bounds: TSkRect;
+begin
+  FLock.Enter;
+  { another tile may have made it in the meantime }
+  Result := Find(ID);
+  if Result <> nil then
+  begin
+    FLock.Leave;
+    Exit;
+  end;
+  Bucket := (ID xor ID shr 7) mod kBuckets;
   New(Result);
   Result.ID := ID;
   Result.HasPath := False;
@@ -478,9 +506,6 @@ begin
   { some fonts have both, and then the picture is taken }
   Result.IsPicture := HasGlyphBitmap(FTypeface.Get.Font, ID shr 2 and $FFFF);
   Result.Mask.Bounds := Default(TSkIRect);
-  { at the front of its list }
-  Result.Next := FGlyphs[Bucket];
-  FGlyphs[Bucket] := Result;
   if Result.IsPicture then
   begin
     { the bounds are known before the picture is made }
@@ -488,23 +513,56 @@ begin
       Result.Mask.Bounds := MatrixOfPicture(Result, Bitmap).MapRect(TSkRect.MakeWH(Bitmap.Width, Bitmap.Height))
         .RoundOut;
     Inc(FByteCount, SizeOf(TGlyph));
-    Exit;
-  end;
-  MakePath(Result);
-  Bounds := Result.Path.Bounds;
-  if not Bounds.IsEmpty or Result.IsHairline then
+  end
+  else
   begin
-    Result.Mask.Bounds := Bounds.RoundOut;
-    { the thinnest line reaches a little beyond the path }
-    if Result.IsHairline then
-      Result.Mask.Bounds := Result.Mask.Bounds.MakeOutset(1, 1);
+    MakePath(Result);
+    Bounds := Result.Path.Bounds;
+    if not Bounds.IsEmpty or Result.IsHairline then
+    begin
+      Result.Mask.Bounds := Bounds.RoundOut;
+      { the thinnest line reaches a little beyond the path }
+      if Result.IsHairline then
+        Result.Mask.Bounds := Result.Mask.Bounds.MakeOutset(1, 1);
+    end;
+    { the path is the largest part of it }
+    Inc(FByteCount, SizeOf(TGlyph) + Length(Result.Path.Points) * SizeOf(TSkPoint));
   end;
-  { the path is the largest part of it }
-  Inc(FByteCount, SizeOf(TGlyph) + Length(Result.Path.Points) * SizeOf(TSkPoint));
+  { at the front of its list, and only now, as from here on others find it }
+  Result.Next := FGlyphs[Bucket];
+  Publish;
+  FGlyphs[Bucket] := Result;
+  FLock.Leave;
 end;
 
 { its pixels, made when they are needed }
 function TStrike.PrepareImage(G: PGlyph): Boolean;
+begin
+  { as in Glyph: the usual case needs none of the records of the other }
+  if not G.HasImage then
+    MakeImage(G);
+  AfterMark;
+  { empty, or too wide to be kept }
+  Result := not G.Mask.Bounds.IsEmpty and (G.Mask.Bounds.Width < 8192)
+    { a picture that is broken }
+    and (not G.IsPicture or (G.Picture <> nil) or (G.Mask.Bytes <> nil));
+end;
+
+procedure TStrike.MakeImage(G: PGlyph);
+begin
+  FLock.Enter;
+  { another tile may have made it in the meantime }
+  if not G.HasImage then
+  begin
+    if not G.Mask.Bounds.IsEmpty and (G.Mask.Bounds.Width < 8192) then
+      MakePixels(G);
+    Publish;
+    G.HasImage := True;
+  end;
+  FLock.Leave;
+end;
+
+procedure TStrike.MakePixels(G: PGlyph);
 var
   Draw: TSkDraw;
   Clip: TSkRasterClip;
@@ -513,12 +571,9 @@ var
   Pixels: PLongWord;
   I: LongInt;
 begin
-  { empty, or too wide to be kept }
-  Result := not G.Mask.Bounds.IsEmpty and (G.Mask.Bounds.Width < 8192);
-  if Result and G.IsPicture then
+  if G.IsPicture then
   begin
-    Result := PreparePicture(G);
-    if not Result or (FKey.BlurSigma <= 0) then
+    if not PreparePicture(G) or (FKey.BlurSigma <= 0) then
       Exit;
     { a soft picture has only one colour }
     G.Mask.Allocate;
@@ -526,15 +581,11 @@ begin
     for I := 0 to High(G.Mask.Bytes) do
       { only alpha }
       G.Mask.Bytes[I] := Pixels[I] shr 24;
-    G.IsPicture := False;
     G.Picture := nil;
     if TSkMaskBlur.Make(FKey.BlurSigma, FKey.BlurIgnoresCTM = 0).BlurMask(G.Mask, PostMatrix, Blurred) then
       G.Mask := Blurred;
     Exit;
   end;
-  if not Result or G.HasImage then
-    Exit;
-  G.HasImage := True;
   G.Mask.Allocate;
   { the letter is drawn into its mask, as any other shape }
   Draw := Default(TSkDraw);
@@ -561,8 +612,6 @@ begin
   end
   else
   begin
-    if not HasMaskTables then
-      MakeMaskTables;
     for I := 0 to High(G.Mask.Bytes) do
       { a little bolder or thinner, depending on the colour }
       G.Mask.Bytes[I] := MaskTables[FKey.Luminance][G.Mask.Bytes[I]];
@@ -575,6 +624,8 @@ end;
 var
   { the one that was used last comes first }
   Strikes: array of TStrike;
+  { around this list }
+  StrikesLock: TPieceLock;
 
 { frees all of them }
 procedure SkPurgeStrikes;
@@ -587,10 +638,13 @@ begin
 end;
 
 { the letters for this key, made if they are new }
-function FindStrike(const Key: TStrikeKey; Typeface: TSkTypeface): TStrike;
+function FindInStrikes(const Key: TStrikeKey; Typeface: TSkTypeface): TStrike;
 var
   I, Bytes: LongInt;
 begin
+  { here nobody else can be in the middle of it }
+  if not HasMaskTables then
+    MakeMaskTables;
   Result := nil;
   for I := 0 to High(Strikes) do
     { all bytes are the same }
@@ -608,8 +662,9 @@ begin
   Bytes := 0;
   for I := 0 to High(Strikes) do
     Inc(Bytes, Strikes[I].FByteCount);
-  { those at the end have not been used for the longest time }
-  while (Strikes <> nil) and ((Bytes > kMaxStrikeBytes) or (Length(Strikes) >= kMaxStrikes)) do
+  { Those at the end have not been used for the longest time. While tiles are drawn side by side, another one may still
+    have use for them, so they go the next time. }
+  while not IsInPiece and (Strikes <> nil) and ((Bytes > kMaxStrikeBytes) or (Length(Strikes) >= kMaxStrikes)) do
   begin
     { so much is free again }
     Dec(Bytes, Strikes[High(Strikes)].FByteCount);
@@ -620,6 +675,13 @@ begin
   { the new one is the first }
   Result := TStrike.Create(Key, Typeface);
   Insert(Result, Strikes, 0);
+end;
+
+function FindStrike(const Key: TStrikeKey; Typeface: TSkTypeface): TStrike;
+begin
+  StrikesLock.Enter;
+  Result := FindInStrikes(Key, Typeface);
+  StrikesLock.Leave;
 end;
 
 { all that makes letters look different }
@@ -873,8 +935,10 @@ var
   Blitter: TSkBlitter;
   Mask: TSkMask;
   G: PGlyph;
+  Places: array[0..63] of TSkPoint;
   P: TSkPoint;
-  I, MaskX, MaskY: LongInt;
+  Seen: TSkIRect;
+  I, MaskX, MaskY, X, Y: LongInt;
   ID: LongWord;
   OnlyPictures: Boolean;
 begin
@@ -917,43 +981,63 @@ begin
     M.PostTranslate(kSubpixelRound, kSubpixelRound);
   { one for all of them, as they have the same colour }
   Blitter := Draw.CreateBlitter(Paint);
+  Seen := Draw.Clip^.Bounds;
   for I := 0 to Count - 1 do
   begin
+    { in pixels, some of them at a time }
+    if I and High(Places) = 0 then
+      M.MapPoints(@Places[0], @Positions[I], SkMin(Count - I, LongInt(Length(Places))));
     { a letter without a place }
     if not Positions[I].IsFinite then
       Continue;
-    { in pixels }
-    P := M.MapPoint(Positions[I]);
+    P := Places[I and High(Places)];
     { too far away to be seen, or no number at all }
     if not ((Abs(P.X) < 1e9) and (Abs(P.Y) < 1e9)) then
       Continue;
+    { The next whole number to the left and above. Trunc goes towards 0, which is too far below 0. }
+    X := Trunc(P.X);
+    if Single(X) > P.X then Dec(X);
+    Y := Trunc(P.Y);
+    if Single(Y) > P.Y then Dec(Y);
     { the part of a pixel goes into the number, two bits for each direction }
     ID := LongWord(Glyphs[I]) shl 2 or
-      LongWord(Trunc(Single(Single(Single(P.X - SkFloor(P.X)) + Single(1)) * Single(4))) and MaskX) or
-      LongWord(Trunc(Single(Single(Single(P.Y - SkFloor(P.Y)) + Single(1)) * Single(4))) and MaskY) shl 18;
+      LongWord(Trunc(Single(Single(Single(P.X - Single(X)) + Single(1)) * Single(4))) and MaskX) or
+      LongWord(Trunc(Single(Single(Single(P.Y - Single(Y)) + Single(1)) * Single(4))) and MaskY) shl 18;
     { it is kept for the next time }
     G := Strike.Glyph(ID);
     { their turn comes later }
     if OnlyPictures and not G.IsPicture then
       Continue;
+    { the mask of the letter is moved to its place, and only the whole pixels are added here }
+    Mask.Bounds.Left := G.Mask.Bounds.Left + X;
+    Mask.Bounds.Top := G.Mask.Bounds.Top + Y;
+    Mask.Bounds.Right := G.Mask.Bounds.Right + X;
+    Mask.Bounds.Bottom := G.Mask.Bounds.Bottom + Y;
+    { It is not in this tile. Soft letters get larger when they are made, so there is no telling yet. }
+    if (Strike.FKey.BlurSigma <= 0) and ((Mask.Bounds.Left >= Seen.Right) or (Mask.Bounds.Right <= Seen.Left)
+      or (Mask.Bounds.Top >= Seen.Bottom) or (Mask.Bounds.Bottom <= Seen.Top)) then
+      Continue;
     { it has no pixels }
     if not Strike.PrepareImage(G) then
       Continue;
-    if G.IsPicture then
+    if G.Picture <> nil then
     begin
       { a picture with its own colours }
-      Draw.DrawLayer(G.Picture, G.Mask.Bounds.Left + SkFloorToInt(P.X), G.Mask.Bounds.Top + SkFloorToInt(P.Y), Paint);
+      Draw.DrawLayer(G.Picture, Mask.Bounds.Left, Mask.Bounds.Top, Paint);
       Continue;
     end;
-    { the mask of the letter, which is moved to its place }
+    { a soft picture has got other bounds with its pixels }
     Mask := G.Mask.AsMask;
-    { the whole pixels are only added here }
-    Mask.Bounds.Offset(SkFloorToInt(P.X), SkFloorToInt(P.Y));
+    Mask.Bounds.Offset(X, Y);
     Draw.Clip^.BlitMask(Mask, Blitter);
   end;
   Blitter.Free;
 end;
 
+initialization
+  StrikesLock.Init;
+
 finalization
   SkPurgeStrikes;
+  StrikesLock.Done;
 end.

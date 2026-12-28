@@ -164,6 +164,7 @@ Shapes are drawn as Skia's own software drawing does it, of the same commit and 
 | `src/third_party/skia/skia.scan_hair.pas` | `src/core/SkScan_Hairline.cpp`, `SkScan_Antihair.cpp`, `SkScan.cpp` |
 | `src/third_party/skia/skia.aaclip.pas` | `src/core/SkAAClip.*` |
 | `src/third_party/skia/skia.raster_clip.pas` | `src/core/SkRasterClip.*` |
+| `src/third_party/skia/skia.opts.pas`, `x64/skia.opts_x64.inc`, `arm64/skia.opts_arm64.inc` | `src/opts/SkBlitMask_opts.h`, `SkBlitRow_opts.h` |
 | `src/third_party/skia/skia.pixmap.pas` | `include/core/SkPixmap.h`, `src/core/SkColorPriv.h`, `SkColorData.h`, `SkBlitRow_D32.cpp`, `src/opts/SkBlitRow_opts.h` |
 | `src/third_party/skia/skia.argb32_blitter.pas` | `src/core/SkBlitter_ARGB32.cpp`, `src/opts/SkBlitMask_opts.h` |
 | `src/third_party/skia/skia.stroke.pas` | `include/core/SkStrokeRec.h`, `src/core/SkStroke.*`, `SkStrokerPriv.*`, `SkStrokeRec.cpp` |
