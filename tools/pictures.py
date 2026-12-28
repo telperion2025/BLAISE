@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """pictures.py - does a page look as in Chromium 150, to the pixel?
 
-    tools/pictures.py PROGRAM [-v] [--least N] [--save FOLDER] [--root FOLDER] [PAGE...]
+    tools/pictures.py PROGRAM [-v] [--least N] [--save FOLDER] [--root FOLDER] [--scripts] [PAGE...]
 
 PROGRAM is tests/page_picture.pas, compiled. Without a PAGE it takes all that
 are in tests/pages, and compares them with tests/expected. For other pages,
 which are named from the folder --root on, it asks Chromium, without scripts,
-and keeps the answer in build/boxes.
+and keeps the answer in build/boxes. With --scripts they run on both sides, and
+PROGRAM is tests/live_picture.pas.
 -v also names the pages that are the same. --least leaves out differences in
 colour that are smaller than N of 255. --save writes for each page that
 differs one picture: Chromium's, ours, and in black where they differ.
@@ -117,12 +118,13 @@ def main():
     parser.add_argument('--least', type=int, default=1)
     parser.add_argument('--save', type=Path)
     parser.add_argument('--root', type=Path)
+    parser.add_argument('--scripts', action='store_true')
     parser.add_argument('page', nargs='*')
     args = parser.parse_args()
     if args.page:
         root = args.root or Path('.')
         pages = args.page
-        old = layout.ask_chromium(root, pages, '.png')
+        old = layout.ask_chromium(root, pages, '.png', args.scripts)
     else:
         root = TOP / 'tests/pages'
         pages = sorted(f.name for f in root.glob('*.html'))

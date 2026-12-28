@@ -44,8 +44,10 @@ type
     IsTransferred: Boolean;
     { the context hears that it is all empty again }
     OnReset: TCanvasNotice;
-    { something else is to be seen }
+    { something else is to be seen. Belongs to Viewer }
     OnChange: TCanvasNotice;
+    { the element that shows it, or nil. For an OffscreenCanvas that is another one than Owner }
+    Viewer: TScriptWrappable;
     { how often it was drawn on }
     Version: QWord;
     constructor Create(AOwner: TScriptWrappable; AWidth, AHeight: LongInt);
@@ -100,6 +102,7 @@ procedure TCanvasHost.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
   Visitor.Trace(Owner);
+  Visitor.Trace(Viewer);
   Visitor.Trace(Context);
 end;
 

@@ -10,7 +10,8 @@ unit blink.html_canvas_element;
 interface
 
 uses
-  skia.image, blink.atomic_string, blink.canvas_rendering_context_host, blink.dom, blink.heap, blink.offscreen_canvas,
+  cc.paint_image, skia.image, blink.atomic_string, blink.canvas_rendering_context_host, blink.dom, blink.heap,
+    blink.offscreen_canvas,
   blink.qualified_name;
 
 type
@@ -18,7 +19,14 @@ type
   private
     { This one has the pixels. It is made when a script needs it for the first time. }
     FHost: TCanvasHost;
+    { FShown: what was painted last. FPaintImage is the same for a list of what is to be drawn }
+    FShown: ISkImage;
+    FPaintImage: TPaintImage;
     function GetHost: TCanvasHost;
+    { this element shows what is drawn there }
+    procedure Watch(Host: TCanvasHost);
+    { something was drawn, so the page has to be painted }
+    procedure Changed;
     { Width or height, from its attribute. Text that is no number counts as Default_. }
     function Side(Name: THTMLAttr; Default_: LongInt): LongInt;
   protected
@@ -26,9 +34,13 @@ type
   public
     { what an OffscreenCanvas draws for this one, or nil }
     Offscreen: TCanvasHost;
+    destructor Destroy; override;
     procedure Trace(Visitor: TVisitor); override;
     { what is to be seen now. nil if there is nothing }
     function Picture: ISkImage;
+    { The same for painting: nil if there is nothing. It is good until the next time that this is asked for, and so until
+      the page is painted again. }
+    function PaintImage: TPaintImage;
     property Host: TCanvasHost read GetHost;
   end;
 
@@ -37,7 +49,7 @@ procedure RegisterCanvasElements;
 implementation
 
 uses
-  base.base64, base.containers.span, v8.objects, v8.roots, blink.blob, blink.canvas_rendering_context,
+  SysUtils, base.base64, base.containers.span, v8.objects, v8.roots, blink.blob, blink.canvas_rendering_context,
   blink.event_loop, blink.html_parser_idioms, blink.idl, blink.local_frame, blink.reflection,
   blink.v8_binding;
 
@@ -71,6 +83,12 @@ begin
     CallAndReport(Window.Realm, Callback, UndefinedValue, [Window.Realm.Wrap(Blob)]);
 end;
 
+destructor THTMLCanvasElement.Destroy;
+begin
+  FPaintImage.Free;
+  inherited Destroy;
+end;
+
 procedure THTMLCanvasElement.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
@@ -91,8 +109,30 @@ end;
 function THTMLCanvasElement.GetHost: TCanvasHost;
 begin
   if FHost = nil then
+  begin
     FHost := TCanvasHost.Create(Self, Side(kWidthAttr, kDefaultWidth), Side(kHeightAttr, kDefaultHeight));
+    Watch(FHost);
+  end;
   Result := FHost;
+end;
+
+procedure THTMLCanvasElement.Watch(Host: TCanvasHost);
+begin
+  Host.Viewer := Self;
+  Host.OnChange := Changed;
+end;
+
+{ The boxes stay as they are, and the style does too: only what is on the screen is no longer right. This comes with each
+  line that a script draws, so it does no more than count. The page is painted once after the script has ended. }
+procedure THTMLCanvasElement.Changed;
+var
+  Window: TDOMWindow;
+begin
+  if not IsConnected then
+    Exit;
+  Window := WindowOf(Self);
+  if Window <> nil then
+    Inc(Window.MarkVersion);
 end;
 
 { Setting one of them, even to the same value, empties the canvas. }
@@ -114,6 +154,23 @@ begin
   end
   else if (FHost <> nil) and (FHost.Context <> nil) then
     Result := FHost.Snapshot;
+end;
+
+{ A list of what is to be drawn knows a picture by its number, so there is a new one whenever something else is to be
+  seen. Without a change it is the old one, and nothing is drawn anew. }
+function THTMLCanvasElement.PaintImage: TPaintImage;
+var
+  Image: ISkImage;
+begin
+  Image := Picture;
+  if Image <> FShown then
+  begin
+    FreeAndNil(FPaintImage);
+    if Image <> nil then
+      FPaintImage := TPixelPaintImage.Create(Image);
+    FShown := Image;
+  end;
+  Result := FPaintImage;
 end;
 
 { --- for scripts --- }
@@ -232,6 +289,7 @@ begin
   begin
     O := TOffscreenCanvas.Create(E.Host.Width, E.Host.Height);
     E.Offscreen := O.Host;
+    E.Watch(O.Host);
     C.Return(O);
   end;
 end;

@@ -20,7 +20,7 @@ Scripts change the page; there are events and timers. It is reached when at leas
 | The page laid out again when a script asks after a change; scrolling; media queries | done |
 | Mouse, pen, touch, wheel, keys, focus | done |
 | Files, blobs, what a form sends | done |
-| Canvas, on the page and beside it | done, except films, wide colours and WebGL. It is not yet painted in the page |
+| Canvas, on the page and beside it | done, except films, wide colours and WebGL. It is painted in the page since milestone 6 |
 | Fonts that scripts load | done |
 | fetch, XMLHttpRequest, cookies, referrers | done, without streams |
 | Workers | done, between the tasks of the page and not at the same time. No service workers |

@@ -26,7 +26,8 @@ implementation
 uses
   skia.blend_mode, skia.rect, blink.box_painter, blink.color, blink.computed_style, blink.css_value,
   blink.css_value_keywords, blink.graphics_context, blink.image, blink.layout_style, blink.layout_unit,
-  blink.length_functions, blink.style_image, blink.dom, blink.embedded_page, blink.qualified_name;
+  blink.length_functions, blink.style_image, blink.dom, blink.embedded_page, blink.html_canvas_element,
+  blink.qualified_name, cc.paint_image;
 
 type
   Kw = TCSSValueID;
@@ -44,6 +45,14 @@ begin
 end;
 
 { an img without an address, or one that does not get its picture }
+{ the element, if the box is that of a <canvas>, or nil }
+function CanvasOf(Fragment: TPhysicalBoxFragment): THTMLCanvasElement;
+begin
+  Result := nil;
+  if Fragment.LayoutObject.Node is THTMLCanvasElement then
+    Result := THTMLCanvasElement(Fragment.LayoutObject.Node);
+end;
+
 function HasNoImage(Fragment: TPhysicalBoxFragment): Boolean;
 var
   Box: TLayoutImage;
@@ -85,12 +94,16 @@ begin
   Base := ContentBoxOf(Fragment, Offset);
   Result := Base;
   { a video or something without a picture fills the box }
-  if not (Fragment.LayoutObject is TLayoutImage) or (Fragment.LayoutObject is TLayoutMedia)
-    and HasNoImage(Fragment) then
+  if not (Fragment.LayoutObject is TLayoutImage) and (CanvasOf(Fragment) = nil) or (Fragment.LayoutObject is
+    TLayoutMedia) and HasNoImage(Fragment) then
     Exit;
   Fit := Style.ObjectFit;
   { the size that the picture has of its own, if any }
-  Sizing := ImageOf(Fragment, Images).NaturalSizing(Style.EffectiveZoom);
+  if CanvasOf(Fragment) <> nil then
+    with TLayoutReplaced(Fragment.LayoutObject) do
+      Sizing := TNaturalSizing.Create(NaturalWidth * Style.EffectiveZoom, NaturalHeight * Style.EffectiveZoom)
+  else
+    Sizing := ImageOf(Fragment, Images).NaturalSizing(Style.EffectiveZoom);
   Natural := Default(TPhysicalSize);
   if Sizing.HasWidth and Sizing.HasHeight then
     Natural := TPhysicalSize.Create(LayoutUnit(Sizing.Width), LayoutUnit(Sizing.Height));
@@ -154,6 +167,13 @@ var
 begin
   VisualRect := TRect.Create(0, 0, 0, 0);
   Content := ContentBoxOf(Fragment, Offset);
+  { nothing is painted before a script has drawn }
+  if CanvasOf(Fragment) <> nil then
+  begin
+    Result := not Content.IsEmpty and (CanvasOf(Fragment).PaintImage <> nil);
+    VisualRect := ToEnclosingRect(Content);
+    Exit;
+  end;
   { a frame with a page in it }
   if not (Fragment.LayoutObject is TLayoutImage) then
   begin
@@ -199,6 +219,8 @@ var
   Source: TStyleImage;
   Image: IImage;
   Size: TSizeF;
+  Quality: TFilterQuality;
+  Pixels: TPaintImage;
 begin
   { only the box itself is seen }
   if Fragment.Style.ContentVisibility = TCSSValueID.kHidden then
@@ -209,9 +231,21 @@ begin
     PaintEmbeddedPage(Context, TEmbeddedPage(TLayoutReplaced(Fragment.LayoutObject).Page), FrameRectOf(Content));
     Exit;
   end;
-  Source := ImageOf(Fragment, Images);
+  Pixels := nil;
+  Quality := ImageQualityOf(Fragment.Style);
+  if CanvasOf(Fragment) <> nil then
+  begin
+    Pixels := CanvasOf(Fragment).PaintImage;
+    if Pixels = nil then
+      Exit;
+    { The original gives it a layer of its own, and those are never made smaller by halves first. }
+    if Quality > kFilterLow then
+      Quality := kFilterLow;
+  end
+  else
+    Source := ImageOf(Fragment, Images);
   { the grey frame of a missing picture }
-  if HasNoImage(Fragment) then
+  if (Pixels = nil) and HasNoImage(Fragment) then
   begin
     Frame := TRectF.Create(ToPixelSnappedRect(Content));
     { in the middle of the pixels, so that the line is sharp }
@@ -219,14 +253,17 @@ begin
     Context.StrokeRect(Frame, TColor.FromRGB(192, 192, 192), 1);
     Exit;
   end;
-  if not Source.CanRender then
+  if (Pixels = nil) and not Source.CanRender then
     Exit;
   Whole := ReplacedContentRect(Fragment, Images, Offset);
   { at whole pixels, so that the picture has no blurred edges }
   Dest := ToPixelSnappedRect(Whole);
   if Dest.IsEmpty then
     Exit;
-  Image := Source.GetImage(Fragment.Style, TSizeF.Create(Whole.Width.ToFloat, Whole.Height.ToFloat));
+  if Pixels <> nil then
+    Image := TBitmapImage.Create(Pixels, Pixels, 1, False)
+  else
+    Image := Source.GetImage(Fragment.Style, TSizeF.Create(Whole.Width.ToFloat, Whole.Height.ToFloat));
   if Image = nil then
     Exit;
   Size := Image.Size;
@@ -242,7 +279,7 @@ begin
     Src := MapRect(TRectF.Create(Shown), TRectF.Create(Dest), Src);
     Dest := Shown;
   end;
-  Image.Draw(Context, TRectF.Create(Dest), Src, kSkBlendSrcOver, ImageQualityOf(Fragment.Style));
+  Image.Draw(Context, TRectF.Create(Dest), Src, kSkBlendSrcOver, Quality);
 end;
 
 end.

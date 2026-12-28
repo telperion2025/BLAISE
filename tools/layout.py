@@ -19,12 +19,15 @@ import reference
 from reference import TOP
 
 
-def ask_chromium(root, pages, kind='.json'):
+def ask_chromium(root, pages, kind='.json', scripts=False):
     """the boxes of each page, as tests/expected has them, or with '.png' its picture"""
     folder = TOP / 'build' / 'boxes'
     folder.mkdir(parents=True, exist_ok=True)
     # these were read as HTML, and drawn in parts by several threads, before
     size = b'' if (reference.WIDTH, reference.HEIGHT) == (800, 600) else b'%d %d whole in turn afresh with a mouse\n' % (reference.WIDTH, reference.HEIGHT)
+    # with scripts it is another answer
+    if scripts:
+        size += b'with scripts\n'
     # a name for each answer from all that it depends on, so that a page that was changed is asked for again
     names = {p: hashlib.sha256(p.encode() + (b' as XML\n' if p.endswith('.xht') else b'\n') + size + (root / p).read_bytes())
              .hexdigest()[:24] for p in pages}
@@ -56,7 +59,8 @@ def ask_chromium(root, pages, kind='.json'):
             c = reference.Chromium(exe)
             try:
                 for page in some:
-                    boxes, picture = c.page(f'http://127.0.0.1:{web.server_address[1]}/{page}', scripts=False, quickly=True)
+                    url = f'http://127.0.0.1:{web.server_address[1]}/{page}'
+                    boxes, picture = c.page(url, scripts=scripts, quickly=True)
                     # both are kept, as they come from the same visit
                     (folder / (names[page] + '.json')).write_text('[\n' + ',\n'.join(json.dumps(b) for b in boxes) + '\n]\n')
                     (folder / (names[page] + '.png')).write_bytes(picture)

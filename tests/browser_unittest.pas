@@ -868,6 +868,58 @@ begin
   EXPECT_TRUE(Frame.Window.PictureDue = 0);
 end;
 
+{ What a script draws on a canvas is seen, and the page is painted again when there is something new on it, also if an
+  OffscreenCanvas draws. }
+procedure CanvasOnThePage;
+const
+  kPage = '<!DOCTYPE html><style>body{margin:0}canvas{display:block;width:20px;height:20px}</style>' +
+    '<canvas id=a width=10 height=10></canvas><canvas id=b width=20 height=10 style="object-fit:contain"></canvas>' +
+    '<canvas id=c width=1 height=1></canvas><script>' +
+    'const g=a.getContext("2d");g.fillStyle="red";g.fillRect(0,0,5,10);' +
+    'const h=b.getContext("2d");h.fillStyle="blue";h.fillRect(0,0,20,10);' +
+    'const o=c.transferControlToOffscreen(),i=o.getContext("2d");' +
+    'function later(){g.fillStyle="lime";g.fillRect(5,0,5,10);i.fillRect(0,0,1,1)}</script>';
+var
+  Frame: TFrame;
+  Widget: TWebFrameWidget;
+  Pixels: TSkBitmap;
+
+  procedure ExpectPixel(X, Y: LongInt; Color: LongWord);
+  begin
+    EXPECT_EQ(Color, Pixels.Pixmap.Addr32(X, Y)^, IntToStr(X) + ' ' + IntToStr(Y));
+  end;
+
+begin
+  PrepareCore;
+  Frame := NewPage;
+  Widget := TWebFrameWidget.Create(Frame);
+  Widget.Resize(20, 60);
+  Pixels.Allocate(20, 60);
+  Frame.Navigate(TGURL.Create(SV('data:text/html,' + kPage)));
+  while (Frame.Window.IsInitial or not Frame.Window.IsLoadDone) and RunTask do
+    ;
+  Widget.Paint(Pixels.Pixmap);
+  { twice as large as it was drawn, and only the left half }
+  ExpectPixel(4, 10, $FFFF0000);
+  ExpectPixel(15, 10, $FFFFFFFF);
+  { twice as wide as high, and so with room above and below }
+  ExpectPixel(10, 22, $FFFFFFFF);
+  ExpectPixel(10, 30, $FF0000FF);
+  ExpectPixel(10, 37, $FFFFFFFF);
+  ExpectPixel(10, 50, $FFFFFFFF);
+  EXPECT_FALSE(Widget.NeedsPaint);
+  { the same boxes, but something else in them }
+  Frame.Navigate(TGURL.Create(SV('javascript:later()')));
+  while not Widget.NeedsPaint and RunTask do
+    ;
+  Widget.Paint(Pixels.Pixmap);
+  ExpectPixel(4, 10, $FFFF0000);
+  ExpectPixel(15, 10, $FF00FF00);
+  ExpectPixel(10, 50, $FF000000);
+  EXPECT_FALSE(Widget.NeedsPaint);
+  Frame.Detach;
+end;
+
 { A part of a picture that is put down on whole pixels is copied, with what is transparent left out. }
 procedure PartsOfPictures;
 var
@@ -1012,6 +1064,7 @@ begin
   TEST('WebFrameWidget', 'OnlyWhatHasChanged', OnlyWhatHasChanged);
   TEST('WebFrameWidget', 'PartsOfPictures', PartsOfPictures);
   TEST('WebFrameWidget', 'MovingPictures', MovingPictures);
+  TEST('WebFrameWidget', 'Canvas', CanvasOnThePage);
   TEST('TextFinder', 'FindInPage', FindInPage);
 end;
 
