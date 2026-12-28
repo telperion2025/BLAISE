@@ -10,7 +10,7 @@
   - Nothing for finger scrolling, anchors and hit tests. What sticks out of a box is worked out when it is drawn.
   - A list of the items in lines is a plain array. They keep their place in the box whose lines they are in. }
 unit blink.layout_result;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

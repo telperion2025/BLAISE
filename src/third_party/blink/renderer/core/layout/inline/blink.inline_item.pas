@@ -7,7 +7,7 @@
   - Nothing for ruby, text in SVG, and upright digits in vertical text yet.
   - Pieces of one script are kept for all of the text, and not with the items. }
 unit blink.inline_item;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

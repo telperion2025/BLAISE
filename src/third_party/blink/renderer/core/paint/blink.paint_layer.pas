@@ -9,7 +9,7 @@
   - No top layer, and nothing for scrolling. }
 unit blink.paint_layer;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

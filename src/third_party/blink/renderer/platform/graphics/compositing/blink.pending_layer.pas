@@ -7,7 +7,7 @@
   - Letters are always smoothed in shades of grey, so a layer need not be opaque for them. }
 unit blink.pending_layer;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

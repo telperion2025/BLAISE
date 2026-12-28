@@ -8,7 +8,7 @@
   - There are no palettes. }
 unit blink.font_custom_platform_data;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -6,7 +6,7 @@
     the number is one that never comes again. }
 unit base.content_hash;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

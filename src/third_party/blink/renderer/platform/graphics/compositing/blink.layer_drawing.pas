@@ -12,7 +12,7 @@
   - what lies in another plane is not sorted by its distance. }
 unit blink.layer_drawing;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

@@ -8,7 +8,7 @@
   - Nothing is kept: a pattern or a mask is drawn anew for each one that it is used by. }
 unit blink.svg_painter;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

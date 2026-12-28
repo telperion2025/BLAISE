@@ -27,7 +27,7 @@
     them is in base.time.time_override. }
 unit base.time.time;
 
-{$mode delphi}{$H+}{$macro on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$macro on}{$Q-}{$R-}
 
 interface
 

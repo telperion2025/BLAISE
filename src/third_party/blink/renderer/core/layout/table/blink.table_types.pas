@@ -7,7 +7,7 @@
   What is different here:
   - The parts of a table are plain arrays, with the sections in the order in which they stand on the page. }
 unit blink.table_types;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}{$excessprecision off}
 {$scopedenums on}
 
 interface

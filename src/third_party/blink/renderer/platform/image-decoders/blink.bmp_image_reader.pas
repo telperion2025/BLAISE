@@ -7,7 +7,7 @@
   - Colours are left as they are; Space and Profile say what they stand for. }
 unit blink.bmp_image_reader;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$scopedenums on}
 
 interface
 

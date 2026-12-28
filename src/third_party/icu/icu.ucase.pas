@@ -7,7 +7,7 @@
   not ICU's own, and a context is always a text in UTF-16, not a function. }
 unit icu.ucase;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 

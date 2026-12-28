@@ -4,7 +4,7 @@
   - A piece of one direction is shaped whole, not word by word, and nothing is kept for the next time. }
 unit blink.plain_text_painter;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

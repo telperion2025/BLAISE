@@ -5,7 +5,7 @@
   bands from top to bottom, in each from left to right, with nothing in common and as few as there can be. }
 unit skia.region;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

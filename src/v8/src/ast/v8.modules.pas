@@ -4,7 +4,7 @@
   What is different here: the maps are lists that are kept in order. }
 unit v8.modules;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

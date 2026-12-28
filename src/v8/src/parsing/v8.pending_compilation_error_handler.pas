@@ -4,7 +4,7 @@
   What is different here: what is filled in are always strings, and there are no warnings, as those were about asm.js. }
 unit v8.pending_compilation_error_handler;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

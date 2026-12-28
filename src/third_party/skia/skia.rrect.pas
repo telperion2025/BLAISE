@@ -8,7 +8,7 @@
   - reading, writing and dumping are left out. }
 unit skia.rrect;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

@@ -10,7 +10,7 @@
   - Which tracks are collapsed is not kept, as only gap decorations need it. }
 unit blink.grid_track_collection;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 

@@ -7,7 +7,7 @@
   - Both directions belong to the same box that scrolls, as in Chromium without SingleAxisScrollContainers. }
 unit blink.sticky_position;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

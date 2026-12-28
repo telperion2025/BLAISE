@@ -12,7 +12,7 @@
     that are ASCII. }
 unit icu.uts46;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

@@ -5,7 +5,7 @@
   What is different here:
   - An ellipsis in the middle, which only the names of chosen files have, comes with the controls of forms. }
 unit blink.line_truncator;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

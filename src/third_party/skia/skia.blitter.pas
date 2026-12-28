@@ -8,7 +8,7 @@
   - which blitter goes with a paint is chosen in skia.draw. }
 unit skia.blitter;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

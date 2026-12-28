@@ -7,7 +7,7 @@
   - one contour after the other is measured, and only the current one is kept. }
 unit skia.path_measure;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

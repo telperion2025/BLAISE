@@ -14,7 +14,7 @@
   - Localtime_r and mktime come from blaise.time_zone. }
 unit base.third_party.nspr.prtime;
 
-{$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}
 
 interface
 

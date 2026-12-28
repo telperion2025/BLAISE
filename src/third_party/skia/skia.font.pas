@@ -13,7 +13,7 @@
   - What Embolden adds is only estimated in Bounds. }
 unit skia.font;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

@@ -7,7 +7,7 @@
   What is different here: no dark mode, and no colour filters. }
 unit blink.gradient;
 
-{$mode delphi}{$H+}{$excessprecision off}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$scopedenums on}
 
 interface
 

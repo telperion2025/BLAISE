@@ -11,7 +11,7 @@
   - Not here yet: text, offset-path. }
 unit blink.svg_layout;
 
-{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}
 
 interface
 

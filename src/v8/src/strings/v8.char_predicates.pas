@@ -5,7 +5,7 @@
   What is different here: each of them says False to what is no character, such as the end of the script. }
 unit v8.char_predicates;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

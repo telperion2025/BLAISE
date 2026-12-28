@@ -10,7 +10,7 @@
   - What is scrolled within a layer is in its list as it is now. }
 unit blink.paint_artifact;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

@@ -8,7 +8,7 @@
   - Kerning by a function of the caller's is left out, as Blink has none. }
 unit harfbuzz.fallback;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

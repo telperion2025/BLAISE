@@ -117,6 +117,10 @@ type
     function GetEngine: TStyleEngine;
     { Fills the list of pieces after a layout or after something was scrolled. }
     procedure FindPieces;
+    { the same, but only if the list is out of date }
+    procedure EnsurePieces; inline;
+    function GetPieceCount: LongInt;
+    function PlainPiece(Box: TLayoutObject; out P: TShownPiece): Boolean;
     procedure ClampScrolling;
     { what changes between the two does not count as a change }
     procedure KeepVersions;
@@ -143,7 +147,10 @@ type
     { the index of its first piece, or -1 }
     function FirstPiece(Box: TLayoutObject): LongInt;
     function Piece(Index: LongInt): TShownPiece;
-    property PieceCount: LongInt read FPieceCount;
+    property PieceCount: LongInt read GetPieceCount;
+    { The first piece of Box, without looking for those of all others if that is possible. False if there is none. Clip
+      and Next of it say nothing }
+    function OnePiece(Box: TLayoutObject; out P: TShownPiece): Boolean;
     { those of the box itself }
     function QuadsOf(Box: TLayoutObject): TArray<TQuadF>;
     function BoundsOf(Box: TLayoutObject): TRectF;
@@ -756,16 +763,16 @@ begin
     Dec(UpdatesRunning);
     Inc(WorkMicros, PlatformMicros - Began);
   end;
-  { Scrolling moves the pieces, but needs no new layout. }
-  if FPiecesVersion <> FWindow.MoveVersion then
-  begin
-    FindPieces;
-    FPiecesVersion := FWindow.MoveVersion;
-  end;
-  { The page may be scrolled now so that it goes on showing the same, and then the pieces are found once more. }
+  { Scrolling moves the pieces, but needs no new layout. They are found only when somebody asks for them. }
+  { The page may be scrolled now so that it goes on showing the same. }
   if not IsNew or (Scrolled = nil) or not Assigned(LayoutIsNew) then Exit;
   LayoutIsNew(Self);
-  if FPiecesVersion <> FWindow.MoveVersion then UpdateLayout;
+end;
+
+procedure TPageLayout.EnsurePieces;
+begin
+  if (FPiecesVersion <> FWindow.MoveVersion) and (FResult <> nil) then
+    FindPieces;
 end;
 
 { Lets go of all boxes. The styles stay. }
@@ -860,6 +867,136 @@ begin
   end;
   { The list was made larger in big steps. }
   SetLength(FPieces, FPieceCount);
+  FPiecesVersion := FWindow.MoveVersion;
+end;
+
+function TPageLayout.GetPieceCount: LongInt;
+begin
+  EnsurePieces;
+  Result := FPieceCount;
+end;
+
+{ How far the inlines around Box, up to the box with its lines, have been moved because they stick to something. }
+function StickyOffsetOfInlines(Box: TLayoutObject): TPhysicalOffset;
+var
+  Scrolled: TPointF;
+begin
+  Result := Default(TPhysicalOffset);
+  if not Box.IsLayoutInline then Box := Box.Parent;
+  while (Box <> nil) and Box.IsLayoutInline do
+  begin
+    if HasStickyPosition(Box.Style) then
+    begin
+      Scrolled := Default(TPointF);
+      if (StickyScroller(Box) <> nil) and (StickyScroller(Box).Node <> nil) then
+        Scrolled := ScrollPositionOf(StickyScroller(Box).Node);
+      Result := Result + ComputeStickyOffset(Box, TPhysicalOffset.Create(LayoutUnit(Scrolled.X),
+        LayoutUnit(Scrolled.Y)));
+    end;
+    Box := Box.Parent;
+  end;
+end;
+
+{ Most questions are about one box, and most boxes are only moved by those that they are in: then it is enough to go up
+  from the box to the page and add up the ways, where FindPieces goes through all of the page and works out how
+  everything is drawn. False if the box may have more than one piece, or if anything around it is not that simple. }
+function TPageLayout.PlainPiece(Box: TLayoutObject; out P: TShownPiece): Boolean;
+
+  { Its fragment, and the way from the corner of the page: Offset without what is scrolled, Scrolled with it. }
+  function Find(Box: TLayoutObject; out Fragment: TPhysicalBoxFragment; out Offset: TPhysicalOffset;
+    out Scrolled: TPointF): Boolean;
+  var
+    Parent: TLayoutObject;
+    Outer: TPhysicalBoxFragment;
+    Position: TPointF;
+    I: SizeInt;
+  begin
+    Result := False;
+    Fragment := nil;
+    if Box = FView then
+    begin
+      Fragment := FResult.Box;
+      Offset := Default(TPhysicalOffset);
+      Scrolled := Default(TPointF);
+      Exit(not Box.Style.HasTransform);
+    end;
+    if not Box.IsBox or (Box.SVG <> nil) or Box.IsTableColumn or HasStickyPosition(Box.Style) or
+      Box.Style.HasTransform then Exit;
+    Parent := Box.ContainingBlock;
+    if (Parent = nil) or not Find(Parent, Outer, Offset, Scrolled) then Exit;
+    { what the box around it has been scrolled by. Only the page has boxes that stay where they are }
+    if (Parent.Node <> nil) and not Parent.IsPseudoElement and
+      not ((Parent = FView) and (Box.Style.Position = Kw.kFixed)) then
+    begin
+      Position := ScrollPositionOf(Parent.Node);
+      Scrolled.X := Scrolled.X + Position.X;
+      Scrolled.Y := Scrolled.Y + Position.Y;
+    end;
+    for I := 0 to High(Outer.Children) do
+      if Outer.Children[I].Fragment.LayoutObject = Box then
+      begin
+        if not Outer.Children[I].Fragment.IsBox then Exit;
+        Fragment := TPhysicalBoxFragment(Outer.Children[I].Fragment);
+        Offset := Offset + Outer.Children[I].Offset;
+        Exit(True);
+      end;
+    { a box that stands in a line }
+    if Outer.Items = nil then Exit;
+    for I := 0 to High(Outer.Items.Items) do
+      if (Outer.Items.Items[I].LayoutObject = Box) and (Outer.Items.Items[I].Box <> nil) then
+      begin
+        Fragment := Outer.Items.Items[I].Box;
+        Offset := Offset + StickyOffsetOfInlines(Box) + Outer.Items.Items[I].Rect.Offset;
+        Exit(True);
+      end;
+  end;
+
+var
+  Matrix: TTransform;
+  Fragment: TPhysicalBoxFragment;
+  Offset: TPhysicalOffset;
+  Scrolled: TPointF;
+begin
+  Result := (FResult <> nil) and Find(Box, Fragment, Offset, Scrolled);
+  if not Result then Exit;
+  P := Default(TShownPiece);
+  P.LayoutObject := Box;
+  P.Fragment := Fragment;
+  P.Offset := Offset;
+  P.Size := Fragment.Size;
+  P.HasArea := (Fragment.Size.Width > 0) and (Fragment.Size.Height > 0);
+  P.Clip := -1;
+  P.Next := -1;
+  { the same steps as in TPieceFinder, so that the same numbers come out }
+  Matrix := TTransform.Translation(Offset.Left.ToFloat, Offset.Top.ToFloat);
+  Matrix.Translate(-Scrolled.X, -Scrolled.Y);
+  P.Quad := Matrix.MapQuad(QuadOf(TPhysicalRect.Create(Default(TPhysicalOffset), Fragment.Size).ToRectF));
+end;
+
+function TPageLayout.OnePiece(Box: TLayoutObject; out P: TShownPiece): Boolean;
+var
+  I: LongInt;
+  Other: TShownPiece;
+begin
+  if Box = nil then Exit(False);
+  if FPiecesVersion <> FWindow.MoveVersion then
+  begin
+    Result := PlainPiece(Box, P);
+    { for tests: both ways have to lead to the same }
+    if Result and (CheckLayoutEach > 0) then
+    begin
+      I := FirstPiece(Box);
+      if I >= 0 then Other := FPieces[I];
+      if (I < 0) or (Other.Next >= 0) or (Other.Fragment <> P.Fragment) or (Other.Offset <> P.Offset) or
+        (Other.HasArea <> P.HasArea) or (CompareByte(Other.Quad, P.Quad, SizeOf(P.Quad)) <> 0) then
+        WriteLn(ErrOutput, 'LAYOUT DIFFERS: one piece of ', Box.ClassName, ' ', I, ' ', P.Quad[0].X:0:3, ',',
+          P.Quad[0].Y:0:3, ' ', Other.Quad[0].X:0:3, ',', Other.Quad[0].Y:0:3);
+    end;
+    if Result then Exit;
+  end;
+  I := FirstPiece(Box);
+  Result := I >= 0;
+  if Result then P := FPieces[I];
 end;
 
 function TPageLayout.TextOfPieces: TPieceTexts;
@@ -919,6 +1056,7 @@ var
   Entry: THashMap<TLayoutObject, LongInt>.PEntry;
 begin
   if Box = nil then Exit(-1);
+  EnsurePieces;
   Entry := FFirst.Find(Box);
   if Entry = nil then Result := -1 else Result := Entry.Value;
 end;
@@ -957,9 +1095,11 @@ function TPageLayout.BoundsOf(Box: TLayoutObject): TRectF;
 var
   Quads: TArray<TQuadF>;
   I: SizeInt;
+  P: TShownPiece;
 begin
-  Quads := QuadsOf(Box);
   Result := Default(TRectF);
+  if OnePiece(Box, P) and (P.Next < 0) then Exit(BoundsOfQuad(P.Quad));
+  Quads := QuadsOf(Box);
   if Quads = nil then Exit;
   Result := BoundsOfQuad(Quads[0]);
   for I := 1 to High(Quads) do Result.Union(BoundsOfQuad(Quads[I]));
@@ -969,12 +1109,12 @@ end;
 function TPageLayout.PlaceOf(Box: TLayoutObject; out Place: TPhysicalRect): Boolean;
 var
   I: LongInt;
+  P: TShownPiece;
 begin
-  I := FirstPiece(Box);
-  Result := I >= 0;
+  Result := OnePiece(Box, P);
   if not Result then Exit;
-  Place := TPhysicalRect.Create(FPieces[I].Offset, FPieces[I].Size);
-  I := FPieces[I].Next;
+  Place := TPhysicalRect.Create(P.Offset, P.Size);
+  I := P.Next;
   while I >= 0 do
   begin
     Place.Unite(TPhysicalRect.Create(FPieces[I].Offset, FPieces[I].Size));
@@ -1007,6 +1147,7 @@ begin
   Result := nil;
   Count := 0;
   Orders := nil;
+  EnsurePieces;
   for I := 0 to FPieceCount - 1 do
   begin
     Box := FPieces[I].LayoutObject;
@@ -1204,27 +1345,6 @@ begin
   Offset := OuterOffset;
   Plain := OuterPlain;
   Clip := OuterClip;
-end;
-
-{ How far the inlines around Box, up to the box with its lines, have been moved because they stick to something. }
-function StickyOffsetOfInlines(Box: TLayoutObject): TPhysicalOffset;
-var
-  Scrolled: TPointF;
-begin
-  Result := Default(TPhysicalOffset);
-  if not Box.IsLayoutInline then Box := Box.Parent;
-  while (Box <> nil) and Box.IsLayoutInline do
-  begin
-    if HasStickyPosition(Box.Style) then
-    begin
-      Scrolled := Default(TPointF);
-      if (StickyScroller(Box) <> nil) and (StickyScroller(Box).Node <> nil) then
-        Scrolled := ScrollPositionOf(StickyScroller(Box).Node);
-      Result := Result + ComputeStickyOffset(Box, TPhysicalOffset.Create(LayoutUnit(Scrolled.X),
-        LayoutUnit(Scrolled.Y)));
-    end;
-    Box := Box.Parent;
-  end;
 end;
 
 { Of a box with lines: letters, pieces of inlines, and boxes that stand in a line like a letter. }

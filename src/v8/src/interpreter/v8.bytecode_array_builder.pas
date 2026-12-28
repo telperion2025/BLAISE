@@ -5,7 +5,7 @@
   What is different here: Emit writes any bytecode that needs nothing else. The original has a method for each. }
 unit v8.bytecode_array_builder;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

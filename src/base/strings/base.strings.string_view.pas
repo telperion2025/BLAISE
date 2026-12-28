@@ -16,7 +16,7 @@
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit base.strings.string_view;
 
-{$mode delphi}{$H+}{$macro on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$macro on}
 
 interface
 

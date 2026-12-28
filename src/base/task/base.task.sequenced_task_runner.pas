@@ -16,7 +16,7 @@
     and then does nothing. The original drops it before. }
 unit base.task.sequenced_task_runner;
 
-{$mode delphi}{$H+}{$modeswitch functionreferences}{$modeswitch anonymousfunctions}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch functionreferences}{$modeswitch anonymousfunctions}
 
 interface
 

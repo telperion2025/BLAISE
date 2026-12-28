@@ -9,7 +9,7 @@
   - It gives lists of constants, which are made into objects later. }
 unit v8.bytecode_generator;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

@@ -10,7 +10,7 @@
   is reserved before writing. }
 unit base.strings.utf_string_conversion_utils;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

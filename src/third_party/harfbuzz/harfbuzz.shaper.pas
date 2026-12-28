@@ -11,7 +11,7 @@
     needs, not a list of functions. }
 unit harfbuzz.shaper;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

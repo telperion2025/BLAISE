@@ -15,7 +15,7 @@
   - whether text can be shaped word by word is not asked: only the canvas does it }
 unit blink.font;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -5,7 +5,7 @@
   Blink has programs that write C++ for each interface. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.idl;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

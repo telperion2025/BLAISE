@@ -8,7 +8,7 @@
   - Only what a page can ask for: nothing is magnified, no pixels are left out for being too faint. }
 unit blink.compositor_filter_operations;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

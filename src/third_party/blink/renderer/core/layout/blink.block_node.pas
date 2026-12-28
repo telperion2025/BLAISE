@@ -8,7 +8,7 @@
     changes.
   - Nothing for scroll bars, scroll anchors, container queries and scroll markers. }
 unit blink.block_node;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 {$scopedenums on}
 
 interface

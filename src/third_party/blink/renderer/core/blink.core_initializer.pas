@@ -14,7 +14,7 @@ function RunTask: Boolean;
 implementation
 
 uses
-  blaise.platform, v8.bootstrapper, v8.heap, blink.heap,
+  blaise.platform, v8.bootstrapper, v8.compilation_cache, v8.heap, blink.heap,
   blink.block_node, blink.computed_style, blink.constraint_space, blink.exclusion_space, blink.font,
   blink.fragment_builder, blink.grid_data, blink.grid_line_resolver, blink.grid_node, blink.grid_placement,
   blink.grid_track_collection, blink.inline_box_state, blink.inline_item, blink.inline_node, blink.layout_object,
@@ -163,6 +163,9 @@ begin
   { A script that wants more than its share of the memory is stopped before the computer runs out of it. }
   if (MemoryOfMachine > 0) and (MemoryOfMachine div 4 < HeapMaximum) then
     HeapMaximum := MemoryOfMachine div 4;
+  { scripts that may be needed again. What they are compiled to takes some times as much as their text }
+  if (MemoryOfMachine > 0) and (MemoryOfMachine div 512 < CompilationCacheLimit) then
+    CompilationCacheLimit := MemoryOfMachine div 512;
 end;
 
 { What the program calls over and over. Between two tasks nothing is on the stack that holds objects, which makes it the

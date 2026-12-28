@@ -8,7 +8,7 @@
   What is different here:
   - No pages and columns, no anchors and position-try, and no top layer. }
 unit blink.out_of_flow_layout_part;
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

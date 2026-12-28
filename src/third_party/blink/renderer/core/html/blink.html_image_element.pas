@@ -640,7 +640,7 @@ function ShownSize(E: TElement; out Size: TSizeF): Boolean;
 var
   Page: TPageLayout;
   Box: TLayoutObject;
-  First: LongInt;
+  Piece: TShownPiece;
   Fragment: TPhysicalBoxFragment;
 begin
   Result := False;
@@ -650,10 +650,9 @@ begin
   Box := LayoutObjectOf(E);
   if Box = nil then
     Exit;
-  First := Page.FirstPiece(Box);
-  if First < 0 then
+  if not Page.OnePiece(Box, Piece) then
     Exit;
-  Fragment := Page.Piece(First).Fragment;
+  Fragment := Piece.Fragment;
   if Fragment = nil then
     Exit;
   Result := True;
@@ -736,7 +735,7 @@ var
   Page: TPageLayout;
   Box: TLayoutObject;
   Place: TRectF;
-  First: LongInt;
+  Piece: TShownPiece;
 begin
   Page := LaidOut(Image(C));
   Place := TRectF.Create(0, 0, 0, 0);
@@ -745,11 +744,10 @@ begin
     Box := LayoutObjectOf(Image(C));
   if Box <> nil then
   begin
-    First := Page.FirstPiece(Box);
-    if First >= 0 then
+    if Page.OnePiece(Box, Piece) then
     begin
-      Place.X := Page.Piece(First).Offset.Left.ToFloat;
-      Place.Y := Page.Piece(First).Offset.Top.ToFloat;
+      Place.X := Piece.Offset.Left.ToFloat;
+      Place.Y := Piece.Offset.Top.ToFloat;
     end;
   end;
   if C.Member.Code = HTMLImageElement_y then

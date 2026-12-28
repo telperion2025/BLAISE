@@ -11,7 +11,7 @@
     wider one. Numbers with a point are not here; they have infinity. }
 unit base.numerics.clamped_math;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$scopedenums on}
 { whether T has a sign is known when it is compiled }
 {$warn 6018 off}
 

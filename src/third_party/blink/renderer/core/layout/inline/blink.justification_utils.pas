@@ -5,7 +5,7 @@
   What is different here:
   - Nothing for ruby, SVG and text-combine-upright yet. }
 unit blink.justification_utils;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

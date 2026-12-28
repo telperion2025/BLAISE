@@ -11,7 +11,7 @@
     hue, saturation, colour and luminosity, which differs from one processor to the next. }
 unit skia.raster_pipeline_high;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}{$scopedenums on}
 
 interface
 

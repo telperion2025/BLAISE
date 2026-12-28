@@ -9,7 +9,7 @@
   - What animations need (Decompose, Blend, Accumulate) is left out. }
 unit gfx.transform;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

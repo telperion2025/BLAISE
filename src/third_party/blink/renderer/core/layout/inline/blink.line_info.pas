@@ -5,7 +5,7 @@
   What is different here:
   - Nothing for ruby and text-fit yet. }
 unit blink.line_info;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

@@ -4,7 +4,7 @@
   telperion2025. Unicode licence, see THIRD-PARTY.md. }
 unit icu.uscript;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

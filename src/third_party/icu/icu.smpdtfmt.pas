@@ -7,7 +7,7 @@
     digits there. Here it has the usual digits. }
 unit icu.smpdtfmt;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

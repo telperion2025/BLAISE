@@ -8,7 +8,7 @@
   the line is shaped again, and the same at its beginning. }
 unit blink.shaping_line_breaker;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

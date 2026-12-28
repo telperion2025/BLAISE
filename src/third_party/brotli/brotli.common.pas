@@ -15,7 +15,7 @@
   - Most of the table of contexts is made when the program starts. }
 unit brotli.common;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

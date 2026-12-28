@@ -5,7 +5,7 @@
   language comes without extensions, as Intl wants neither. }
 unit icu.locdspnm;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

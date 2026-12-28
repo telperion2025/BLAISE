@@ -9,7 +9,7 @@
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit base.containers.span;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

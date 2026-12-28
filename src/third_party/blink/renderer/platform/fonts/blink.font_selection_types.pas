@@ -7,7 +7,7 @@
   licence, see LICENSE. }
 unit blink.font_selection_types;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

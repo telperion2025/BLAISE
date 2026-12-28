@@ -9,7 +9,7 @@
   - what gives the colours is a class to be derived from, and belongs to the blitter. }
 unit skia.argb32_blitter;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

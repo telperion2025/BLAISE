@@ -4,7 +4,7 @@
   What is different here: there is one method for all nodes, not one for each kind. }
 unit v8.ast_traversal_visitor;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

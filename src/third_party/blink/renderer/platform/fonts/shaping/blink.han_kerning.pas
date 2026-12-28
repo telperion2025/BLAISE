@@ -10,7 +10,7 @@
     is left out. }
 unit blink.han_kerning;
 
-{$mode delphi}{$H+}{$pointermath on}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$excessprecision off}
 
 interface
 

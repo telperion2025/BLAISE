@@ -7,7 +7,7 @@
   Pascal does not have. }
 unit base.strings.utf_string_conversions;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

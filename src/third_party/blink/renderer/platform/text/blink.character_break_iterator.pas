@@ -11,7 +11,7 @@
   - One iterator is kept for the next time, not several. }
 unit blink.character_break_iterator;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

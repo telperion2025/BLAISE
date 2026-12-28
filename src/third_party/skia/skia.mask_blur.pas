@@ -11,7 +11,7 @@
   - nothing is kept for the next time. }
 unit skia.mask_blur;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

@@ -9,7 +9,7 @@
   - No canvas, so there are no filters for one. }
 unit blink.filter_effect_builder;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

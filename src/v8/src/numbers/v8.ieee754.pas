@@ -5,7 +5,7 @@
   about 105 bits, and round only once. }
 unit v8.ieee754;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 { on Intel's processors the compiler would work with 80 bits otherwise }
 {$excessprecision off}{$minfpconstprec 64}
 

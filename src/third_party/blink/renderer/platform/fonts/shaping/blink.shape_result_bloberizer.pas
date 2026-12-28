@@ -7,7 +7,7 @@
   - Not here: the text that goes with the letters, which only a printer asks for. }
 unit blink.shape_result_bloberizer;
 
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 
 interface
 

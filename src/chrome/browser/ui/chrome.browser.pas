@@ -178,7 +178,7 @@ uses
   blink.form_controls,
   blink.keyboard_event_manager, blink.selection, blink.session_history, net.stream_socket, network.url_loader,
   components.autocomplete_input, components.localized_error, blink.atomic_string, blink.autofocus,
-  blink.clipboard_commands, blink.core_initializer, net.net_errors, v8.heap,
+  blink.clipboard_commands, blink.core_initializer, net.net_errors, v8.compilation_cache, v8.heap,
   blink.dom_window, blink.fetcher, blink.focus_controller, blink.fragment_painter, blink.names, blink.qualified_name,
   blink.reflection, blink.scrollbar, blink.string_functions;
 
@@ -1002,6 +1002,8 @@ begin
   FCollections := CountOfCollections;
   if Share < kHideAt then Exit;
   HasChanged := False;
+  { scripts are compiled again when they are needed }
+  ClearCompilationCache;
   for Tab in FTabs do
   begin
     if Tab.Widget.Frame.ForgetLayouts(Tab <> FTabs[FSelected]) then HasChanged := True;

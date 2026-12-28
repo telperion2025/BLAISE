@@ -9,7 +9,7 @@
     layers, but an effect that a backdrop-filter in it needs. }
 unit blink.paint_property_builder;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

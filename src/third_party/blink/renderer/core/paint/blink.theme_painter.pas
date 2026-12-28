@@ -9,7 +9,7 @@
   - a progress bar without a value stands still. }
 unit blink.theme_painter;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

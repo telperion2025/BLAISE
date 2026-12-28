@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/layout/replaced_layout_algorithm.*. Copyright 2019 The Chromium Authors. Pascal
   version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.replaced_layout_algorithm;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 
 interface
 

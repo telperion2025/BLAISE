@@ -16,7 +16,7 @@
     letters. }
 unit skrifa.cff;
 
-{$mode delphi}{$H+}{$excessprecision off}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$Q-}{$R-}
 
 interface
 
@@ -982,7 +982,8 @@ begin
     else High := Middle - 1;
   end;
   { the part stands behind the first glyph of the range }
-  if Size = 3 then Result := Data.U8(First + SizeInt(Low) * 3 + 2) else Result := Data.U16(First + SizeInt(Low) * 6 + 4);
+  if Size = 3 then Result := Data.U8(First + SizeInt(Low) * 3 + 2) else Result := Data.U16(First + SizeInt(Low) * 6 +
+    4);
 end;
 
 procedure TCffOutlines.ReadSubfont(Index: LongInt; out Subfont: TCffSubfont);
@@ -1011,7 +1012,8 @@ begin
   { the changes that apply if the program does not choose others }
   if Blend.IsThere and not Blend.SetIndex(0) then Exit;
   { the private settings must lie within the table }
-  if (Dict.PrivateEnd < Dict.PrivateStart) or not FTable.Has(Dict.PrivateStart, Dict.PrivateEnd - Dict.PrivateStart) then
+  if (Dict.PrivateEnd < Dict.PrivateStart) or not FTable.Has(Dict.PrivateStart,
+    Dict.PrivateEnd - Dict.PrivateStart) then
     Exit;
   if not ReadDict(FTable.Slice(Dict.PrivateStart, Dict.PrivateEnd - Dict.PrivateStart), Blend, PrivateDict) then Exit;
   Subfont.StoreIndex := PrivateDict.StoreIndex;

@@ -9,7 +9,7 @@
     text in small letters. }
 unit harfbuzz.unicode;
 
-{$mode delphi}{$H+}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}
 
 interface
 

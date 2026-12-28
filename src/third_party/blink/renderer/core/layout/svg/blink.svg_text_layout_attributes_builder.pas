@@ -7,7 +7,7 @@
   - Which character of a text object one of the whole text came from is found out by comparing them. }
 unit blink.svg_text_layout_attributes_builder;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

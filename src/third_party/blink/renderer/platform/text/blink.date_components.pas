@@ -6,7 +6,7 @@
   since midnight, and of a month how many there are since January 1970. A week is its Monday. }
 unit blink.date_components;
 
-{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}{$minfpconstprec 64}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

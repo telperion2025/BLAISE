@@ -5,7 +5,7 @@
   What is different here:
   - Sizes are read without a decoder. SVG is not one of the kinds, because it is a document. }
 unit blink.image_decoder;
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

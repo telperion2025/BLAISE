@@ -4,7 +4,7 @@
   What is different here: the result is the list of its pieces and not a text with positions in it. }
 unit icu.listformatter;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

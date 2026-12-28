@@ -5,7 +5,7 @@
   LICENSE. }
 unit blink.text_direction;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

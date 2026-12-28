@@ -8,7 +8,7 @@
   - What lies outside of the data reads as 0. Where it matters, Has tells. }
 unit skrifa.font_data;
 
-{$mode delphi}{$H+}{$pointermath on}{$excessprecision off}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$excessprecision off}{$Q-}{$R-}
 
 interface
 

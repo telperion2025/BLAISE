@@ -11,7 +11,7 @@
   - filters and MathML are not there yet. }
 unit blink.fragment_painter;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

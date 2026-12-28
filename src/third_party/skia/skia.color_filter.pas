@@ -9,7 +9,7 @@
   light a colour is into how opaque it is. }
 unit skia.color_filter;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

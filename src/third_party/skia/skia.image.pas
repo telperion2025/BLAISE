@@ -10,7 +10,7 @@
   - each picture keeps its own smaller versions: there is no cache of them. }
 unit skia.image;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

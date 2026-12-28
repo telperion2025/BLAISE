@@ -10,7 +10,7 @@
   - Lines and columns are counted from 0. }
 unit blink.segmented_string;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

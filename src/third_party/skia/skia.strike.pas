@@ -12,7 +12,7 @@
   - letters in colours are only pictures, and none are made of layers of outlines. }
 unit skia.strike;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

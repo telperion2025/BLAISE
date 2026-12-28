@@ -7,7 +7,7 @@
   - A table is never split among columns or pages, so no header or footer is repeated.
   - Nothing for tables of MathML. }
 unit blink.table_layout_algorithm;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 {$scopedenums on}
 
 interface

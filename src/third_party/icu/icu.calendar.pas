@@ -5,7 +5,7 @@
   What is different here: the arithmetic of the calendars is in icu_calendar, and the time zones are in icu.timezone. }
 unit icu.calendar;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

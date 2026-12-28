@@ -4,7 +4,7 @@
   licences/harfbuzz.txt. }
 unit harfbuzz.shaper_list;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

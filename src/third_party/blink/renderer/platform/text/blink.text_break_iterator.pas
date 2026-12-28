@@ -14,7 +14,7 @@
   - Those for words and sentences are taken from icu.brkiter directly. }
 unit blink.text_break_iterator;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

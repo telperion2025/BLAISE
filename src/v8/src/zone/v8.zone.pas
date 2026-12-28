@@ -9,7 +9,7 @@
   - There is one kind of list for ZoneVector, ZoneList and ScopedPtrList. }
 unit v8.zone;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

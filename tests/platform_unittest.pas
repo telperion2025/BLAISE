@@ -11,7 +11,8 @@ procedure RegisterTests;
 
 implementation
 
-uses blaise.platform, blaise.testing;
+uses
+  SysUtils, blaise.platform, blaise.testing;
 
 { the smallest piece of memory that the system gives }
 const
@@ -461,6 +462,132 @@ begin
   EXPECT_TRUE(PlatformFullName('.') <> '.');
 end;
 
+type
+  { counts how many of its kind there are }
+  TCounted = class(TInterfacedObject)
+    destructor Destroy; override;
+  end;
+
+  TText = record
+    S: UnicodeString;
+  end;
+
+  { fields of all the kinds that are counted, with others between them and a record within }
+  TMixed = record
+    Small: Byte;
+    Text: TText;
+    Counted: IInterface;
+    List: array of LongInt;
+    Places: array[0..2] of Word;
+    Name: RawByteString;
+    Number: Double;
+  end;
+
+  TPackedText = packed record
+    Small: Byte;
+    S: UnicodeString;
+  end;
+
+var
+  Alive: LongInt;
+
+destructor TCounted.Destroy;
+begin
+  Dec(Alive);
+  inherited Destroy;
+end;
+
+function MakeMixed(I: LongInt): TMixed;
+begin
+  Result.Small := I;
+  Result.Text.S := UnicodeString(IntToStr(I));
+  Inc(Alive);
+  Result.Counted := TCounted.Create;
+  Result.List := nil;
+  SetLength(Result.List, I);
+  Result.Places[2] := I * 3;
+  Result.Name := 'n' + RawByteString(IntToStr(I));
+  Result.Number := I / 2;
+end;
+
+function MakePacked(I: LongInt): TPackedText;
+begin
+  Result.Small := I;
+  Result.S := UnicodeString(IntToStr(I * 10));
+end;
+
+{ a parameter by value is a copy, which may be changed }
+function TextOf(V: TMixed): string;
+begin
+  Result := Format('%d %s %d %d %s %.1f %d', [V.Small, string(V.Text.S), Length(V.List), V.Places[2], string(V.Name),
+    V.Number, Ord(V.Counted <> nil)]);
+  V.Text.S := 'gone';
+  V.Counted := nil;
+  SetLength(V.List, 0);
+end;
+
+procedure ThrowWith(I: LongInt);
+var
+  M: TMixed;
+  P: TPackedText;
+begin
+  M := MakeMixed(I);
+  P := MakePacked(I);
+  if P.Small = I then
+    raise Exception.Create(TextOf(M));
+end;
+
+{ How the compiler clears, copies and finishes records with fields that are counted: see tools/fpc.patch. Nothing may
+  be lost, and nothing may stay. }
+procedure RecordsWithStrings;
+
+  procedure Use;
+  var
+    Items: array[0..3] of TMixed;
+    Other, Empty: TMixed;
+    A, B: TPackedText;
+    I: LongInt;
+  begin
+    EXPECT_EQ('', string(Empty.Text.S));
+    EXPECT_TRUE(Empty.List = nil);
+    for I := 0 to 3 do
+      Items[I] := MakeMixed(I + 1);
+    EXPECT_EQ(4, Alive);
+    { onto itself, and round }
+    Items[2] := Items[2];
+    Other := Items[0];
+    Items[0] := Items[1];
+    Items[1] := Other;
+    EXPECT_EQ('2 2 2 6 n2 1.0 1', TextOf(Items[0]));
+    EXPECT_EQ('1 1 1 3 n1 0.5 1', TextOf(Items[1]));
+    EXPECT_EQ('3 3 3 9 n3 1.5 1', TextOf(Items[2]));
+    EXPECT_EQ(4, Alive);
+    { the third and the last one lose their only user }
+    Items[2] := Items[1];
+    Items[3] := Default(TMixed);
+    EXPECT_EQ(2, Alive);
+    { a copy of the text goes its own way }
+    Other.Text.S := Other.Text.S + '!';
+    EXPECT_EQ('1', string(Items[1].Text.S));
+    A := MakePacked(7);
+    B := A;
+    A := MakePacked(8);
+    EXPECT_EQ('70 80', string(B.S + ' ' + A.S));
+    try
+      ThrowWith(5);
+    except
+      on E: Exception do
+        EXPECT_EQ('5 5 5 15 n5 2.5 1', E.Message);
+    end;
+    EXPECT_EQ(2, Alive);
+  end;
+
+begin
+  Alive := 0;
+  Use;
+  EXPECT_EQ(0, Alive);
+end;
+
 procedure RegisterTests;
 begin
   TEST('Platform', 'Files', @Files);
@@ -469,6 +596,7 @@ begin
   TEST('CompilerTest', 'NestedArgument', NestedArgument);
   TEST('CompilerTest', 'CallAtTheEnd', CallAtTheEnd);
   TEST('CompilerTest', 'TwoTestsOfABit', TwoTestsOfABit);
+  TEST('CompilerTest', 'RecordsWithStrings', RecordsWithStrings);
   TEST('Platform', 'Clock', @Clock);
   TEST('Platform', 'Chance', @Chance);
   TEST('Platform', 'Memory', @Memory);

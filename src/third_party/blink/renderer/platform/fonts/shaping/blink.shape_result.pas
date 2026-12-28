@@ -16,7 +16,8 @@
     ByteSize are missing. }
 unit blink.shape_result;
 
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}{$pointermath on}{$Q-}{$R-}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}
+{$modeswitch nestedprocvars}{$pointermath on}{$Q-}{$R-}{$excessprecision off}
 
 interface
 

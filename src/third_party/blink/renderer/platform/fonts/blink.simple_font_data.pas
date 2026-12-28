@@ -16,7 +16,7 @@
     OnHanKerningData. }
 unit blink.simple_font_data;
 
-{$mode delphi}{$H+}{$pointermath on}{$excessprecision off}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$excessprecision off}{$Q-}{$R-}
 
 interface
 

@@ -7,7 +7,7 @@
   - Those that every parser needs are made anew for each, not once for all. }
 unit v8.ast_value_factory;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

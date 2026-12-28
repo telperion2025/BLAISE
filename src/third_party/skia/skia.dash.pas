@@ -4,7 +4,7 @@
   telperion2025. BSD licence, see licences/skia.txt. }
 unit skia.dash;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

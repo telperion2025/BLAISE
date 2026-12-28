@@ -7,7 +7,7 @@
   - Nothing for frame sets, SVG in a frame of its own, paper edges, and columns.
   - A width or height that an auto length has instead is a kind of length here, as none of them has a number. }
 unit blink.length_utils;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 {$scopedenums on}
 
 interface

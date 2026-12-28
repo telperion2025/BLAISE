@@ -7,7 +7,7 @@
   - There are no scrollbars, and boxes are in one piece. }
 unit blink.scrollable_overflow;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

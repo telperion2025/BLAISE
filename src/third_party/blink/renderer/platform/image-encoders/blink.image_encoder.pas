@@ -6,7 +6,7 @@
   - There is no WebP. }
 unit blink.image_encoder;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

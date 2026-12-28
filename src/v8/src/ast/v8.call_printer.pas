@@ -3,7 +3,7 @@
   the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
 unit v8.call_printer;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

@@ -9,7 +9,7 @@
     without them. }
 unit harfbuzz.shape;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

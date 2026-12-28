@@ -9,7 +9,7 @@
   - there are no regions to make a clip of. }
 unit skia.aaclip;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

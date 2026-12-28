@@ -17,7 +17,7 @@
   - A copy shares the array until one of the two is changed. }
 unit base.containers.flat_tree;
 
-{$mode delphi}{$H+}{$modeswitch functionreferences}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch functionreferences}
 
 interface
 

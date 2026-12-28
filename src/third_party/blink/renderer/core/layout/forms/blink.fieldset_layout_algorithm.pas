@@ -4,7 +4,7 @@
   Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.fieldset_layout_algorithm;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 

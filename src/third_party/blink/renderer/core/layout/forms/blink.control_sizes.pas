@@ -7,7 +7,7 @@
   What is different here: a bar to scroll with is always 15 pixels wide where it counts. }
 unit blink.control_sizes;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

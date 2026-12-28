@@ -6,7 +6,7 @@
   copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.writing_mode;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

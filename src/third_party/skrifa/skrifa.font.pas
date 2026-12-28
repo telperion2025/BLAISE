@@ -10,7 +10,7 @@
     settings it is another font. }
 unit skrifa.font;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

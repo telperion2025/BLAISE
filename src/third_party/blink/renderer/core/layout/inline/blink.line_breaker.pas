@@ -6,7 +6,7 @@
   - Nothing for ruby, text in SVG, upright digits in vertical text and columns or pages yet.
   - There are no dictionaries for hyphens: auto and keep-all do what manual and normal do for phrases and words. }
 unit blink.line_breaker;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 {$scopedenums on}
 
 interface

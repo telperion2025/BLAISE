@@ -5,7 +5,7 @@
   2026 telperion2025. MIT licence, see licences/harfbuzz.txt. }
 unit harfbuzz.map;
 
-{$mode delphi}{$H+}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}
 
 interface
 

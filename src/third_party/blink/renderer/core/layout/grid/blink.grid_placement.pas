@@ -6,7 +6,7 @@
   they go are placed first. A cursor then goes through the grid, and looks for room for the others. }
 unit blink.grid_placement;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

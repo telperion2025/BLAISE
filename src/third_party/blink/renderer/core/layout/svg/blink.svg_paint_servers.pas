@@ -7,7 +7,7 @@
   - Nothing is kept: each is read again for each shape. }
 unit blink.svg_paint_servers;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

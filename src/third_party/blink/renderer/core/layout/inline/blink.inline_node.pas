@@ -6,7 +6,7 @@
   What is different here:
   - What is in the lines is collected in blink.inline_items_builder. }
 unit blink.inline_node;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

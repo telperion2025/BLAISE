@@ -7,7 +7,7 @@
   - It is one record of facts for all sorts of them, and not a class for each. blink.svg_layout fills it in. }
 unit blink.svg_layout_data;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

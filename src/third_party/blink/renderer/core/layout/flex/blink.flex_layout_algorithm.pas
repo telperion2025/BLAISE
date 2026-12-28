@@ -8,7 +8,7 @@
   - Lines between the items (row-rule, column-rule) are not known yet.
   - Along the main axis, or main, is along the lines of items. Across them is cross. }
 unit blink.flex_layout_algorithm;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}{$excessprecision off}
 {$scopedenums on}
 
 interface

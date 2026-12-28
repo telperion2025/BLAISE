@@ -1,6 +1,47 @@
 { Made by tools/scripts.py from tests/js and what V8 makes of it; do not edit. }
 const
-  kScripts: array[0..24] of TScriptCase = (
+  kScripts: array[0..25] of TScriptCase = (
+    (Name: 'accessors';
+      Source: '// A place in a script that reads or writes remembers the getter or the setter of a prototype.'#10'functi' +
+      'on read(o){ return o.x }'#10'function write(o, v){ o.x = v }'#10'class A { constructor(){ this.a = 1 } ge' +
+      't x(){ return this.a } set x(v){ this.a = v * 2 } }'#10'class B extends A { constructor(){ super(); this.' +
+      'b = 2 } }'#10'var a = new A, b = new B;'#10'for (var i = 0; i < 5; i++) { write(a, i); write(b, i + 10); ' +
+      'print(read(a), read(b)) }'#10'// other functions'#10'Object.defineProperty(A.prototype, ''x'', { get(){ r' +
+      'eturn ''new '' + this.a }, configurable: true });'#10'write(a, 100); print(read(a), read(b));'#10'(functi' +
+      'on(){ ''use strict''; function w(o, v){ o.x = v } for (var i = 0; i < 3; i++) try { w(a, 1) } catch (e) {' +
+      ' print(e.message) } })();'#10'Object.defineProperty(A.prototype, ''x'', { set(v){ this.a = ''set '' + v }' +
+      ', configurable: true });'#10'for (var i = 0; i < 3; i++) print(read(a), read(b));'#10'write(a, 5); print(' +
+      'a.a, read(a));'#10'// a value, and nothing at all'#10'Object.defineProperty(A.prototype, ''x'', { value: ' +
+      '7, writable: true, configurable: true });'#10'print(read(a), read(b)); write(a, 8); print(read(a), read(b' +
+      '), Object.keys(a));'#10'delete a.x; print(read(a)); delete A.prototype.x; print(read(a), read(b)); write(' +
+      'b, 3); print(read(b), b.a);'#10'// one in between'#10'var top = { get y(){ return ''top'' }, set y(v){ pr' +
+      'int(''top gets'', v) } };'#10'var middle = Object.create(top), low = Object.create(middle);'#10'function ' +
+      'ry(o){ return o.y } function wy(o, v){ o.y = v }'#10'for (var i = 0; i < 3; i++) { print(ry(low)); wy(low' +
+      ', i) }'#10'Object.defineProperty(middle, ''y'', { get(){ return ''middle'' }, set(v){ print(''middle gets' +
+      ''', v) }, configurable: true });'#10'for (var i = 0; i < 3; i++) { print(ry(low)); wy(low, i) }'#10'delet' +
+      'e middle.y; print(ry(low)); wy(low, 9);'#10'Object.setPrototypeOf(low, null); print(ry(low)); wy(low, 9);' +
+      ' print(ry(low));'#10'// a prototype with a dictionary'#10'var many = {}; for (var i = 0; i < 1500; i++) m' +
+      'any[''p'' + i] = i;'#10'Object.defineProperty(many, ''z'', { get(){ return this.q }, set(v){ this.q = v +' +
+      ' 1 }, configurable: true });'#10'var m = Object.create(many); function rz(o){ return o.z }'#10'for (var i' +
+      ' = 0; i < 4; i++) { m.z = i; print(rz(m)) }'#10'delete many.p3; many.other = 1; m.z = 20; print(rz(m)); d' +
+      'elete many.z; print(rz(m)); m.z = 1; print(rz(m), Object.keys(m));'#10'// what a getter changes itself, w' +
+      'hat it throws, and numbers and strings as this'#10'var odd = { get w(){ Object.defineProperty(odd, ''w'',' +
+      ' { value: ''fixed'', configurable: true }); return ''first'' } };'#10'var o = Object.create(odd); for (va' +
+      'r i = 0; i < 3; i++) print(o.w);'#10'class T { get bad(){ throw new TypeError(''no '' + this.n) } } var t' +
+      ' = new T; t.n = 0;'#10'for (var i = 0; i < 3; i++) try { t.n = i; t.bad } catch (e) { print(e.message) }'#10 +
+      'Object.defineProperty(Number.prototype, ''me'', { get(){ ''use strict''; return typeof this }, configurab' +
+      'le: true });'#10'Object.defineProperty(String.prototype, ''me'', { get(){ return typeof this }, configura' +
+      'ble: true });'#10'function me(v){ return v.me } for (var i = 0; i < 3; i++) print(me(i), me(''s'' + i), m' +
+      'e(1.5));'#10'// a proxy among the prototypes'#10'var p = Object.create(new Proxy({}, { get(t, k, r){ retu' +
+      'rn ''proxy '' + String(k) + (r === p) }, set(t, k, v){ print(''proxy set'', k, v); return true } }));'#10 +
+      'for (var i = 0; i < 3; i++) { print(ry(p)); wy(p, i) }'#10;
+      Printed: '0 20'#10'2 22'#10'4 24'#10'6 26'#10'8 28'#10'new 200 new 28'#10'new 2 new 28'#10'new 2 new 28'#10'new 2 n' +
+      'ew 28'#10'set 5 new set 5'#10'7 7'#10'8 7 a,x'#10'7'#10'undefined undefined'#10'3 28'#10'top'#10'top gets' +
+      ' 0'#10'top'#10'top gets 1'#10'top'#10'top gets 2'#10'middle'#10'middle gets 0'#10'middle'#10'middle gets ' +
+      '1'#10'middle'#10'middle gets 2'#10'top'#10'top gets 9'#10'undefined'#10'9'#10'1'#10'2'#10'3'#10'4'#10'21'#10 +
+      'undefined'#10'1 q,z'#10'first'#10'fixed'#10'fixed'#10'no 0'#10'no 1'#10'no 2'#10'number object number'#10 +
+      'number object number'#10'number object number'#10'proxy ytrue'#10'proxy set y 0'#10'proxy ytrue'#10'proxy' +
+      ' set y 1'#10'proxy ytrue'#10'proxy set y 2'#10),
     (Name: 'arguments';
       Source: 'function j(o){return JSON.stringify(o)}'#10'function f(a,b,c){ return arguments }'#10'var a=f(1,2,3); pri' +
       'nt(Object.keys(a), Object.getOwnPropertyNames(a)); for (var i in a) print(i);'#10'print(j(Object.entries(' +

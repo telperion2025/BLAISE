@@ -4,7 +4,7 @@
   copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt. }
 unit skia.color;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}
 
 interface
 

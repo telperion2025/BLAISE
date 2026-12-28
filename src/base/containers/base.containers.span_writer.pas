@@ -12,7 +12,7 @@
     that is the LittleEndian one. }
 unit base.containers.span_writer;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -13,7 +13,7 @@
     with characters that a set has not was changed. }
 unit icu.ucnv;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

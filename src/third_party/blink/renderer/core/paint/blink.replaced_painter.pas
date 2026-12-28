@@ -4,7 +4,7 @@
   What is different here: object-view-box, areas of image maps, videos and canvases are not there. }
 unit blink.replaced_painter;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

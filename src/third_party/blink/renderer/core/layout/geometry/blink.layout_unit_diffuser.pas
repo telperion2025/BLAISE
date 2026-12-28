@@ -5,7 +5,7 @@
   If a size is divided by some number, up to that many 64ths of a pixel are left. They are spread as evenly as the
   steps of a slanted line, with Bresenham's algorithm. }
 unit blink.layout_unit_diffuser;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

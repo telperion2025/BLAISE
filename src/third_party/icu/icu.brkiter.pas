@@ -13,7 +13,7 @@
   - The rules are ready-made tables; there is nothing to make them from text. }
 unit icu.brkiter;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 

@@ -12,7 +12,7 @@
     LongInt, nor do rectangles that are wider than that move their left side. }
 unit gfx.geometry;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

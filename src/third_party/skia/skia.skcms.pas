@@ -13,7 +13,7 @@
     in Approximate. }
 unit skia.skcms;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}
 
 interface
 

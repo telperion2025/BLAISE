@@ -6,7 +6,7 @@
   What is different here: only what Chromium takes for pictures of four bytes for a pixel. }
 unit skia.blur_engine;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

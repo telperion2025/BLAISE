@@ -8,7 +8,7 @@
   - blenders of one's own are left out. }
 unit skia.paint;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}
 
 interface
 

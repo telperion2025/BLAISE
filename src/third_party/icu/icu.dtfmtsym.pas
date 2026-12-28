@@ -6,7 +6,7 @@
   points elsewhere. }
 unit icu.dtfmtsym;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

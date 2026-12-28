@@ -19,7 +19,7 @@
   which forgets it before it is called. }
 unit base.functional.callback;
 
-{$mode delphi}{$H+}{$modeswitch functionreferences}{$modeswitch anonymousfunctions}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch functionreferences}{$modeswitch anonymousfunctions}
 
 interface
 

@@ -15,7 +15,7 @@
     a buffer as text and reading it, comparing two, messages. }
 unit harfbuzz.buffer;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

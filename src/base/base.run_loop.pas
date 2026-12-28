@@ -12,7 +12,7 @@
   the loop's own thread; and no timeouts, which are for tests. }
 unit base.run_loop;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

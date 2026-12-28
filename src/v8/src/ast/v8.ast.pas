@@ -12,7 +12,7 @@
   - What is only for asm.js, for the debugger and for accessor in classes, which is switched off, is not there. }
 unit v8.ast;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

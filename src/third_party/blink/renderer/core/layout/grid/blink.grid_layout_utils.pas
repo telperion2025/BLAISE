@@ -7,7 +7,7 @@
   - Tracks in repeat(auto-fill) and repeat(auto-fit) always have a size of their own: only grid-lanes allow others. }
 unit blink.grid_layout_utils;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 

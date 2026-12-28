@@ -9,7 +9,7 @@
     old fonts of Apple's. }
 unit harfbuzz.kern;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

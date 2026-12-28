@@ -7,7 +7,7 @@
   What is different here:
   - No anchors, and with them no position-area, position-try and align-self: anchor-center. }
 unit blink.absolute_utils;
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 

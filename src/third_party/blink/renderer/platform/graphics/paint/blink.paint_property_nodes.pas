@@ -11,7 +11,7 @@
   - There are no animations. }
 unit blink.paint_property_nodes;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

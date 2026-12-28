@@ -6,7 +6,7 @@
   gives the same. So Base64EncodeEarlyStartup is not needed. }
 unit base.base64;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

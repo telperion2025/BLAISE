@@ -28,6 +28,18 @@ IsSmall(V) or IsNumber(V)" with both inline and both testing V and 1, it removed
 the second. Then it made one instruction of the first test and its jump, which
 sets no flags, so that the second jump went by those of something else. Free
 Pascal 3.2.4 does not do so. The test is CompilerTest.TwoTestsOfABit.
+
+The rest is no correction: it makes programs faster, in which many small records
+have a string, an interface or a dynamic array among their fields. To clear,
+copy or finish such a record, the compiler called a general routine that reads a
+description of the type and goes through the fields. In BLAISE a quarter of all
+time went there. Now it writes the code for the fields itself, if there are few
+of them and they are plain (get_plain_managed_fields in compiler/defutil.pas):
+zeros where a variable begins to live, one call for each field that counts its
+users, and nothing at all for a field that is nil when the variable ends. A
+record that a function gives back is moved, without counting. "is" and "as" for
+classes go up through the parents in a loop of their own. The test is
+CompilerTest.RecordsWithStrings.
 --- a/compiler/x86/aoptx86.pas
 +++ b/compiler/x86/aoptx86.pas
 @@ -4929,7 +4929,11 @@
@@ -217,3 +229,465 @@ Pascal 3.2.4 does not do so. The test is CompilerTest.TwoTestsOfABit.
              begin
                 bitval:=BsfQWord(qword(taicpu(p).oper[1]^.val));
                 case taicpu(hp1).condition of
+--- a/compiler/defutil.pas
++++ b/compiler/defutil.pas
+@@ -132,6 +132,23 @@
+        nested in it or in a static array) }
+     function has_weak_ref(def: tdef) : boolean;
+ 
++    const
++      max_plain_managed_fields = 8;
++    type
++      { a reference counted pointer in a record, however deep it is nested }
++      tplainmanagedfield = record
++        def : tdef;
++        offset : asizeint;
++      end;
++      tplainmanagedfields = array[0..max_plain_managed_fields-1] of tplainmanagedfield;
++
++    {# Returns how many fields of a record need management if each of them is a
++       string, an interface or a dynamic array, and nothing in it has management
++       operators. Then code for the fields can take the place of a call to the
++       general helpers, which have to read the RTTI each time. 0 otherwise, and
++       also if there are more of them than maxcount }
++    function get_plain_managed_fields(def: tdef; maxcount: longint; out fields: tplainmanagedfields): longint;
++
+ {    function is_in_limit_value(val_from:TConstExprInt;def_from,def_to : tdef) : boolean;}
+ 
+ {*****************************************************************************
+@@ -434,7 +451,7 @@
+ implementation
+ 
+     uses
+-       verbose,cutils,
++       systems,verbose,cutils,
+        symbase,
+        symtable, // search_system_type
+        symsym,
+@@ -886,6 +903,76 @@
+       end;
+ 
+ 
++    function get_plain_managed_fields(def: tdef; maxcount: longint; out fields: tplainmanagedfields): longint;
++
++      var
++        count : longint;
++
++      function add_fields(def: tdef; offset: asizeint): boolean;
++        var
++          st : tabstractrecordsymtable;
++          sym : tfieldvarsym;
++          i : longint;
++        begin
++          result:=false;
++          st:=tabstractrecordsymtable(trecorddef(def).symtable);
++          if st.is_packed or
++             (trecordsymtable(st).managementoperators<>[]) then
++            exit;
++          for i:=0 to st.SymList.Count-1 do
++            begin
++              if (tsym(st.SymList[i]).typ<>fieldvarsym) or
++                 (sp_static in tsym(st.SymList[i]).symoptions) then
++                continue;
++              sym:=tfieldvarsym(st.SymList[i]);
++              if not is_managed_type(sym.vardef) then
++                continue;
++              if sym.is_weak_ref or
++                 sym.is_unsafe_ref or
++                 sym.has_unsafe_attribute then
++                exit;
++              if sym.vardef.typ=recorddef then
++                begin
++                  if not add_fields(sym.vardef,offset+sym.fieldoffset) then
++                    exit;
++                end
++              else if is_ansistring(sym.vardef) or
++                 is_unicodestring(sym.vardef) or
++                 is_interfacecom_or_dispinterface(sym.vardef) or
++                 is_dynamic_array(sym.vardef) then
++                begin
++                  { in the order of their places, as the parts between them are
++                    copied as well }
++                  if (count>=maxcount) or
++                     ((count>0) and
++                      (offset+sym.fieldoffset<fields[count-1].offset+sizeof(pint))) then
++                    exit;
++                  fields[count].def:=sym.vardef;
++                  fields[count].offset:=offset+sym.fieldoffset;
++                  inc(count);
++                end
++              else
++                exit;
++            end;
++          result:=true;
++        end;
++
++      begin
++        result:=0;
++        fields:=default(tplainmanagedfields);
++        count:=0;
++        if maxcount>max_plain_managed_fields then
++          maxcount:=max_plain_managed_fields;
++        if assigned(def) and
++           (def.typ=recorddef) and
++           is_managed_type(def) and
++           not(target_info.system in systems_garbage_collected_managed_types) and
++           not(cs_opt_size in current_settings.optimizerswitches) and
++           add_fields(def,0) then
++          result:=count;
++      end;
++
++
+     function is_rtti_managed_type(def: tdef): boolean;
+       begin
+         result:=def.needs_inittable and not (
+--- a/compiler/hlcgobj.pas
++++ b/compiler/hlcgobj.pas
+@@ -3785,13 +3785,30 @@
+       cgpara1.done;
+     end;
+ 
++  { where a field that get_plain_managed_fields has found is }
++  function plain_managed_field_ref(const ref: treference; const field: tplainmanagedfield): treference;
++    begin
++      result:=ref;
++      inc(result.offset,field.offset);
++      result.alignment:=newalignment(ref.alignment,field.offset);
++    end;
++
+   procedure thlcgobj.g_incrrefcount(list: TAsmList; t: tdef; const ref: treference);
+     var
+       href : treference;
+       incrfunc : string;
+       cgpara1,cgpara2 : TCGPara;
+       pd : tprocdef;
++      fields : tplainmanagedfields;
++      i,count : longint;
+     begin
++       count:=get_plain_managed_fields(t,3,fields);
++       if count>0 then
++         begin
++           for i:=0 to count-1 do
++             g_incrrefcount(list,fields[i].def,plain_managed_field_ref(ref,fields[i]));
++           exit;
++         end;
+        cgpara1.init;
+        cgpara2.init;
+        if is_interfacecom_or_dispinterface(t) then
+@@ -3852,7 +3869,17 @@
+        href : treference;
+        cgpara1,cgpara2 : TCGPara;
+        pd : tprocdef;
++       fields : tplainmanagedfields;
++       i,count : longint;
+     begin
++       { a record in which only pointers have to be nil }
++       count:=get_plain_managed_fields(t,max_plain_managed_fields,fields);
++       if count>0 then
++         begin
++           for i:=0 to count-1 do
++             g_initialize(list,fields[i].def,plain_managed_field_ref(ref,fields[i]));
++           exit;
++         end;
+        cgpara1.init;
+        cgpara2.init;
+        if is_ansistring(t) or
+@@ -3901,7 +3928,44 @@
+        cgpara1,cgpara2 : TCGPara;
+        pd : tprocdef;
+        decrfunc : string;
++       fields : tplainmanagedfields;
++       i,count : longint;
++       has_dynarray : boolean;
++       needed,done : tasmlabel;
+     begin
++      { Most temporary records have been emptied or were never used when they are
++        finalized, so it is worth to look before anything is called. }
++      count:=get_plain_managed_fields(t,3,fields);
++      done:=nil;
++      if count>0 then
++        begin
++          has_dynarray:=false;
++          for i:=0 to count-1 do
++            if is_dynamic_array(fields[i].def) then
++              has_dynarray:=true;
++          if not has_dynarray then
++            begin
++              for i:=0 to count-1 do
++                begin
++                  current_asmdata.getjumplabel(done);
++                  a_cmp_const_ref_label(list,voidpointertype,OC_EQ,0,
++                    plain_managed_field_ref(ref,fields[i]),done);
++                  g_finalize(list,fields[i].def,plain_managed_field_ref(ref,fields[i]));
++                  a_label(list,done);
++                end;
++              exit;
++            end;
++          { a dynamic array needs its type for that, which the general helper
++            finds by itself }
++          current_asmdata.getjumplabel(needed);
++          current_asmdata.getjumplabel(done);
++          for i:=0 to count-2 do
++            a_cmp_const_ref_label(list,voidpointertype,OC_NE,0,
++              plain_managed_field_ref(ref,fields[i]),needed);
++          a_cmp_const_ref_label(list,voidpointertype,OC_EQ,0,
++            plain_managed_field_ref(ref,fields[count-1]),done);
++          a_label(list,needed);
++        end;
+       if is_interfacecom_or_dispinterface(t) then
+         decrfunc:='fpc_intf_decr_ref'
+       else if is_ansistring(t) then
+@@ -3942,6 +4006,8 @@
+           g_call_system_proc(list,pd,[@cgpara1,@cgpara2],nil).resetiftemp;
+           cgpara1.done;
+           cgpara2.done;
++          if assigned(done) then
++            a_label(list,done);
+           exit;
+         end;
+       pd:=search_system_proc(decrfunc);
+--- a/compiler/ngenutil.pas
++++ b/compiler/ngenutil.pas
+@@ -239,7 +239,22 @@
+     end;
+ 
+ 
++  { field of the record p that get_plain_managed_fields has found }
++  function plain_managed_field_node(p: tnode; const field: tplainmanagedfield): tnode;
++    begin
++      result:=cderefnode.create(
++        ctypeconvnode.create_internal(
++          caddnode.create_internal(addn,
++            ctypeconvnode.create_internal(caddrnode.create_internal(p),charpointertype),
++            cordconstnode.create(field.offset,ptrsinttype,false)),
++          cpointerdef.getreusable(field.def)));
++    end;
++
+   class function tnodeutils.initialize_data_node(p:tnode; force: boolean):tnode;
++    var
++      fields : tplainmanagedfields;
++      i,count : longint;
++      statements : tstatementnode;
+     begin
+       { prevent initialisation of hidden syms that were moved to
+         parentfpstructs: the original symbol isn't used anymore, the version
+@@ -259,6 +274,19 @@
+         begin
+           if not assigned(p.resultdef) then
+             typecheckpass(p);
++          count:=0;
++          if p.nodetype=loadn then
++            count:=get_plain_managed_fields(p.resultdef,max_plain_managed_fields,fields);
++          if count>0 then
++            begin
++              result:=internalstatements(statements);
++              for i:=0 to count-1 do
++                addstatement(statements,initialize_data_node(
++                  plain_managed_field_node(p.getcopy,fields[i]),force));
++              p.free;
++              p:=nil;
++              exit;
++            end;
+           if is_ansistring(p.resultdef) or
+              is_wide_or_unicode_string(p.resultdef) or
+              is_interfacecom_or_dispinterface(p.resultdef) or
+@@ -294,6 +322,9 @@
+   class function tnodeutils.finalize_data_node(p:tnode):tnode;
+     var
+       hs : string;
++      fields : tplainmanagedfields;
++      i,count : longint;
++      statements : tstatementnode;
+     begin
+       { see comment in initialize_data_node above }
+       if (target_info.system in systems_fpnestedstruct) and
+@@ -320,6 +351,24 @@
+                    nil)));
+               exit;
+             end;
++          count:=0;
++          if p.nodetype=loadn then
++            count:=get_plain_managed_fields(p.resultdef,3,fields);
++          if count>0 then
++            begin
++              { only what is not nil has to be released }
++              result:=internalstatements(statements);
++              for i:=0 to count-1 do
++                addstatement(statements,cifnode.create(
++                  caddnode.create_internal(unequaln,
++                    ctypeconvnode.create_internal(plain_managed_field_node(p.getcopy,fields[i]),voidpointertype),
++                    cpointerconstnode.create(0,voidpointertype)),
++                  finalize_data_node(plain_managed_field_node(p.getcopy,fields[i])),
++                  nil));
++              p.free;
++              p:=nil;
++              exit;
++            end;
+           { 'decr_ref' suffix is somewhat misleading, all these helpers
+             set the passed pointer to nil now }
+           if is_ansistring(p.resultdef) then
+--- a/compiler/nld.pas
++++ b/compiler/nld.pas
+@@ -94,6 +94,10 @@
+        tassignmentnode = class(tbinarynode)
+          protected
+           function direct_shortstring_assignment: boolean; virtual;
++          { code that copies a record field by field, or nil if that takes the
++            general helper. move: nobody needs the source any more, so its
++            references change hands }
++          function create_plain_record_copy(move: boolean): tnode;
+          public
+           assignmentnodeflags : TAssignmentNodeFlags;
+           assigntype : tassigntype;
+@@ -218,7 +222,7 @@
+       defutil,defcmp,
+       cpuinfo,
+       htypechk,pass_1,procinfo,paramgr,
+-      nbas,ncon,nflw,ninl,ncnv,nmem,ncal,nutils,
++      nbas,nadd,ncon,nflw,ninl,ncnv,nmem,ncal,nutils,ngenutil,
+       cgbase,
+       optloadmodifystore,wpobase
+       ;
+@@ -956,6 +960,103 @@
+       end;
+ 
+ 
++    function tassignmentnode.create_plain_record_copy(move: boolean): tnode;
++      const
++        { from so many bytes on a move of the whole is better }
++        max_plain_bytes = 64;
++      var
++        fields : tplainmanagedfields;
++        i,count : longint;
++        size,plainsize,done : asizeint;
++        statements : tstatementnode;
++        src,dst : ttempcreatenode;
++
++      function field(temp: ttempcreatenode; offset: asizeint; def: tdef): tnode;
++        begin
++          result:=cderefnode.create(
++            ctypeconvnode.create_internal(
++              caddnode.create_internal(addn,
++                ctemprefnode.create(temp),
++                cordconstnode.create(offset,ptrsinttype,false)),
++              cpointerdef.getreusable(def)));
++        end;
++
++      { copies what is no reference, in pieces that are as large as possible and
++        still aligned as the record is }
++      procedure copy_bytes(first,next: asizeint);
++        var
++          piece : asizeint;
++          def : tdef;
++        begin
++          while first<next do
++            begin
++              piece:=sizeof(pint);
++              while (first mod piece<>0) or
++                    (first+piece>next) do
++                piece:=piece div 2;
++              case piece of
++                1: def:=u8inttype;
++                2: def:=u16inttype;
++                4: def:=u32inttype;
++                else def:=u64inttype;
++              end;
++              addstatement(statements,cassignmentnode.create_internal(
++                field(dst,first,def),field(src,first,def)));
++              inc(first,piece);
++            end;
++        end;
++
++      begin
++        result:=nil;
++{$if defined(cpu64bitaddr) and not defined(llvm) and not defined(wasm)}
++        count:=get_plain_managed_fields(left.resultdef,4,fields);
++        size:=left.resultdef.size;
++        plainsize:=size-count*sizeof(pint);
++        if (count=0) or
++           (plainsize>max_plain_bytes) or
++           (right.resultdef.size<>size) or
++           (left.resultdef.alignment<sizeof(pint)) then
++          exit;
++        result:=internalstatements(statements);
++        src:=ctempcreatenode.create(charpointertype,charpointertype.size,tt_persistent,true);
++        dst:=ctempcreatenode.create(charpointertype,charpointertype.size,tt_persistent,true);
++        addstatement(statements,src);
++        addstatement(statements,dst);
++        addstatement(statements,cassignmentnode.create_internal(ctemprefnode.create(src),
++          ctypeconvnode.create_internal(caddrnode.create_internal(right),charpointertype)));
++        addstatement(statements,cassignmentnode.create_internal(ctemprefnode.create(dst),
++          ctypeconvnode.create_internal(caddrnode.create_internal(left),charpointertype)));
++        if move then
++          begin
++            { the same as in fpc_copy_with_move_semantics }
++            for i:=0 to count-1 do
++              addstatement(statements,cnodeutils.finalize_data_node(
++                field(dst,fields[i].offset,fields[i].def)));
++            copy_bytes(0,size);
++            for i:=0 to count-1 do
++              addstatement(statements,cassignmentnode.create_internal(
++                field(src,fields[i].offset,voidpointertype),
++                cpointerconstnode.create(0,voidpointertype)));
++          end
++        else
++          begin
++            done:=0;
++            for i:=0 to count-1 do
++              begin
++                copy_bytes(done,fields[i].offset);
++                addstatement(statements,cassignmentnode.create_internal(
++                  field(dst,fields[i].offset,fields[i].def),
++                  field(src,fields[i].offset,fields[i].def)));
++                done:=fields[i].offset+sizeof(pint);
++              end;
++            copy_bytes(done,size);
++          end;
++        addstatement(statements,ctempdeletenode.create(dst));
++        addstatement(statements,ctempdeletenode.create(src));
++{$endif}
++      end;
++
++
+     function tassignmentnode.pass_1 : tnode;
+ 
+       function tempreturnfromcall:boolean;
+@@ -1062,6 +1163,14 @@
+             not is_const(left) and
+             not(target_info.system in systems_garbage_collected_managed_types) then
+          begin
++           result:=create_plain_record_copy(tempreturnfromcall);
++           if assigned(result) then
++             begin
++               left:=nil;
++               right:=nil;
++               firstpass(result);
++               exit;
++             end;
+            hp:=ccallparanode.create(caddrnode.create_internal(
+                   crttinode.create(tstoreddef(left.resultdef),initrtti,rdt_normal)),
+                ccallparanode.create(ctypeconvnode.create_internal(
+--- a/rtl/inc/objpas.inc
++++ b/rtl/inc/objpas.inc
+@@ -37,9 +37,19 @@
+ 
+     { the reverse order of the parameters make code generation easier }
+     function fpc_do_is(aclass : tclass;aobject : tobject) : boolean;[public,alias: 'FPC_DO_IS']; compilerproc;
++      var
++        vmt : pvmt;
+       begin
+-         fpc_do_is:=assigned(aobject) and assigned(aclass) and
+-           aobject.inheritsfrom(aclass);
++        fpc_do_is:=false;
++        if not assigned(aobject) or not assigned(aclass) then
++          exit;
++        { the same as inheritsfrom, without a second call }
++        vmt:=pvmt(pointer(aobject)^);
++        repeat
++          if vmt=pvmt(aclass) then
++            exit(true);
++          vmt:=vmt^.vparent;
++        until vmt=nil;
+       end;
+ 
+ type

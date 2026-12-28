@@ -6,7 +6,7 @@
   base.numerics.safe_conversions for a number with a sign. }
 unit base.bits;
 
-{$mode delphi}{$H+}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}
 
 interface
 

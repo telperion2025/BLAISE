@@ -11,7 +11,7 @@
   - Nothing is kept about floats that were broken between columns or pages. }
 unit blink.exclusion_space;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 

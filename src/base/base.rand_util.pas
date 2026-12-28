@@ -9,7 +9,7 @@
     RandGenerator(Length(A)) is the place of one of A. }
 unit base.rand_util;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

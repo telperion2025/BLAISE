@@ -10,7 +10,7 @@
   - Gamut mapping, which is off in Chromium, is left out. }
 unit blink.color;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$scopedenums on}
 
 interface
 

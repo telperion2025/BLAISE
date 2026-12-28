@@ -13,7 +13,7 @@
   - TSkPathRaw is a view of a path or a builder, good for as long as that one stays as it is. }
 unit skia.path;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 {$modeswitch nestedprocvars}
 
 interface

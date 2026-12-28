@@ -5,7 +5,7 @@
   What is different here: decimal numbers are read by base's function, which is exact. }
 unit v8.conversions;
 
-{$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

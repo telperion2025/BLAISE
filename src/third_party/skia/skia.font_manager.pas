@@ -13,7 +13,7 @@
     for Chinese, Japanese and Korean also by what the font says itself. }
 unit skia.font_manager;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

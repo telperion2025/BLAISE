@@ -11,7 +11,7 @@
     Delta, see harfbuzz.layout. }
 unit skrifa.variations;
 
-{$mode delphi}{$H+}{$excessprecision off}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$Q-}{$R-}
 
 interface
 

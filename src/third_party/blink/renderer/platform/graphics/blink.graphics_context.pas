@@ -9,7 +9,7 @@
   - No printing, no dark mode, and no links for PDF. }
 unit blink.graphics_context;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

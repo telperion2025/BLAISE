@@ -11,7 +11,7 @@
     LineBreakRules, instead of putting both in one name. }
 unit blink.layout_locale;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

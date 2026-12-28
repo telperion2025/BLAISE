@@ -5,7 +5,7 @@
   What is different here: a zone is its number, and nothing has to be opened. Names of zones are in English only. }
 unit icu.timezone;
 
-{$mode delphi}{$H+}{$scopedenums on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$Q-}{$R-}
 
 interface
 

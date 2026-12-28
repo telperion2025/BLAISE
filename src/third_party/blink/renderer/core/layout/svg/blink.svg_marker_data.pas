@@ -4,7 +4,7 @@
   LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.svg_marker_data;
 
-{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}
 
 interface
 

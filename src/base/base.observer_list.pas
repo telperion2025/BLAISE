@@ -15,7 +15,7 @@
     same list needs Reentrant: for Observer in FObservers.Reentrant do. }
 unit base.observer_list;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

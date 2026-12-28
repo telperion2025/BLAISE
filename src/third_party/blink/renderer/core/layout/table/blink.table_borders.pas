@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/layout/table/table_borders.*. Copyright 2020 The Chromium Authors. Pascal version
   copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.table_borders;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 {$scopedenums on}
 
 interface

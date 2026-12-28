@@ -9,7 +9,7 @@
   numbers that somebody can find out. One that is empty stands for none. }
 unit base.unguessable_token;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

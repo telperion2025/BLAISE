@@ -9,7 +9,7 @@
   - AscentDescentWithHacks is in blink.simple_font_data. }
 unit blink.font_metrics;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

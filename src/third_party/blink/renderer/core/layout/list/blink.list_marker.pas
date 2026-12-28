@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/layout/list/list_marker.*. Copyright 2017 The Chromium Authors. Pascal version
   copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.list_marker;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -4,7 +4,7 @@
   What is different here: there is one way for all of it, which works with all the digits that the number has. }
 unit v8.dtoa;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

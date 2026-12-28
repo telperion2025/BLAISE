@@ -11,7 +11,7 @@
     values, TRIM_WHITESPACE and the like. }
 unit base.strings.string_split;
 
-{$mode delphi}{$H+}{$macro on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$macro on}
 
 interface
 

@@ -4,7 +4,7 @@
   (c) 2026 telperion2025. BSD licence, see licences/skia.txt. }
 unit skia.blend_mode;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

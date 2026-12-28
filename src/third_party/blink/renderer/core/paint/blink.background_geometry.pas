@@ -8,7 +8,7 @@
   - Not here: border-shape, pages of paper and SVG. }
 unit blink.background_geometry;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

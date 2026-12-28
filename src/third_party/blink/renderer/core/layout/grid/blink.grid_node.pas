@@ -7,7 +7,7 @@
   - Boxes are not added to or taken from a grid that has been laid out, so nothing has to be forgotten for that. }
 unit blink.grid_node;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

@@ -660,6 +660,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `builtins/v8.builtins_typed_array.pas` | `builtins/typed-array*.tq`, `builtins-typed-array.cc` and `builtins-typed-array-gen.cc`, and `objects/elements.cc` |
 | `builtins/v8.builtins_uri.pas` | `strings/uri.cc` and `builtins/builtins-global.cc` |
 | `builtins/v8.iterator.pas` | `builtins/iterator.tq`, `builtins-iterator-gen.cc` and `builtins-array-gen.cc` (%ArrayIteratorPrototype%.next) |
+| `codegen/v8.compilation_cache.pas` | `codegen/compilation-cache.*`, the part for scripts |
 | `codegen/v8.compiler.pas` | `codegen/compiler.*`, and parts of `objects/shared-function-info.*`, `ast/ast.cc`, `objects/literal-objects.*` and `interpreter/interpreter.cc` |
 | `common/v8.globals.pas` | `common/globals.h`, `objects/function-kind.h`, `function-syntax-kind.h`, `include/v8-callbacks.h` |
 | `common/v8.message_template.pas` | `common/message-template.h` |

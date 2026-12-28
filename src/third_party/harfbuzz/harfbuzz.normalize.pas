@@ -5,7 +5,7 @@
   licence, see licences/harfbuzz.txt. }
 unit harfbuzz.normalize;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

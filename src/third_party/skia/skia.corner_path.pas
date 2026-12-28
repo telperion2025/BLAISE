@@ -3,7 +3,7 @@
   licence, see licences/skia.txt. }
 unit skia.corner_path;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

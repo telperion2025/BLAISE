@@ -9,7 +9,7 @@
     in Chromium 150.
   - No guess at the place in the formatting context from an earlier layout. It only saves time. }
 unit blink.constraint_space;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

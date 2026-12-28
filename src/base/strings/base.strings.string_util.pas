@@ -13,7 +13,7 @@
     view with HasValue. }
 unit base.strings.string_util;
 
-{$mode delphi}{$H+}{$macro on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$macro on}
 
 interface
 

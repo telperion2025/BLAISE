@@ -10,7 +10,7 @@
     with them automatically is in the functions here. }
 unit blink.shape_result_spacing;
 
-{$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}{$excessprecision off}
 
 interface
 

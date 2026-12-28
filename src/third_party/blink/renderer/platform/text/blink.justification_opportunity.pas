@@ -9,7 +9,7 @@
     them. }
 unit blink.justification_opportunity;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

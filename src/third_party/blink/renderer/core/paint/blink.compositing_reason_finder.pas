@@ -7,7 +7,7 @@
   - Nothing is animated, and there are no transitions between views. }
 unit blink.compositing_reason_finder;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -8,7 +8,7 @@
   Here they are Pascal, with the same calculations in the same order. }
 unit skia.effect_shaders;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

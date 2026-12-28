@@ -148,7 +148,7 @@ var
   Page: TPageLayout;
   Box: TLayoutObject;
   Fragment: TPhysicalBoxFragment;
-  Index: LongInt;
+  Piece: TShownPiece;
   Kind: TResizeBox;
   Bounds: TRectF;
   Side: Single;
@@ -162,10 +162,9 @@ begin
   Box := LayoutObjectOf(Element);
   if Box = nil then
     Exit;
-  Index := Page.FirstPiece(Box);
-  if Index < 0 then
+  if not Page.OnePiece(Box, Piece) then
     Exit;
-  Fragment := Page.Piece(Index).Fragment;
+  Fragment := Piece.Fragment;
   { What is drawn in SVG has no box, but a rectangle around it. }
   if Element.IsSVGElement and not (Box is TLayoutBox) then
   begin

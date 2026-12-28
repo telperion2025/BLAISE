@@ -7,7 +7,7 @@
   others is only written when it is needed. }
 unit v8.bytecode_register_optimizer;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

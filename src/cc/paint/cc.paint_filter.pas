@@ -8,7 +8,7 @@
   - Only these three are here. All other kinds of filter have no more to say than Skia's own, and those are used. }
 unit cc.paint_filter;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

@@ -5,7 +5,7 @@
   What is different here: words are looked up by halving the sorted list. The original has a perfect hash function. }
 unit v8.token;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

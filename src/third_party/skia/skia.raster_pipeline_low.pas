@@ -7,7 +7,7 @@
   rounds a product of two colours in another way). }
 unit skia.raster_pipeline_low;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}{$scopedenums on}
 
 interface
 

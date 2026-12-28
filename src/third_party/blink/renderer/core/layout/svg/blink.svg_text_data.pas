@@ -7,7 +7,7 @@
   - What is not said is not in Has; there it is a number that is none. }
 unit blink.svg_text_data;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

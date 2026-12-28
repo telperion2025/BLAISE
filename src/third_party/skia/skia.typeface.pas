@@ -11,7 +11,7 @@
   - Of the names in other languages only the names of the family are read. }
 unit skia.typeface;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

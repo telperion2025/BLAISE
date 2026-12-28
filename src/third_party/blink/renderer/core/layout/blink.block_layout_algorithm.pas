@@ -11,7 +11,7 @@
   - Nothing for pages and columns, and for lines that stay the same when a page changes.
   - text-box-trim and margin-trim are still to come. }
 unit blink.block_layout_algorithm;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 {$scopedenums on}
 
 interface

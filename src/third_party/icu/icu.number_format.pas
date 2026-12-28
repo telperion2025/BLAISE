@@ -9,7 +9,7 @@
   - The chain of small objects that each change one thing is one procedure, Prepare. }
 unit icu.number_format;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

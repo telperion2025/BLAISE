@@ -5,7 +5,7 @@
   telperion2025. MIT licence, see licences/harfbuzz.txt. }
 unit harfbuzz.shaper_arabic;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

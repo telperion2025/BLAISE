@@ -7,7 +7,7 @@
   document, and each knows how many are in it. }
 unit blink.grid_data;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

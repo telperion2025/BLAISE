@@ -5,7 +5,7 @@
   What is different here: corner-shape and border-shape are not taken into account. }
 unit blink.outline_painter;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

@@ -7,7 +7,7 @@
   - The values are read from the style for each drawing. }
 unit blink.nine_piece_image_painter;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -9,7 +9,7 @@
   - Only colours as Chromium asks for them: no other formats, no scaling, no cropping and no dithering. }
 unit webp.lossy;
 
-{$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}
 
 interface
 

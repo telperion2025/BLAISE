@@ -4,7 +4,7 @@
   What is different here: only what is needed so far is there. }
 unit v8.globals;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

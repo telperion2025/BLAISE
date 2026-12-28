@@ -13,7 +13,7 @@
   in a pixel or two at the side of a clip. }
 unit skia.edge;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 {$modeswitch nestedprocvars}
 
 interface

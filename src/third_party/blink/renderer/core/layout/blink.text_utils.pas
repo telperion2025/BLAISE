@@ -8,7 +8,7 @@
   - A word that runs both ways is measured in the way that it begins. }
 unit blink.text_utils;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

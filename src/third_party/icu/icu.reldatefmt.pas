@@ -5,7 +5,7 @@
   which Intl does not have, were left out. }
 unit icu.reldatefmt;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

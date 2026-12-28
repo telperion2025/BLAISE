@@ -5,7 +5,7 @@
   What is different here:
   - shape-outside is still to come. }
 unit blink.floats_utils;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

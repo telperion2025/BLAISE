@@ -3,7 +3,7 @@
   telperion2025. BSD licence, see licences/v8.txt. }
 unit v8.message_template;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

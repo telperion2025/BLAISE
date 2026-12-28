@@ -8,7 +8,7 @@
   - Most of the arithmetic is that of icu_calendar, which Temporal needs as well. Here is what ICU does otherwise. }
 unit icu.calendar_fields;
 
-{$mode delphi}{$H+}{$scopedenums on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$Q-}{$R-}
 
 interface
 

@@ -7,7 +7,7 @@
   - Corners are always round: corner-shape (contoured_rect.h) is not here yet. }
 unit blink.float_rounded_rect;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

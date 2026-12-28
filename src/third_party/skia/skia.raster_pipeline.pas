@@ -19,7 +19,7 @@
     functions of films (PQ and HLG). }
 unit skia.raster_pipeline;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}{$scopedenums on}
 
 interface
 

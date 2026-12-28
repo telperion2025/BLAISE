@@ -7,7 +7,7 @@
   TAutoReset, not that of a block. Set_ does what the constructor does. }
 unit base.auto_reset;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

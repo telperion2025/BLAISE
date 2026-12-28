@@ -16,7 +16,7 @@
   - @font-face's local() asks the font manager and not a table of its own }
 unit blink.font_cache;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

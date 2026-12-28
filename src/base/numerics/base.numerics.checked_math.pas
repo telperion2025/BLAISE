@@ -12,7 +12,7 @@
     and IsValidAnd are not here yet. }
 unit base.numerics.checked_math;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$scopedenums on}
 { whether T has a sign is known when it is compiled }
 {$warn 6018 off}
 

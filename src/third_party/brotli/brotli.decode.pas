@@ -23,7 +23,7 @@
   - See brotli.common for the dictionaries. }
 unit brotli.decode;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}{$goto on}{$inline on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}{$goto on}{$inline on}
 
 interface
 

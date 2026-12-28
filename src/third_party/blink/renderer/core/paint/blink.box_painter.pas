@@ -9,7 +9,7 @@
   - Not here yet: masks that count how bright they are, and masks of SVG. }
 unit blink.box_painter;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

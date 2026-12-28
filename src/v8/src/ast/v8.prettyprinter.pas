@@ -5,7 +5,7 @@
   that writes the call that failed into an error message is v8.call_printer. }
 unit v8.prettyprinter;
 
-{$mode delphi}{$H+}{$excessprecision off}{$minfpconstprec 64}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$minfpconstprec 64}{$scopedenums on}
 
 interface
 

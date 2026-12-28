@@ -8,7 +8,7 @@
   - Not here yet: the marks of text-emphasis, and text that is combined or fitted. }
 unit blink.text_painter;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

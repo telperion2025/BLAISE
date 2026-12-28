@@ -19,7 +19,8 @@ procedure RegisterPerformance;
 implementation
 
 uses
-  base.time.time, v8.isolate, v8.objects, v8.js_objects, v8.object_, v8.roots, blink.dom_window, blink.event_loop,
+  blaise.platform, base.time.time, v8.isolate, v8.objects, v8.js_objects, v8.object_, v8.roots, blink.dom_window,
+    blink.event_loop,
     blink.heap,
   blink.idl, blink.local_frame, blink.script_wrappable, blink.structured_clone, blink.v8_binding;
 
@@ -694,6 +695,11 @@ begin
   Mark := MakeMark(C, W);
   if Mark = nil then
     Exit;
+  {$ifdef BLAISE_MARKS}
+  { For profiles of the browser itself: a tool can then tell the parts of a page's run from each other. The clock is that
+    of the system, which the profiler writes down as well }
+  WriteLn(ErrOutput, 'mark ', PlatformMicros, ' ', Mark.Name);
+  {$endif}
   InsertSorted(TimelineOf(W).Marks, Mark);
   NotifyObservers(W, Mark);
   C.Return(Mark);

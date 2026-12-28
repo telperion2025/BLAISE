@@ -4,7 +4,7 @@
   copyright (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md. }
 unit icu.uchar;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

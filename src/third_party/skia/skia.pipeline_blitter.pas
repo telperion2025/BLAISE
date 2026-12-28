@@ -7,7 +7,7 @@
   clip, and no blenders of one's own. }
 unit skia.pipeline_blitter;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

@@ -16,7 +16,7 @@
   - Nobody checks yet that it is used in one thread only. SafeRef is not here. }
 unit base.memory.weak_ptr;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

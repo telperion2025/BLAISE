@@ -8,7 +8,7 @@
   - offset-path and what goes with it isn't here yet. }
 unit blink.style_transform;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

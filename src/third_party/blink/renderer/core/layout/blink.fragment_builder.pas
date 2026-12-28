@@ -8,7 +8,7 @@
   - Nothing for sticky boxes, snap areas, anchors and scroll markers.
   - Bounds of what is in a box that scrolls are kept, but not how far it scrolls. }
 unit blink.fragment_builder;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

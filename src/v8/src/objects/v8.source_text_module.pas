@@ -58,7 +58,8 @@ procedure InitializeModules;
 implementation
 
 uses
-  v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.globals, v8.interpreter, v8.isolate,
+  v8.compilation_cache, v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.globals, v8.interpreter,
+    v8.isolate,
   v8.js_objects, v8.message_template, v8.messages, v8.object_, v8.promise, v8.roots, v8.runtime, v8.runtime_functions,
   v8.runtime_scopes, v8.scope_info, v8.string_;
 
@@ -150,7 +151,7 @@ var
   Compiled: TTagged;
 begin
   { the parser already finds what it imports and exports }
-  Compiled := CompileScript(NewScript(Source, Name, kScriptIsModule));
+  Compiled := CompiledScript(Source, Name, kScriptIsModule);
   Result := NewStruct(TInstanceType.SOURCE_TEXT_MODULE);
   ModuleOf(Result).Name := Name;
   ModuleOf(Result).Shared_ := Compiled;

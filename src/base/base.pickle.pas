@@ -23,7 +23,7 @@
     is sent as 64 everywhere. }
 unit base.pickle;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -685,7 +685,8 @@ class function TPickle.PeekNext(HeaderSize: SizeInt; const Data: TByteSpan; out 
 var Payload: LongWord;
 begin
   { the size of the header has to be one that Create accepts }
-  Assert((HeaderSize = AlignUp(HeaderSize, 4)) and (HeaderSize >= SizeOf(TPickleHeader)) and (HeaderSize <= kPayloadUnit));
+  Assert((HeaderSize = AlignUp(HeaderSize, 4)) and (HeaderSize >= SizeOf(TPickleHeader)) and
+    (HeaderSize <= kPayloadUnit));
   { not enough has come to know anything }
   if Data.Len < HeaderSize then Exit(False);
   Move(Data.Data^, Payload, SizeOf(Payload));

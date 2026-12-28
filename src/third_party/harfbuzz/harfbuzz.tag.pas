@@ -7,7 +7,7 @@
   - The rules for more than a language are data, not code. }
 unit harfbuzz.tag;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

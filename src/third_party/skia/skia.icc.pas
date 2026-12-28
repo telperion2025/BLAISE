@@ -9,7 +9,7 @@
   or with one curve for grey. Those with tables of whole colours, as for printers, are not. }
 unit skia.icc;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

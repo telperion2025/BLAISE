@@ -5,7 +5,7 @@
   good, the first one in that table is taken, so their order there is worked out as well. }
 unit icu.dtitvfmt;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

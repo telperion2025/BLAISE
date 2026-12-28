@@ -13,7 +13,7 @@
     original can be given other values. }
 unit base.numerics.safe_conversions;
 
-{$mode delphi}{$H+}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}
 
 interface
 

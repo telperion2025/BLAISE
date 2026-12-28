@@ -9,7 +9,7 @@
   telperion2025. BSD licence, see LICENSE. }
 unit blink.layout_geometry;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$scopedenums on}
 
 interface
 

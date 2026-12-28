@@ -10,7 +10,7 @@
   - Comments that say which functions to compile at once are not looked at. }
 unit v8.scanner;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

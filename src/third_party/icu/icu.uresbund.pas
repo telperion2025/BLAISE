@@ -8,7 +8,7 @@
   - The numbers in the data are little-endian, as all processors are that BLAISE runs on. }
 unit icu.uresbund;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
 
 interface
 

@@ -124,6 +124,11 @@ begin
 end;
 
 { each script is a test of its own }
+procedure Accessors;
+begin
+  RunCase('accessors');
+end;
+
 procedure Arguments;
 begin
   RunCase('arguments');
@@ -251,6 +256,7 @@ end;
 
 procedure RegisterTests;
 begin
+  TEST('ScriptsTest', 'Accessors', Accessors);
   TEST('ScriptsTest', 'Arguments', Arguments);
   TEST('ScriptsTest', 'ArrayErrors', ArrayErrors);
   TEST('ScriptsTest', 'Arrays', Arrays);

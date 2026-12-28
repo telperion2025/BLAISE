@@ -12,7 +12,7 @@
   - What gives the bytes of hexadecimal text gives them in a string. }
 unit base.strings.string_number_conversions;
 
-{$mode delphi}{$H+}{$macro on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$macro on}
 
 interface
 

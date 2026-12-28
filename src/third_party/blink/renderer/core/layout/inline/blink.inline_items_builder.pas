@@ -8,7 +8,7 @@
   - Nothing is used again from an earlier layout, and there is no way back from the text to the document.
   - Nothing for ruby and upright digits in vertical text yet. }
 unit blink.inline_items_builder;
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 
 interface
 

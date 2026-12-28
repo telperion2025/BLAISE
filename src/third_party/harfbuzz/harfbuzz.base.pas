@@ -9,7 +9,7 @@
     along with the variations of a font. }
 unit harfbuzz.base;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

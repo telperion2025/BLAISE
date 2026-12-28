@@ -7,7 +7,7 @@
   - All of a file is there from the beginning, so one that breaks off is broken. }
 unit webp.demux;
 
-{$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}
 
 interface
 

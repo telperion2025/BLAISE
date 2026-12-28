@@ -11,7 +11,7 @@
     time. }
 unit blink.visual_overflow;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

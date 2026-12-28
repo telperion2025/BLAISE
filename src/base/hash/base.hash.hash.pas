@@ -9,7 +9,7 @@
     everything that has a hash cannot be written in Pascal. }
 unit base.hash.hash;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

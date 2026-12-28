@@ -5,7 +5,7 @@
   the edge is always within. }
 unit blink.path_hit_test;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -205,13 +205,12 @@ end;
 function InnerRect(Page: TPageLayout; Box: TLayoutObject; WithoutPadding: Boolean = False): TRectF;
 var
   Fragment: TPhysicalBoxFragment;
-  Index: LongInt;
+  Piece: TShownPiece;
 begin
   Result := Page.BoundsOf(Box);
-  Index := Page.FirstPiece(Box);
-  if Index < 0 then
+  if not Page.OnePiece(Box, Piece) then
     Exit;
-  Fragment := Page.Piece(Index).Fragment;
+  Fragment := Piece.Fragment;
   if Fragment = nil then
     Exit;
   Result := TRectF.Create(Result.X + Fragment.Border.Left.ToFloat, Result.Y + Fragment.Border.Top.ToFloat,

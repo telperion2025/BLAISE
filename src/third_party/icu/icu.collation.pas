@@ -16,7 +16,7 @@
   piece by piece. }
 unit icu.collation;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}{$modeswitch advancedrecords}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch advancedrecords}{$Q-}{$R-}
 
 interface
 

@@ -9,7 +9,7 @@
   - The size that all of it takes is not given back, since nobody asks for it. }
 unit blink.svg_text_layout_algorithm;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

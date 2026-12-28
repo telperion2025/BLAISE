@@ -15,7 +15,7 @@
   - Without clocks of their own. In a test the clock of all is changed. }
 unit base.timer.timer;
 
-{$mode delphi}{$H+}{$modeswitch functionreferences}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch functionreferences}
 
 interface
 

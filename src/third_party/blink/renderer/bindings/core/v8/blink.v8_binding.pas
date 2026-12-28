@@ -2716,14 +2716,22 @@ begin
 end;
 
 { Few interfaces have members that sit on each object, so most wrappers need nothing but their map. }
+var
+  { Asked for each new wrapper, so the answer is kept. 0: nobody has looked yet, 1: no, 2: yes }
+  KnownUnforgeable: array[0..High(kIdlInterfaces)] of Byte;
+
 function HasUnforgeable(Index: LongInt): Boolean;
 var
   I: LongInt;
 begin
-  for I := kIdlInterfaces[Index].First to kIdlInterfaces[Index].First + kIdlInterfaces[Index].Count - 1 do
-    if (kIdlMembers[I].Flags and kIdlUnforgeable <> 0) and IsWritten(kIdlMembers[I]) then
-      Exit(True);
-  Result := False;
+  if KnownUnforgeable[Index] = 0 then
+  begin
+    KnownUnforgeable[Index] := 1;
+    for I := kIdlInterfaces[Index].First to kIdlInterfaces[Index].First + kIdlInterfaces[Index].Count - 1 do
+      if (kIdlMembers[I].Flags and kIdlUnforgeable <> 0) and IsWritten(kIdlMembers[I]) then
+        KnownUnforgeable[Index] := 2;
+  end;
+  Result := KnownUnforgeable[Index] = 2;
 end;
 
 { The one wrapper of an object. It is made when a script gets hold of the object for the first time, and remains as long

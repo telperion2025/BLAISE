@@ -11,7 +11,8 @@
     them, as its sort is not a stable one. }
 unit blink.grid_track_sizing_algorithm;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}{$excessprecision off}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}
+{$scopedenums on}{$modeswitch nestedprocvars}{$excessprecision off}{$Q-}{$R-}
 
 interface
 

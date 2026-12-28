@@ -4,7 +4,7 @@
   licence, see LICENSE. }
 unit base.token;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

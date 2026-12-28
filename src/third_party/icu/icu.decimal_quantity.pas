@@ -4,7 +4,7 @@
   What is different here: a number is a row of digits as text, so nothing is ever lost, and no number is too long. }
 unit icu.decimal_quantity;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

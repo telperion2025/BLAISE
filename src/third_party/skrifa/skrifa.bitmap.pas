@@ -1,14 +1,15 @@
 { skrifa.bitmap - glyphs that are pictures, such as emoji: the tables CBLC and CBDT, or sbix. After read-fonts 0.39.2's
   src/tables/bitmap.rs, cbdt.rs and sbix.rs, which Chromium 150 has, and its Skia's
   src/ports/fontations/src/bitmap.rs.
-  Copyright 2022-2025 the Fontations project, Copyright 2023 Google LLC. Pascal version copyright (c) 2026 telperion2025.
+  Copyright 2022-2025 the Fontations project,
+    Copyright 2023 Google LLC. Pascal version copyright (c) 2026 telperion2025.
   MIT licence, see licences/fontations.txt; BSD licence for the last, see licences/skia.txt.
 
   What is different here:
   - Only pictures in the PNG format, and not those that are masks for one colour. }
 unit skrifa.bitmap;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

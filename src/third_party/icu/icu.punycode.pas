@@ -7,7 +7,7 @@
   The flags for capitals are not there, as nobody here uses them. }
 unit icu.punycode;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -98,7 +98,8 @@ begin
       Dest := Dest + Src[I];
     end
     { half a pair }
-    else if (Ord(Src[I]) and $F800 = $D800) and ((I + 1 = Src.Len) or not ReadUnicodeCharacter(Src, I, C)) then Exit(False)
+    else if (Ord(Src[I]) and $F800 = $D800) and ((I + 1 = Src.Len) or not ReadUnicodeCharacter(Src, I, C)) then
+      Exit(False)
     else if Ord(Src[I]) and $F800 <> $D800 then C := Ord(Src[I]);
     Points[Count] := C;
     Inc(Count);

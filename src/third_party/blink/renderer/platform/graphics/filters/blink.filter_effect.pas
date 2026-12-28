@@ -12,7 +12,7 @@
   - The feature SvgFilterUserSpaceViewportForSvg is always on. }
 unit blink.filter_effect;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

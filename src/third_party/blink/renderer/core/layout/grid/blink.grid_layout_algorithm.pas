@@ -12,7 +12,7 @@
   - A grid without items is not made higher for editing. }
 unit blink.grid_layout_algorithm;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 

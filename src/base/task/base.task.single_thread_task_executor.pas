@@ -20,7 +20,7 @@
   task pass after three that were delayed. }
 unit base.task.single_thread_task_executor;
 
-{$mode delphi}{$H+}{$modeswitch functionreferences}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch functionreferences}
 
 interface
 

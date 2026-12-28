@@ -5,7 +5,7 @@
   - It is always found from the window on, and not from one layer to the next. }
 unit blink.cull_rect;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

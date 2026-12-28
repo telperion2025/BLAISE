@@ -4,7 +4,7 @@
   Unicode licence, see THIRD-PARTY.md. }
 unit icu.uniset;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

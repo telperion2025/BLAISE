@@ -10,7 +10,7 @@
   this way, but with skia.raster_pipeline. On ARM Chromium does draw it so. }
 unit skia.bitmap_context;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

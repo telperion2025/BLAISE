@@ -15,7 +15,7 @@
     one, and those of variable fonts until there are any. }
 unit harfbuzz.apply;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

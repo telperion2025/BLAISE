@@ -2,7 +2,7 @@
   150's third_party/blink/renderer/core/layout/baseline_utils.h and logical_box_fragment.h. Copyright 2017-2022 The
   Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.baseline_utils;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

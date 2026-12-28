@@ -10,7 +10,7 @@
     of text-transform that are off in Chromium 150. }
 unit blink.character;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

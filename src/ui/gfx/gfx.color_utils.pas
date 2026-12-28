@@ -3,7 +3,7 @@
   What is different here: only what controls need to draw a colour that the page wants for them. }
 unit gfx.color_utils;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

@@ -17,7 +17,7 @@
   a text has one direction only nothing of this is done. }
 unit icu.ubidi;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 

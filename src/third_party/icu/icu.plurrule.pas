@@ -4,7 +4,7 @@
   What is different here: the rules stay the text that they are in CLDR, and are read each time. They are short. }
 unit icu.plurrule;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

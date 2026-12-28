@@ -8,7 +8,7 @@
     real time, are in base.time.time. }
 unit base.time.time_override;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

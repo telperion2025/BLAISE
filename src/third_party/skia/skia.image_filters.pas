@@ -12,7 +12,7 @@
   - what was made once is kept only while a layer is drawn. }
 unit skia.image_filters;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

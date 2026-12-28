@@ -17,7 +17,7 @@
   - There are no palettes yet, nor text as whoever debugs it wants it. }
 unit blink.font_description;
 
-{$mode delphi}{$H+}{$excessprecision off}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$Q-}{$R-}
 
 interface
 

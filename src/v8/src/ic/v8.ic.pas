@@ -41,7 +41,8 @@ procedure DefinePrivate(V, Symbol, Value: TTagged);
 implementation
 
 uses
-  v8.contexts, v8.dictionary, v8.elements_kind, v8.globals, v8.isolate, v8.js_array_buffer, v8.js_objects, v8.map,
+  v8.contexts, v8.dictionary, v8.elements_kind, v8.execution, v8.globals, v8.isolate, v8.js_array_buffer,
+    v8.js_objects, v8.map,
   v8.message_template, v8.messages, v8.object_, v8.roots, v8.scope_info, v8.string_;
 
 const
@@ -53,7 +54,8 @@ const
   kStringLength = 4;
   { nobody has it }
   kNowhere = 5;
-  kGetter = 6;
+  { a pair of functions. The rest of the number is a whole handler again, which says where that is }
+  kAccessor = 6;
   kKindMask = 7;
   kKindShift = 3;
 
@@ -178,6 +180,19 @@ begin
     TInstanceType.JS_ARGUMENTS_OBJECT, TInstanceType.JS_PRIMITIVE_WRAPPER]));
 end;
 
+{ The pair of functions that H, a handler with kAccessor, stands for. It is looked up each time, as others may take its
+  place without a sign. }
+function PairOfHandler(H: PStruct): PAccessorPair; inline;
+var
+  Place: LongInt;
+begin
+  Place := SmiValue(H.Fields[kHandlerPlace]) shr kKindShift;
+  if Place and kKindMask = kInObject then
+    Result := At(PTagged(At(H.Fields[kHandlerHolder]))[Place shr kKindShift])
+  else
+    Result := At(FixedArray(JSObject(H.Fields[kHandlerHolder]).Properties).Items[Place shr kKindShift]);
+end;
+
 { --- reading --- }
 
 { Goes through the object and its prototypes, and remembers how it got there. }
@@ -239,9 +254,13 @@ begin
       if (Name = Str[sLength]) and (M.InstanceType = TInstanceType.JS_ARRAY) and (Holder = V) then
         Place := kArrayLength;
   end;
+  { Most members of the objects of a page are such: a function of their prototype. This is noted before it is called, as it
+    may change anything, and then the note is out of date by itself. }
+  if (P.Kind = TPropertyKind.kAccessor) and (Map <> 0) and (Holder <> V) and
+    (PAccessorPair(At(P.Value)).Getter <> UndefinedValue) then
+    Remember(Slot, Map, NewHandler(Holder, Place shl kKindShift or kAccessor));
   if P.Kind <> TPropertyKind.kData then
     Result := ValueOfProperty(Holder, P, Key, V);
-  { the getter may have changed anything }
   if (Map = 0) or (Place < 0) or (P.Kind = TPropertyKind.kAccessor) then
     Exit;
   if (Holder = V) and not (TMapFlag.kIsPrototypeMap in M.Flags) then
@@ -287,6 +306,13 @@ begin
     kOutOfObject, kInDictionary:
       Result := FixedArray(JSObject(H.Fields[kHandlerHolder]).Properties).Items[Place shr kKindShift];
     kArrayLength: Result := PJSArray(At(V)).Length;
+    kAccessor:
+      begin
+        Handler := PairOfHandler(H).Getter;
+        if Handler = UndefinedValue then
+          Exit(LoadNamedSlow(V, Name, Slot, Map));
+        Result := Call(Handler, V);
+      end;
   else
     Result := UndefinedValue;
   end;
@@ -376,7 +402,8 @@ const
 var
   Holder: TTagged;
   P: TOwnProperty;
-  M: PMap;
+  M, N: PMap;
+  Place: LongInt;
   Key: TPropertyKey;
 begin
   Key := KeyOfName(Name);
@@ -419,7 +446,19 @@ begin
     if GetOwn(Holder, Key, P) then
     begin
       if (P.Kind = TPropertyKind.kData) and (P.Attributes and kReadOnly = 0) then
-        Holder := NullValue;
+        Holder := NullValue
+      else if (P.Kind = TPropertyKind.kAccessor) and (Slot <> nil) and
+        (M.Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] = []) and
+        (PAccessorPair(At(P.Value)).Setter <> UndefinedValue) then
+      begin
+        { noted before it is called, as with getters }
+        N := MapOf(Holder);
+        if TMapFlag.kIsDictionaryMap in N.Flags then
+          Place := (P.Entry + kEntryValue) shl kKindShift or kInDictionary
+        else
+          Place := PlaceOfField(N, DescriptorDetails(FixedArray(N.Descriptors), P.Entry) shr kDetailsShift);
+        Remember(Slot, JSObject(V).Map, NewHandler(Holder, Place shl kKindShift or kAccessor));
+      end;
       Break;
     end;
     Holder := MapOf(Holder).Prototype;
@@ -434,6 +473,7 @@ end;
 procedure StoreNamed(V, Name, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
 var
   Map, Handler: TTagged;
+  H: PStruct;
 begin
   if (V and 1 = 0) or (Slot = nil) then
   begin
@@ -453,11 +493,18 @@ begin
       PlaceSlot(V, SmiValue(Handler))^ := Value;
       Exit;
     end;
-    if PStruct(At(Handler)).Fields[kHandlerEpoch] = Smi(PrototypeEpoch) then
-    begin
-      RunTransition(V, At(Handler), Value);
-      Exit;
-    end;
+    H := At(Handler);
+    if H.Fields[kHandlerEpoch] = Smi(PrototypeEpoch) then
+      if SmiValue(H.Fields[kHandlerPlace]) and kKindMask <> kAccessor then
+      begin
+        RunTransition(V, H, Value);
+        Exit;
+      end
+      else if PairOfHandler(H).Setter <> UndefinedValue then
+      begin
+        Call(PairOfHandler(H).Setter, V, Value);
+        Exit;
+      end;
   end;
   StoreNamedSlow(V, Name, Value, Slot, IsStrict);
 end;

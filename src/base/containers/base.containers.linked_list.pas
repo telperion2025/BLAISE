@@ -12,7 +12,7 @@
   What is different here: both ends are nil, and there is no moving of nodes. }
 unit base.containers.linked_list;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

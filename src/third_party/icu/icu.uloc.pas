@@ -9,7 +9,7 @@
   - There is no language of the system to fall back to: what no file has is taken from the root. }
 unit icu.uloc;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 

@@ -34,7 +34,7 @@ uses
   v8.builtins_json, v8.builtins_math, v8.builtins_number, v8.builtins_object, v8.builtins_promise,
   v8.builtins_reflect, v8.builtins_regexp, v8.builtins_string, v8.builtins_symbol, v8.builtins_temporal,
     v8.builtins_typed_array,
-  v8.builtins_uri, v8.compiler, v8.contexts, v8.dictionary,
+  v8.builtins_uri, v8.compilation_cache, v8.compiler, v8.contexts, v8.dictionary,
   v8.globals, v8.heap, v8.install, v8.interpreter, v8.isolate, v8.js_objects, v8.map, v8.message_template,
   v8.messages, v8.object_, v8.roots, v8.runtime_scopes, v8.scope_info,
   v8.source_text_module, v8.string_;
@@ -294,7 +294,7 @@ function RunScript(Source, Name: TTagged): TTagged;
 var
   Info, F, Context: TTagged;
 begin
-  Info := CompileScript(NewScript(Source, Name, 0));
+  Info := CompiledScript(Source, Name, 0);
   Context := CurrentNativeContext;
   { let, const and class at the top of a script are seen by all later scripts, but are no properties of the global
     object. They are in a context of their own. }

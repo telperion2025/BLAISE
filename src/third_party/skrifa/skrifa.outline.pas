@@ -10,7 +10,7 @@
   - The instructions in the font that move points to whole pixels do not run. }
 unit skrifa.outline;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

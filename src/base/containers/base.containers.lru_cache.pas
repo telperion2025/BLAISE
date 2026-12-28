@@ -16,7 +16,7 @@
   - In place of LRUCacheSet use the key as the value as well. }
 unit base.containers.lru_cache;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

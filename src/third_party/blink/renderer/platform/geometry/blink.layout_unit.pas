@@ -13,7 +13,7 @@
     the original; so mind the kind of a constant. }
 unit blink.layout_unit;
 
-{$mode delphi}{$H+}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}
 
 interface
 

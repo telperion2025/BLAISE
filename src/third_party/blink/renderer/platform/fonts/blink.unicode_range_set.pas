@@ -5,7 +5,7 @@
   licence, see LICENSE. }
 unit blink.unicode_range_set;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -7,7 +7,7 @@
   gives its events to Handle, asks NeedsPaint now and then, and has the page drawn into its own pixels with Paint. }
 unit blink.web_frame_widget;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

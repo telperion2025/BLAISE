@@ -8,7 +8,7 @@
   - everything is made anew, nothing is animated or shared between pages. }
 unit blink.property_tree_manager;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

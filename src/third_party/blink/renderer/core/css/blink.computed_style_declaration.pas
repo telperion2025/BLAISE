@@ -207,7 +207,7 @@ function TComputedDeclaration.UsedText(Page: TPageLayout; Style: TComputedStyle;
 var
   Box: TLayoutObject;
   Fragment: TPhysicalBoxFragment;
-  Index: LongInt;
+  Piece, AroundPiece: TShownPiece;
   Width, Height, Value, Z: Single;
   Matrix: TTransform;
   Origin: TPointF;
@@ -248,9 +248,8 @@ begin
     Exit;
   end;
   { Something in a line is no box either: width and the like have no meaning for it. }
-  Index := Page.FirstPiece(Box);
-  if (Index < 0) or not (Box is TLayoutBox) then Exit;
-  Fragment := Page.Piece(Index).Fragment;
+  if not (Box is TLayoutBox) or not Page.OnePiece(Box, Piece) then Exit;
+  Fragment := Piece.Fragment;
   if Fragment = nil then Exit;
   Value := 0;
   { Now what the property says about the box. }
@@ -298,9 +297,8 @@ begin
       begin
         if IsFixed(ID) or (Style.Position = Kw.kStatic) or (Style.Position = Kw.kSticky) then Exit;
         Around := Box.ContainingBlock;
-        I := Page.FirstPiece(Around);
-        if I < 0 then Exit;
-        AroundFragment := Page.Piece(I).Fragment;
+        if not Page.OnePiece(Around, AroundPiece) then Exit;
+        AroundFragment := AroundPiece.Fragment;
         if AroundFragment = nil then Exit;
         { It has only been moved. A percentage is of the size of the contents of the block around. }
         if Style.Position = Kw.kRelative then
@@ -322,8 +320,8 @@ begin
         begin
           { With absolute and fixed: how far the edges, with the margins, are from the inner edges of the border of the
             block around. }
-          Holder := TPhysicalRect.Create(Page.Piece(I).Offset, Page.Piece(I).Size);
-          Whole := TPhysicalRect.Create(Page.Piece(Index).Offset, Fragment.Size);
+          Holder := TPhysicalRect.Create(AroundPiece.Offset, AroundPiece.Size);
+          Whole := TPhysicalRect.Create(Piece.Offset, Fragment.Size);
           case ID of
             P.kLeft: Value := (Whole.Left - Holder.Left - AroundFragment.Border.Left - Fragment.Margins.Left).ToFloat;
             P.kTop: Value := (Whole.Top - Holder.Top - AroundFragment.Border.Top - Fragment.Margins.Top).ToFloat;

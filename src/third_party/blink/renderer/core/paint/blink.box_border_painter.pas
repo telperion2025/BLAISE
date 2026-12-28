@@ -10,7 +10,7 @@
   - No dark mode. }
 unit blink.box_border_painter;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

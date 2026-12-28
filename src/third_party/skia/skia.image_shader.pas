@@ -6,7 +6,7 @@
   What is different here: pictures are only of four bytes for a pixel, sRGB. }
 unit skia.image_shader;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

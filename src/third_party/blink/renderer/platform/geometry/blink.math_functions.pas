@@ -12,7 +12,7 @@
     larger than B. }
 unit blink.math_functions;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$scopedenums on}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$scopedenums on}{$excessprecision off}
 
 interface
 

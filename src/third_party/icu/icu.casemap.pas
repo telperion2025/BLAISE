@@ -8,7 +8,7 @@
   one, and has only what Chromium asks for. }
 unit icu.casemap;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 

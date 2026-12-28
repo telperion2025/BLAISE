@@ -10,7 +10,7 @@
   - No path(), shape() or animations. }
 unit blink.clip_path;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

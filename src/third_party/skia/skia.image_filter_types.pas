@@ -17,7 +17,7 @@
   - no shader is worked out in the space of the filter, no magnifier. }
 unit skia.image_filter_types;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

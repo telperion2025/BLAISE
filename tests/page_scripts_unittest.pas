@@ -21,7 +21,7 @@ uses
   blaise.testing, base.strings.string_view, url.gurl, skia.pixmap, blink.core_initializer, blink.event_loop, blink.heap,
   blink.html_document_parser,
   net.net_errors, blink.fetcher, blink.local_frame, blink.page_layout, blink.fragment_painter, blink.layer_drawing,
-  blink.paint_artifact, blink.qualified_name, blink.session_history;
+  blink.paint_artifact, blink.qualified_name, blink.session_history, v8.compilation_cache;
 
 var
   IsInitialized: Boolean;
@@ -1047,8 +1047,39 @@ begin
   EXPECT_EQ('visible frame', Title);
 end;
 
+{ A text that was compiled already is used again, but each run has functions, objects and variables of its own, and a
+  text with a mistake makes the same mistake again. }
+procedure PageScriptTest_SameScriptTwice;
+const
+  kText = 'var runs = window.runs || []; runs.push({}); (() => { let n = 0; window.count = () => ++n; })(); count(); ' +
+    'document.documentElement.title += runs.length + ":" + count() + ":" + (runs[0] === runs[1]) + ":" + ' +
+    '(window.before === count) + " "; window.before = count;';
+  kWrong = 'document.documentElement.title += "never"; let let = 1;';
+var
+  Frame: TFrame;
+  I: LongInt;
+begin
+  PrepareCore;
+  for I := 1 to 3 do
+  begin
+    Frame := NewPage;
+    Frame.Window.Document.ReplaceAll(nil);
+    OpenDocument(Frame.Window);
+    Frame.Window.Parser.Append('<!DOCTYPE html><html title=""><script>onerror = m => ' +
+      'document.documentElement.title += "wrong ";</script><script>' + kText + '</script><script>' + kText +
+      '</script><script>' + kWrong + '</script><script>' + kWrong + '</script>');
+    Frame.Window.Parser.Finish;
+    EXPECT_EQ('1:2:false:false 2:2:false:false wrong wrong ', string(UTF8Encode(
+      Frame.Window.Document.DocumentElement.GetAttribute(TQualifiedName(kTitleAttr)).Text)));
+    { the second page finds them compiled, the third does not }
+    if I = 2 then
+      ClearCompilationCache;
+  end;
+end;
+
 procedure RegisterTests;
 begin
+  TEST('PageScriptTest', 'SameScriptTwice', PageScriptTest_SameScriptTwice);
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
   TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);
   TEST('PageScriptTest', 'KeptPages', PageScriptTest_KeptPages);

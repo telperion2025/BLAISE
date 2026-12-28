@@ -15,7 +15,7 @@
   - There are no columns of text, ruby, upright digits in vertical text, or MathML yet. }
 unit blink.layout_object;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

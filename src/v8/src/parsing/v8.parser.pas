@@ -12,7 +12,7 @@
   - Regular expressions are not looked at yet, only their flags. }
 unit v8.parser;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 

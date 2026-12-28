@@ -94,16 +94,12 @@ end;
 function FragmentOf(Element: TElement; out Page: TPageLayout; out Piece: TShownPiece): TPhysicalBoxFragment;
 var
   Box: TLayoutObject;
-  Index: LongInt;
 begin
   Result := nil;
   Box := BoxOf(Element);
   if not (Box is TLayoutBox) then Exit;
   Page := LaidOut(Element);
-  Index := Page.FirstPiece(Box);
-  if Index < 0 then Exit;
-  Piece := Page.Piece(Index);
-  Result := Piece.Fragment;
+  if Page.OnePiece(Box, Piece) then Result := Piece.Fragment;
 end;
 
 { Without a box, or with visibility: hidden, it cannot have the focus. }
@@ -206,7 +202,7 @@ var
   Box: TLayoutObject;
   Parent: TElement;
   Outer: TPhysicalRect;
-  Index: LongInt;
+  Piece: TShownPiece;
 begin
   Box := BoxOf(Element);
   Result := Box <> nil;
@@ -235,9 +231,8 @@ begin
   end;
   if not Page.PlaceOf(Box, Outer) then Exit;
   Place.Offset := Place.Offset - Outer.Offset;
-  Index := Page.FirstPiece(Box);
-  if not Box.IsBody and (Page.Piece(Index).Fragment <> nil) then
-    with Page.Piece(Index).Fragment do
+  if not Box.IsBody and Page.OnePiece(Box, Piece) and (Piece.Fragment <> nil) then
+    with Piece.Fragment do
       Place.Offset := Place.Offset - TPhysicalOffset.Create(Border.Left, Border.Top);
 end;
 

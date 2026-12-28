@@ -6,7 +6,7 @@
   - What the original keeps in 52 lists by the first letter is one list here, which is in the same order. }
 unit icu.dtptngen;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

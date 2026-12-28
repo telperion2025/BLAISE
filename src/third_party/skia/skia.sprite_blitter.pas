@@ -6,7 +6,7 @@
   What is different here: both pictures are sRGB. }
 unit skia.sprite_blitter;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 

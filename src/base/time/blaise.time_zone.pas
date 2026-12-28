@@ -10,7 +10,7 @@
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blaise.time_zone;
 
-{$mode delphi}{$H+}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}
 
 interface
 

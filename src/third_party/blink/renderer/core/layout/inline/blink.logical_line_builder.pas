@@ -5,7 +5,7 @@
   What is different here:
   - Nothing for ruby, text-fit, text-combine-upright and SVG yet. }
 unit blink.logical_line_builder;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

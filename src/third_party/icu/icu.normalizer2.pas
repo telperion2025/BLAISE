@@ -9,7 +9,7 @@
   licence, see THIRD-PARTY.md. }
 unit icu.normalizer2;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

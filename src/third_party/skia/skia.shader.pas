@@ -7,7 +7,7 @@
   What is different here: what is drawn on is always sRGB. }
 unit skia.shader;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}
 
 interface
 

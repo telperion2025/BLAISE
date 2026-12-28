@@ -7,7 +7,7 @@
   - Items of a line and the data of boxes are objects, so putting them in another order moves only pointers.
   - Nothing for ruby, text-fit, text-emphasis, SVG and dominant-baseline yet. }
 unit blink.inline_box_state;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

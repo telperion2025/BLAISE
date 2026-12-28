@@ -5,7 +5,7 @@
   What is different here: the parser asks which scripts need it. }
 unit v8.rewriter;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

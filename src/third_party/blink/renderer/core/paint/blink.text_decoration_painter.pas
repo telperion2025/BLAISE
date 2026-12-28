@@ -7,7 +7,7 @@
   - Not here: marks for spelling and grammar, selected text, and lines that leave out spaces. }
 unit blink.text_decoration_painter;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

@@ -6,7 +6,7 @@
   What is different here: only what covers all of a pixel is drawn, not what shines through. }
 unit skia.a8_blitter;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}
 
 interface
 

@@ -16,7 +16,7 @@
     back a place in the text }
 unit blink.run_segmenter;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$pointermath on}
 
 { most text has one script, so a segment is often the whole text }

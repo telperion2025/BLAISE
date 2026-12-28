@@ -7,7 +7,7 @@
   - Nothing for ruby, text-fit, text-box-trim, text-combine-upright, SVG and pages yet, and text-wrap: balance and
     pretty break lines as usual. }
 unit blink.inline_layout_algorithm;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

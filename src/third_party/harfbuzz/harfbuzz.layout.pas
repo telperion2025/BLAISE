@@ -23,7 +23,7 @@
     Chromium doesn't ask for that mark. }
 unit harfbuzz.layout;
 
-{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}
 
 interface
 
