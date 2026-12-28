@@ -713,6 +713,8 @@ type
     IsBroken: Boolean;
     { it is not all there yet. What is asked for, and as what }
     IsLoading: Boolean;
+    { the promise is settled, or soon will be }
+    IsDone: Boolean;
     Request: TFetchRequest;
     Kind: TModuleType;
     procedure Trace(Visitor: TVisitor); override;
@@ -779,7 +781,9 @@ procedure TImportTask.Run;
   end;
 
 begin
-  if not Window.IsShown then
+  { It is called once more for a file that it asked for, although another import has brought the same one before and all
+    has been done since. }
+  if IsDone or not Window.IsShown then
     Exit;
   if IsLoading then
   begin
@@ -788,6 +792,7 @@ begin
     IsLoading := False;
     Load;
   end;
+  IsDone := True;
   RunInRealm(Window.Realm, Go);
   CheckpointIfIdle;
 end;

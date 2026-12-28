@@ -54,6 +54,9 @@ type
   { The global object of a page. Each page has one of its own; the frame that shows them stays the same }
   TDOMWindow = class(TEventTarget)
   private
+    { history.state as this page has it, and of which entry that is }
+    FState: TTagged;
+    FStateItem: THistoryItem;
     FNames: array of UnicodeString;
     FLoads: array of TTask;
     FSecurity: TDOMOrigin;
@@ -124,6 +127,7 @@ type
     { on the clock of Now. Below 0 if it has not come yet }
     Moments: array[TLoadMoment] of Double;
     constructor Create;
+    function HistoryState: TTagged;
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
     function IsWindow: Boolean; override;
@@ -348,7 +352,8 @@ var
 implementation
 
 uses
-  v8.bootstrapper, v8.isolate, v8.roots, v8.js_objects, url.origin, net.cookie_monster, base.strings.string_view,
+  v8.bootstrapper, v8.isolate, v8.roots, v8.js_objects, url.origin, net.cookie_monster,
+  base.strings.string_view, blink.structured_clone,
   blink.idl,
   blink.atomic_string,
   blink.qualified_name, blink.html_tokenizer, blink.text_resource_decoder, blink.xml_document_parser, blink.reflection,
@@ -430,7 +435,11 @@ end;
 { A realm is all that belongs to one global object of JavaScript. Each window has one of its own. }
 function WindowOfRealm(Realm: TRealm): TDOMWindow;
 begin
-  Result := TDOMWindow(Realm.Window);
+  { one realm has no page: see StoreOfStates }
+  if Realm.Window is TDOMWindow then
+    Result := TDOMWindow(Realm.Window)
+  else
+    Result := nil;
 end;
 
 { --- tasks --- }
@@ -545,6 +554,8 @@ begin
   inherited Trace(Visitor);
   Visitor.Trace(Realm);
   Visitor.Trace(FSecurity);
+  Visitor.TraceValue(FState);
+  Visitor.Trace(FStateItem);
   Visitor.Trace(Frame);
   Visitor.Trace(Document);
   Visitor.Trace(Parser);
@@ -1397,6 +1408,45 @@ begin
   Insert(Key, Result, Length(Result));
 end;
 
+var
+  { Where states of the history are kept. It has global objects like those of a page, but no page. }
+  StoreOfStates: TPersistent<TRealm>;
+
+{ A copy for another realm. An object knows the page that it was made in, and would keep all of that in memory for as
+  long as it is in the history. Texts and numbers know nothing, and do not need to be copied. }
+function CopyOfState(State: TTagged; Source, Target: TRealm): TTagged;
+var
+  Made: TTagged;
+
+  procedure Copy_;
+  begin
+    Made := StructuredClone(State, Target);
+  end;
+
+begin
+  if not IsReceiver(State) then
+    Exit(State);
+  Made := NullValue;
+  RunInRealm(Source, Copy_);
+  Result := Made;
+end;
+
+{ What pushState or replaceState have left with the entry that the page is at: the same object each time that it asks,
+  until somebody goes elsewhere. }
+function TDOMWindow.HistoryState: TTagged;
+begin
+  if (Frame = nil) or (Frame.Item = nil) then
+    Exit(NullValue);
+  if FStateItem <> Frame.Item then
+  begin
+    FState := Frame.Item.State;
+    if IsReceiver(FState) then
+      FState := CopyOfState(FState, StoreOfStates.Obj, Realm);
+    FStateItem := Frame.Item;
+  end;
+  Result := FState;
+end;
+
 { Notes in the history that the frame shows something else now. With kPush there is a new entry, and those after the
   present one are gone; else the new item takes the place of the old one in all entries that have it. }
 procedure TFrame.AddItem(const Url: TGURL; State: TTagged; Kind: TNavigationKind; Source: TGarbageCollected);
@@ -1404,7 +1454,11 @@ var
   Old: THistoryItem;
 begin
   Old := Item;
-  Item := THistoryItem.Create(Url, State, Source);
+  if IsReceiver(State) and (StoreOfStates.Obj = nil) then
+    StoreOfStates.Obj := TRealm.Create(TScriptWrappable.Create, 0, True);
+  Item := THistoryItem.Create(Url, CopyOfState(State, Window.Realm, StoreOfStates.Obj), Source);
+  Window.FState := State;
+  Window.FStateItem := Item;
   if Source = Old.Source then
     Item.IsManual := Old.IsManual;
   if Top.History = nil then
@@ -2322,9 +2376,12 @@ begin
     if Assigned(SaveScroll) then
       SaveScroll(W, Item);
     AddItem(Url, State, Kind, Item.Source);
-  end;
+  end
+  else
+    { it gets a new copy each time }
+    W.FStateItem := nil;
   E := TEvent.CreateOf(iPopStateEvent, 'popstate');
-  E.Fields.PutValue('state', State);
+  E.Fields.PutValue('state', W.HistoryState);
   W.DispatchEvent(E);
   { A listener of popstate has gone elsewhere. }
   if not W.IsShown then

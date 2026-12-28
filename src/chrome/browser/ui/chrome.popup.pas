@@ -64,6 +64,8 @@ type
     constructor CreateNote(const Text: UnicodeString);
     { a month, whose days can be chosen. Chosen is the day with a mark, or 0 }
     constructor CreateMonth(Year, Month, Chosen: LongInt);
+    { a line for what is looked for in the page }
+    constructor CreateFind(const Text: UnicodeString);
     procedure Trace(Visitor: TVisitor); override;
     { beside that place, where there is more room: under Anchor or above it, and at least as wide if IsWide }
     procedure PlaceBeside(const Anchor, Bounds: TRect; IsWide: Boolean);
@@ -71,6 +73,12 @@ type
     procedure PlaceAtTop(const Bounds: TRect);
     { in the lower left corner }
     procedure PlaceAtBottom(const Bounds: TRect);
+    { in the upper right corner }
+    procedure PlaceInCorner(const Bounds: TRect);
+    { of CreateFind: how many there are, and which one is marked. Nothing is said if nothing was looked for }
+    procedure ShowCount(Index, Count: LongInt);
+    { what is written in its field now }
+    function Text: UnicodeString;
     procedure Handle(const Event: TWindowEvent);
     { marks the choice with that value }
     procedure MarkValue(const Value: UnicodeString);
@@ -114,6 +122,12 @@ const
   kNoteStyle: UnicodeString =
     'html,body{overflow:hidden}#all{padding:3px 8px;background:#f1f3f4;border-color:#dadce0;color:#3c4043;font-size:12px;' +
     'white-space:nowrap;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:top}';
+  kFindStyle: UnicodeString =
+    'html,body{overflow:hidden}#all{display:inline-flex;align-items:center;gap:4px;padding:8px;min-width:0;' +
+    'border-top:none;border-radius:0 0 8px 8px}input{width:200px;border:none;outline:none;font:14px system-ui,sans-serif}' +
+    '#count{min-width:64px;text-align:right;color:#5f6368;padding-right:8px;border-right:1px solid #dadce0}' +
+    '.item{width:26px;height:26px;border-radius:13px;text-align:center;line-height:26px;color:#5f6368}' +
+    '.on{background:#e8eaed}svg{vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2}';
   kMonthStyle: UnicodeString =
     '#top{display:flex;padding:6px;align-items:center;justify-content:space-between}#top b{padding:0 12px}' +
     '#days{display:grid;grid-template-columns:repeat(7,30px);padding:0 6px 6px;text-align:center;line-height:26px}' +
@@ -230,6 +244,20 @@ begin
   end;
   Make(kMonthStyle, Body + '</div>');
   if Chosen > 0 then MarkValue(UnicodeString(IntToStr(Chosen)));
+end;
+
+constructor TPopup.CreateFind(const Text: UnicodeString);
+
+  function Button(const Value, Path: UnicodeString): UnicodeString;
+  begin
+    Result := '<div class="item" value="' + Value + '"><svg width="16" height="16"><path d="' + Path +
+      '"/></svg></div>';
+  end;
+
+begin
+  Make(kFindStyle, '<input spellcheck="false" autocomplete="off"><span id="count"></span>' +
+    Button('previous', 'M3 11l5-5 5 5') + Button('next', 'M3 5l5 5 5-5') + Button('close', 'M4 4l8 8M12 4l-8 8'));
+  FInput.SetValue(Text);
 end;
 
 procedure TPopup.Trace(Visitor: TVisitor);
@@ -413,6 +441,33 @@ begin
   if Size.Height > Bounds.Height then Size.Height := Bounds.Height;
   FArea := TRect.Create(Bounds.X + (Bounds.Width - Size.Width) div 2, Bounds.Y, Size.Width, Size.Height);
   FWidget.Resize(Size.Width, Size.Height);
+end;
+
+procedure TPopup.PlaceInCorner(const Bounds: TRect);
+var
+  Size: TSize;
+  X: LongInt;
+begin
+  MeasureIn(Bounds.Width, Bounds.Height, Size);
+  { beside the scroll bar of the page }
+  X := Bounds.Right - Size.Width - 24;
+  if X < Bounds.X then X := Bounds.X;
+  FArea := TRect.Create(X, Bounds.Y, Size.Width, Size.Height);
+  FWidget.Resize(Size.Width, Size.Height);
+end;
+
+procedure TPopup.ShowCount(Index, Count: LongInt);
+var
+  Said: UnicodeString;
+begin
+  Said := '';
+  if Text <> '' then Said := UnicodeString(IntToStr(Index)) + '/' + UnicodeString(IntToStr(Count));
+  FWidget.Frame.Window.Document.GetElementById(TAtomicString.Create('count')).SetTextContent(Said);
+end;
+
+function TPopup.Text: UnicodeString;
+begin
+  if FInput = nil then Result := '' else Result := FInput.Value;
 end;
 
 procedure TPopup.PlaceAtBottom(const Bounds: TRect);

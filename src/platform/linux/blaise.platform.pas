@@ -26,6 +26,8 @@ function PlatformThreadMicros: Int64;
 { as in Europe/Berlin; '' if it is not known: where the clock of the machine is }
 function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
+{ how many bytes of memory the computer has; 0 if that is not known }
+function PlatformMemory: Int64;
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -123,6 +125,16 @@ var t: TTimeSpec;
 begin
   clock_gettime(Which, @t);
   Result := Int64(t.tv_sec) * 1000000 + t.tv_nsec div 1000;
+end;
+
+function PlatformMemory: Int64;
+var
+  Info: TSysInfo;
+begin
+  Info := Default(TSysInfo);
+  if SysInfo(@Info) <> 0 then
+    Exit(0);
+  Result := Int64(Info.totalram) * Info.mem_unit;
 end;
 
 function PlatformMicros: Int64;

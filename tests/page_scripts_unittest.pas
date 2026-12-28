@@ -53,13 +53,20 @@ begin
     AddHeader(Answer.Headers, 'Content-Type', 'text/html');
     Answer.Body := '<!DOCTYPE html><body style="margin:0"><script>document.body.style.background="lime"</script>';
   end
-  else if (Path = '/outer.js') or (Path = '/inner.js') or (Path = '/broken.js') then
+  else if (Path = '/outer.js') or (Path = '/inner.js') or (Path = '/broken.js') or (Path = '/both.js') or
+    (Path = '/one.js') or (Path = '/two.js') then
   begin
     AddHeader(Answer.Headers, 'Content-Type', 'text/javascript');
     if Path = '/outer.js' then
       Answer.Body := 'import { inner } from "./inner.js"; export const outer = inner + 1;'
     else if Path = '/inner.js' then
       Answer.Body := 'export const inner = 41;'
+    else if Path = '/both.js' then
+      Answer.Body := 'import { one } from "./one.js"; import { two } from "./two.js"; export const sum = one + two;'
+    else if Path = '/one.js' then
+      Answer.Body := 'export const one = 1;'
+    else if Path = '/two.js' then
+      Answer.Body := 'export const two = 2;'
     else
       Answer.Body := 'import "./missing.js";';
   end
@@ -89,6 +96,8 @@ begin
   Result := TSlowStep.Create;
   Result.IsThere := Serve(Request, Result.Answer);
   TSlowStep(Result).FLeft := 5;
+  if Request.Url.Path = '/two.js' then
+    TSlowStep(Result).FLeft := 8;
 end;
 
 { Nothing to wait for: each time it is asked, the answers come a step nearer. }
@@ -308,6 +317,31 @@ begin
     'await Promise.all([import("/outer.js").then(m => said.push(m.outer)),'#10 +
     '  new Promise(done => setTimeout(done)).then(() => said.push("timer"))]);'#10 +
     'return said;', True);
+  { Both need /two.js. When one of them has it, the other is ready as well, although what it asked for itself is still
+    on its way. Even so each promise is settled only once. }
+  ExpectScript('3 2',
+    'const all = await Promise.all([import("/both.js"), import("/two.js")]);'#10 +
+    'await new Promise(done => setTimeout(done, 20));'#10 +
+    'return all[0].sum + " " + all[1].two;', True);
+end;
+
+{ A state is copied when it goes into the history and once more when somebody comes back to it. What the page gets is
+  made of its own objects each time. }
+procedure PageScriptTest_HistoryState;
+begin
+  ExpectScript('true 2 | true false 1 5 true null',
+    'const given = { n: 1, b: new Blob(["bytes"]) };'#10 +
+    'history.replaceState(given, "");'#10 +
+    'const first = history.state;'#10 +
+    'given.n = 7;'#10 +
+    'let said = (first === history.state && first !== given) + " ";'#10 +
+    'history.pushState({ n: 2 }, "", "#place");'#10 +
+    'said += history.state.n + " | ";'#10 +
+    'const e = await new Promise(done => { onpopstate = done; history.back(); });'#10 +
+    'const s = history.state;'#10 +
+    'said += (e.state === s) + " " + (s === first) + " " + s.n + " " + s.b.size + " " + (s instanceof Object);'#10 +
+    'history.replaceState(null, "");'#10 +
+    'return said + " " + history.state;');
 end;
 
 { Scripts of the type module run in their order, after the page has been read. }
@@ -488,6 +522,7 @@ end;
 procedure RegisterTests;
 begin
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
+  TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);
   TEST('PageScriptTest', 'ModuleScripts', PageScriptTest_ModuleScripts);
   TEST('PageScriptTest', 'Zero', PageScriptTest_Zero);
   TEST('PageScriptTest', 'FocusStyle', PageScriptTest_FocusStyle);

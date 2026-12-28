@@ -20,11 +20,13 @@ procedure CollectBothIfNeeded;
 implementation
 
 uses
-  blink.heap, blink.script_wrappable, v8.heap, v8.objects;
+  blaise.platform, blink.heap, blink.script_wrappable, v8.heap, v8.isolate, v8.objects, v8.roots;
 
 var
   IsFull: Boolean;
   LastCount: LongInt;
+  { whether each collection is written about }
+  IsWatched: Boolean;
   Others: array of TProcedure;
 
 { For units that keep values of scripts in plain variables. Whatever is not marked would be freed. }
@@ -60,15 +62,26 @@ begin
   Result := IsFull and MarkMore;
 end;
 
+{ How much is still used, for somebody who looks for a page that never goes. }
+procedure Tell;
+begin
+  WriteLn(ErrOutput, 'memory: ', NumberOfHeapObjects, ' objects, ', GetFPCHeapStatus.CurrHeapUsed shr 20, ' MB, ',
+    HeapUsed shr 20, ' MB of scripts, ', GetFPCHeapStatus.CurrHeapSize shr 20, ' MB from the system');
+end;
+
 { Both heaps in one go. Only this can free a listener that holds its element while the element holds the listener. }
 procedure Collect;
 begin
+  { No script runs, so nobody asks for the last exception any more. It knows the page that it is from. }
+  CaughtException := UndefinedValue;
   IsFull := True;
   BeginMarking;
   CollectGarbage;
   IsFull := False;
   FinishMarking;
   LastCount := CollectionCount;
+  if IsWatched then
+    Tell;
 end;
 
 procedure CollectBothIfNeeded;
@@ -95,6 +108,7 @@ begin
   EmbedderHooks.MarkMore := More;
   MarkScriptValue := MarkScript;
   CollectBothHeaps := Collect;
+  IsWatched := PlatformEnv('BLAISE_MEMORY') <> nil;
 end;
 
 end.

@@ -26,6 +26,8 @@ function PlatformThreadMicros: Int64;
 { as in Europe/Berlin; '' if it is not known: where the clock of the machine is }
 function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
+{ how many bytes of memory the computer has; 0 if that is not known }
+function PlatformMemory: Int64;
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -138,6 +140,8 @@ type
     Rest: array[0..15] of LongInt;
   end;
 
+function sysctlbyname(Name: PAnsiChar; Old: Pointer; OldSize: Psize_t; New_: Pointer; NewSize: size_t): LongInt; cdecl;
+  external 'c' name 'sysctlbyname';
 function mach_absolute_time: QWord; cdecl; external 'c' name 'mach_absolute_time';
 function mach_timebase_info(out Base: TTimeBase): LongInt; cdecl; external 'c' name 'mach_timebase_info';
 function pthread_self: Pointer; cdecl; external 'c' name 'pthread_self';
@@ -152,6 +156,16 @@ var
   TimeBase: TTimeBase;
 
 { clock_gettime came with macOS 10.12, and BLAISE also runs on 10.11. }
+function PlatformMemory: Int64;
+var
+  Size: size_t;
+begin
+  Result := 0;
+  Size := SizeOf(Result);
+  if sysctlbyname('hw.memsize', @Result, @Size, nil, 0) <> 0 then
+    Result := 0;
+end;
+
 function PlatformMicros: Int64;
 var
   Ticks: QWord;

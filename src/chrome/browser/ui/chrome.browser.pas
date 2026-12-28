@@ -13,12 +13,12 @@ interface
 
 uses
   gfx.geometry, skia.pixmap, skia.rect, ui.platform_window, blink.heap, blink.event_loop, blink.local_frame,
-  blink.web_frame_widget, chrome.toolbar, chrome.popup,
+  blink.text_finder, blink.web_frame_widget, chrome.toolbar, chrome.popup,
   blink.dom, blink.form_state;
 
 type
   { what the popup that is open is for }
-  TPopupPurpose = (kForNothing, kForList, kForMenu, kForColor, kForDay);
+  TPopupPurpose = (kForNothing, kForList, kForMenu, kForColor, kForDay, kForFind);
 
   { one page of the browser }
   TTab = class(TGarbageCollected)
@@ -76,6 +76,8 @@ type
     FPopup: TPopup;
     FPurpose: TPopupPurpose;
     FOwner: TElement;
+    { what was looked for last }
+    FWanted: UnicodeString;
     { the month that is shown }
     FYear, FMonth: Word;
     { a line at the lower edge: where a link leads, or what has just happened, which stays until FNoteUntil }
@@ -98,6 +100,12 @@ type
     { somebody has chosen something in it, or has closed it }
     procedure FinishPopup;
     procedure ShowMonth;
+    { opens the line for looking for something in the page }
+    procedure OpenFind;
+    { goes to the next place where it is, or to another one }
+    procedure Find(Way: TFindWay);
+    { a key while that line is open }
+    procedure TakeFindKey(const Event: TWindowEvent);
     procedure DoMenu(const Command: UnicodeString; Target: TElement);
     { shows it and waits for the answer. All else has to wait too }
     procedure Ask(Popup: TPopup);
@@ -575,6 +583,55 @@ begin
   FPopup.PlaceBeside(AreaOf(Input), PageArea, False);
 end;
 
+procedure TBrowser.OpenFind;
+begin
+  if (FPopup = nil) or (FPurpose <> kForFind) then
+  begin
+    ShowPopup(TPopup.CreateFind(FWanted), kForFind, nil);
+    FPopup.PlaceInCorner(PageArea);
+  end;
+  { what was there before is marked, so that it goes as soon as somebody writes }
+  FPopup.Enter;
+end;
+
+procedure TBrowser.Find(Way: TFindWay);
+var
+  Index, Count: LongInt;
+begin
+  if (FPopup <> nil) and (FPurpose = kForFind) then FWanted := FPopup.Text;
+  FindText(Page.Frame.Window, FWanted, Way, Index, Count);
+  if (FPopup <> nil) and (FPurpose = kForFind) then FPopup.ShowCount(Index, Count);
+end;
+
+procedure TBrowser.TakeFindKey(const Event: TWindowEvent);
+var
+  HasMain: Boolean;
+begin
+  HasMain := Event.Modifiers * [kWithControl, kWithMeta] <> [];
+  if Event.Kind <> kKeyDown then FPopup.Widget.Handle(Event, FPopup.Area.X, FPopup.Area.Y)
+  else if Event.Key = 'Escape' then
+  begin
+    ClosePopup;
+    ToPage;
+  end
+  else if (Event.Key = 'Enter') or (Event.Key = 'F3') or HasMain and (ToAsciiLowerString(Event.Key) = 'g') then
+  begin
+    if kWithShift in Event.Modifiers then Find(kFindPrevious) else Find(kFindNext);
+  end
+  else if HasMain and (ToAsciiLowerString(Event.Key) = 'f') then OpenFind
+  { these move the page under it }
+  else if (Event.Key = 'PageUp') or (Event.Key = 'PageDown') or (Event.Key = 'ArrowUp') or
+    (Event.Key = 'ArrowDown') then
+    Page.Handle(Event, 0, kToolbarHeight)
+  else
+  begin
+    { whatever else belongs to the browser, such as a new tab }
+    if (HasMain or (Length(Event.Key) > 1)) and TakeShortcut(Event) then Exit;
+    FPopup.Widget.Handle(Event, FPopup.Area.X, FPopup.Area.Y);
+    if FPopup.Text <> FWanted then Find(kFindHere);
+  end;
+end;
+
 procedure TBrowser.FinishPopup;
 var
   Choice: UnicodeString;
@@ -583,6 +640,15 @@ var
 begin
   Choice := FPopup.Choice;
   Purpose := FPurpose;
+  if Purpose = kForFind then
+  begin
+    { its buttons can be pressed again and again }
+    FPopup.IsDone := False;
+    if Choice = 'next' then Find(kFindNext)
+    else if Choice = 'previous' then Find(kFindPrevious)
+    else ClosePopup;
+    Exit;
+  end;
   Owner := FOwner;
   { the page may open another one at once }
   ClosePopup;
@@ -913,6 +979,13 @@ begin
     FIsInToolbar := True;
     FToolbar.EditAddress;
   end
+  else if HasMain and (Key = 'f') then OpenFind
+  else if (Key = 'f3') or HasMain and (Key = 'g') then
+  begin
+    if FWanted = '' then OpenFind
+    else if HasShift then Find(kFindPrevious)
+    else Find(kFindNext);
+  end
   { the plus is often on a key that needs Shift, or is the one with the equals sign }
   else if HasMain and ((Key = '+') or (Key = '=')) then ChangeZoom(1)
   else if HasMain and (Key = '-') then ChangeZoom(-1)
@@ -941,6 +1014,7 @@ end;
 { Goes to the part of the window that it is over. }
 procedure TBrowser.TakeMouse(const Event: TWindowEvent);
 var
+  WasFor: TPopupPurpose;
   Part, Other: TWebFrameWidget;
   Leave: TWindowEvent;
 
@@ -957,6 +1031,7 @@ var
 begin
   if (FPopup <> nil) and (FPressed = nil) then
   begin
+    WasFor := FPurpose;
     if IsWithin(FPopup.Area) then
     begin
       FPopup.Handle(Event);
@@ -964,7 +1039,9 @@ begin
     end
     { a press beside a list closes it and does nothing else }
     else if (Event.Kind = kMouseDown) and not FPopup.IsModal then ClosePopup;
-    Exit;
+    { while somebody looks for something the page can be used as always }
+    if (FPopup <> nil) and (FPurpose <> kForFind) or (FPopup <> nil) and IsWithin(FPopup.Area) then Exit;
+    if (FPopup = nil) and (WasFor <> kForFind) then Exit;
   end;
   Part := FPressed;
   if Part = nil then
@@ -1035,7 +1112,8 @@ begin
       begin
         ShowCaret;
         TakeAccent(Events[I]);
-        if FPopup <> nil then FPopup.Handle(Events[I])
+        if (FPopup <> nil) and (FPurpose = kForFind) then TakeFindKey(Events[I])
+        else if FPopup <> nil then FPopup.Handle(Events[I])
         else if not TakeShortcut(Events[I]) then
           if FIsInToolbar then FToolbar.Widget.Handle(Events[I], 0, 0) else Page.Handle(Events[I], 0, kToolbarHeight);
       end;

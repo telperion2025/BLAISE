@@ -26,6 +26,8 @@ function PlatformThreadMicros: Int64;
 { as in Europe/Berlin; '' if it is not known: where the clock of the machine is }
 function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
+{ how many bytes of memory the computer has; 0 if that is not known }
+function PlatformMemory: Int64;
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -143,6 +145,14 @@ type
     HasNoDaylightTime: ByteBool;
   end;
 
+type
+  TMemoryStatusEx = record
+    dwLength, dwMemoryLoad: DWORD;
+    ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual,
+      ullAvailExtendedVirtual: QWord;
+  end;
+
+function GlobalMemoryStatusEx(Status: Pointer): BOOL; stdcall; external 'kernel32.dll';
 procedure GetSystemTimePreciseAsFileTime(out Time: TFileTime); stdcall; external 'kernel32.dll';
 function GetDynamicTimeZoneInformation(out Zone: TZoneInformation): DWORD; stdcall; external 'kernel32.dll';
 function CreateWaitableTimerExW(Security: Pointer; Name: PWideChar; Flags, Access: DWORD): THandle; stdcall;
@@ -155,6 +165,17 @@ function BCryptGenRandom(Algorithm: Pointer; Buffer: Pointer; Size, Flags: ULONG
 var
   { how often a second the counter goes up }
   CounterRate: Int64;
+
+function PlatformMemory: Int64;
+var
+  Status: TMemoryStatusEx;
+begin
+  Status := Default(TMemoryStatusEx);
+  Status.dwLength := SizeOf(Status);
+  if not GlobalMemoryStatusEx(@Status) then
+    Exit(0);
+  Result := Int64(Status.ullTotalPhys);
+end;
 
 function PlatformMicros: Int64;
 var

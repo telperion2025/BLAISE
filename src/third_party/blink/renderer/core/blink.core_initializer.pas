@@ -14,7 +14,8 @@ function RunTask: Boolean;
 implementation
 
 uses
-  v8.bootstrapper, blink.base_rendering_context_2d, blink.blob, blink.canvas_path, blink.canvas_style,
+  blaise.platform, v8.bootstrapper, v8.heap, blink.base_rendering_context_2d, blink.blob, blink.canvas_path,
+    blink.canvas_style,
   blink.custom_element, blink.css_style_declaration, blink.css_style_sheet, blink.dom_geometry,
   blink.element_geometry, blink.event_handler, blink.element_inner_text, blink.html_style_elements, blink.page_layout,
   blink.dom_methods, blink.dom_url, blink.dom_origin, blink.dom_window, blink.event, blink.event_loop,
@@ -129,6 +130,9 @@ begin
   RegisterPreloadScanner;
   InitializeScripts;
   InitializeModulator;
+  { A script that wants more than its share of the memory is stopped before the computer runs out of it. }
+  if (PlatformMemory > 0) and (PlatformMemory div 4 < HeapMaximum) then
+    HeapMaximum := PlatformMemory div 4;
 end;
 
 { What the program calls over and over. Between two tasks nothing is on the stack that holds objects, which makes it the

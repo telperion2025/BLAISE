@@ -10,11 +10,12 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 | Tabs, the line with the address, history, pages for errors | done |
 | Marking and copying text | done; 33,547 of the 33,899 checks in `selection/` that Chromium passes |
 | Forms: lists, sliders, numbers, dates, colours, files | done; dates can be chosen but not typed |
+| Finding a word in the page | done: Control (on a Mac Command) and F. Capitals and accents do not matter |
 | Menu of the right button, questions from pages, downloads | done |
 | Writing into parts of a page that are not fields (`contenteditable`) | done for text: writing, Enter, deleting, lists, plain text from the clipboard. Nothing can be undone yet |
 | Screens with small pixels, and pages shown larger or smaller | done: Control (on a Mac Command) with plus, minus and 0, or with the wheel |
 | Windows | runs in Wine, with all unit tests |
-| macOS, from OS X 10.11 on | compiled for Intel and ARM, being tried |
+| macOS, from OS X 10.11 on | runs on GitHub's Macs, with all unit tests on the one with an ARM processor |
 | A day of reading on each system | to do |
 
 ## Trying it
@@ -39,6 +40,7 @@ GitHub does the same after each change, and then runs the tests and the browser 
 | `BLAISE_FONTS` | One more folder with fonts, which is looked at first |
 | `BLAISE_ROOTS` | A file with certificates that are trusted besides Chrome's, such as that of a proxy |
 | `BLAISE_TIMES=1` | Writes how many microseconds each picture took, and how many tiles of it were drawn anew and kept |
+| `BLAISE_MEMORY=1` | Writes how much memory is in use each time that unused objects have been thrown away |
 
 **It is not yet safe for passwords or money.** All pages run in one process, and nobody has examined the code from outside.
 
@@ -71,6 +73,14 @@ The program waits for the network and the window at once. On Linux and GIOCONDA 
 BLAISE needs OS X 10.11, which runs on Macs from 2008 on, or macOS 11 on a Mac with an ARM processor, or Windows 10 of 2017. For Intel it uses no instructions that came after 2003.
 
 macOS keeps the lowest 4 GB of the addresses for itself. The heap for scripts, whose references have 32 bits, therefore lies in 4 GB elsewhere, and each reference counts from their beginning. V8 does the same everywhere. `-dV8_CAGE_BASE` turns that on, on Linux too, where it can be tested.
+
+## Memory
+
+When somebody goes back, the page is there again at once and as it was, since the last six pages are kept whole, as in Chromium. If the program already has more than an eighth of the computer's memory, only the last one is.
+
+Nothing else may hold a page that is gone. An object of a script knows all of the page that it was made in, so what `history.pushState()` stores is copied into global objects that belong to no page, and back when it is asked for.
+
+Unused objects are looked for between two tasks: when there are twice as many as after the last time, or when all memory together has grown by half, because a small object can own a large picture. A script can have at most a quarter of the computer's memory.
 
 ## The browser's own parts are pages
 

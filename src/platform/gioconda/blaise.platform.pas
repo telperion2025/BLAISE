@@ -25,6 +25,8 @@ function PlatformThreadMicros: Int64;
 { as in Europe/Berlin; '' if it is not known: where the clock of the machine is }
 function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
+{ how many bytes of memory the computer has; 0 if that is not known }
+function PlatformMemory: Int64;
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -135,6 +137,17 @@ end;
 
 { The system has only the time of day. When somebody puts the clock back, time
   stands still here until it has caught up }
+function PlatformMemory: Int64;
+const
+  CTL_HW = 6;
+  HW_PHYSMEM = 5;
+begin
+  { a number of 32 bits, with the highest one set from 2 GB on }
+  Result := LongWord(sysctlnumber(CTL_HW, HW_PHYSMEM));
+  if Result = LongWord(-1) then
+    Result := 0;
+end;
+
 function PlatformMicros: Int64;
 begin
   Result := PlatformTimeOfDay;

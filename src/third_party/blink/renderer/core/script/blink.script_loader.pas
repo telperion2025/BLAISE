@@ -109,6 +109,8 @@ type
     { of one that is still on its way when this is posted }
     Asked: TFetchRequest;
     IsComing: Boolean;
+    { what it was for is done }
+    IsDone: Boolean;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
   end;
@@ -526,6 +528,10 @@ var
   Answer: TFetched;
   IsThere: Boolean;
 begin
+  { It is called once more for a file that a module needs, although another module has brought the same one before and
+    all has been done since. }
+  if IsDone then
+    Exit;
   W := Loader.Window;
   if IsComing and W.IsShown and (Loader.Kind = TScriptKind.kModule) then
   begin
@@ -541,6 +547,7 @@ begin
     IsThere := Fetch(Asked, Answer);
     Loader.TakeAnswer(IsThere, Answer);
   end;
+  IsDone := True;
   Loader.IsReady := True;
   { The page is another one by now: nothing runs, but the window must not wait for it. }
   if not W.IsShown or (W.Document <> Loader.Element.GetDocument) and (Parser = nil) then

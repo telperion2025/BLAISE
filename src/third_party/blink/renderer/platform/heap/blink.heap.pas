@@ -118,9 +118,13 @@ var
   HeapObjects: SizeInt;
   Roots: PRoot;
   Allocated, Limit: SizeInt;
+  { of all memory that Pascal has given out }
+  LimitOfAll: PtrUInt;
 
 const
   kSmallestLimit = 4 * 1024 * 1024;
+  { the same for all memory that Pascal has given out }
+  kSmallestGrowth = 32 * 1024 * 1024;
 
 { Roots are where marking begins. They form a list in both directions, so that one can leave it at once wherever it
   stands. }
@@ -334,6 +338,8 @@ begin
   { The next time is when as much has been added again as is there now. So the work stays in proportion to what is made,
     however large the page is. }
   if Bytes > kSmallestLimit then Limit := Bytes else Limit := kSmallestLimit;
+  Bytes := GetFPCHeapStatus.CurrHeapUsed;
+  if Bytes div 2 > kSmallestGrowth then LimitOfAll := Bytes + Bytes div 2 else LimitOfAll := Bytes + kSmallestGrowth;
 end;
 
 procedure CollectAllGarbage;
@@ -350,7 +356,9 @@ end;
 
 procedure CollectGarbageIfNeeded;
 begin
-  if Allocated > Limit then CollectAllGarbage;
+  { An object may be small and yet have much memory of its own, such as the pixels of a picture or the text of a file.
+    So all that is in use counts as well. }
+  if (Allocated > Limit) or (GetFPCHeapStatus.CurrHeapUsed > LimitOfAll) then CollectAllGarbage;
 end;
 
 function NumberOfHeapObjects: SizeInt;
@@ -360,4 +368,5 @@ end;
 
 initialization
   Limit := kSmallestLimit;
+  LimitOfAll := kSmallestGrowth;
 end.

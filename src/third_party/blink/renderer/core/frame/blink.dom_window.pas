@@ -1578,7 +1578,7 @@ end;
 procedure HistoryState(C: TCall);
 begin
   if FrameOf(C) <> nil then
-    C.ReturnValue(FrameOf(C).Item.State);
+    C.ReturnValue(This_(C).HistoryState);
 end;
 
 { Does the browser scroll to the old place when somebody comes back, or does the page do that by itself? }

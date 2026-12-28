@@ -19,7 +19,7 @@ type
   THistoryItem = class(TGarbageCollected)
   public
     Url: TGURL;
-    { a copy of what a script gave, or null }
+    { a copy of what a script gave, or null. It belongs to no page: see TDOMWindow.HistoryState }
     State: TTagged;
     { how its document was got. Two items with the same one are places in the same document }
     Source: TGarbageCollected;
@@ -87,12 +87,14 @@ type
 implementation
 
 uses
-  v8.roots;
+  v8.roots, blaise.platform;
 
 const
   { as many as Chromium keeps }
   kMostEntries = 50;
   kMostPages = 6;
+  { but only the last one if the program has more than this part of the computer's memory already }
+  kShareOfMemory = 8;
 
 { --- THistoryItem --- }
 
@@ -260,7 +262,8 @@ end;
 { Going from the present entry in both directions, the first few pages may stay. }
 procedure TSessionHistory.ForgetPages;
 var
-  I, Count: LongInt;
+  I, Count, Most: LongInt;
+  Memory: Int64;
 
   { Counts the page of this entry, if it has one, or throws it away. }
   procedure Look(At_: LongInt);
@@ -268,12 +271,16 @@ var
     if (At_ < 0) or (At_ > High(Entries)) or (Entries[At_].Item.Kept = nil) then
       Exit;
     Inc(Count);
-    if Count > kMostPages then
+    if Count > Most then
       Entries[At_].Item.Kept := nil;
   end;
 
 begin
   Count := 0;
+  Most := kMostPages;
+  Memory := PlatformMemory;
+  if (Memory > 0) and (Int64(GetFPCHeapStatus.CurrHeapUsed) > Memory div kShareOfMemory) then
+    Most := 1;
   for I := 1 to High(Entries) do
   begin
     Look(Index - I);

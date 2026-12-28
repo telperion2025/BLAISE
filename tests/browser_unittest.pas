@@ -18,7 +18,8 @@ uses
   base.strings.string_view, base.content_hash, url.gurl, net.net_errors, components.autocomplete_input,
   components.localized_error, ui.keycode_converter, ui.platform_window, blink.fetcher, chrome.downloads,
   chrome.popup, page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom, blink.element_geometry,
-  blink.event_handler, blink.form_state, blink.local_frame, blink.shadow_elements, blink.web_frame_widget,
+  blink.event_handler, blink.form_state, blink.local_frame, blink.selection, blink.shadow_elements, blink.text_finder,
+  blink.web_frame_widget,
   skia.pixmap, blaise.testing;
 
 procedure Expect(const Typed: UnicodeString; const Wanted: RawByteString);
@@ -378,6 +379,49 @@ begin
   EXPECT_EQ('', Value('search'));
 end;
 
+{ What Control and F do. Neither capitals nor accents nor elements within a line matter, but blocks do. }
+procedure FindInPage;
+const
+  kPage: UnicodeString = '<!DOCTYPE html><title>uber</title><p id="a">'#$00DC'ber <b>al</b>l'#10'  things</p><p>uber</p>' +
+    '<p style="display:none">uber</p><p>'#$00FC'</p><p>ber UBER</p>';
+var
+  Frame: TFrame;
+  Index, Count: LongInt;
+
+  procedure Expect(const Text: UnicodeString; Way: TFindWay; WantedIndex, WantedCount: LongInt;
+    const Marked: UnicodeString);
+  begin
+    EXPECT_EQ(WantedCount > 0, FindText(Frame.Window, Text, Way, Index, Count));
+    EXPECT_EQ(WantedIndex, Index);
+    EXPECT_EQ(WantedCount, Count);
+    EXPECT_EQ(Marked, SelectionOf(Frame.Window).Text);
+  end;
+
+begin
+  PrepareCore;
+  Frame := TFrame.Create(nil, nil, '');
+  Frame.LeaveGroup;
+  Frame.Width := 400;
+  Frame.Height := 300;
+  Frame.Window.Document.ReplaceAll(nil);
+  OpenDocument(Frame.Window);
+  Frame.Window.Parser.Append(kPage);
+  Frame.Window.Parser.Finish;
+  { while it is being typed it stays where it is }
+  Expect('u', kFindHere, 1, 4, #$00DC);
+  Expect('ub', kFindHere, 1, 3, #$00DC'b');
+  Expect('uber', kFindHere, 1, 3, #$00DC'ber');
+  Expect('uber', kFindNext, 2, 3, 'uber');
+  Expect('uber', kFindNext, 3, 3, 'UBER');
+  { and round again }
+  Expect('uber', kFindNext, 1, 3, #$00DC'ber');
+  Expect('uber', kFindPrevious, 3, 3, 'UBER');
+  Expect('uber', kFindPrevious, 2, 3, 'uber');
+  { over the end of an element and of a line in the file }
+  Expect('ALL THINGS', kFindHere, 1, 1, 'all things');
+  Expect('things uber', kFindHere, 0, 0, '');
+end;
+
 { On a screen with small pixels, or when somebody makes the page larger, each pixel of the page is drawn with several of
   the screen. The page has less room then, and finds out by devicePixelRatio and by media queries. }
 procedure LargerPages;
@@ -459,6 +503,7 @@ begin
   TEST('Popup', 'ListWithKeys', ListWithKeys);
   TEST('ControlMouse', 'AllOfThem', ControlsWithTheMouse);
   TEST('WebFrameWidget', 'LargerPages', LargerPages);
+  TEST('TextFinder', 'FindInPage', FindInPage);
 end;
 
 procedure RegisterTests;

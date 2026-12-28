@@ -589,6 +589,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/clipboard/blink.clipboard_commands.pas` | core/editing/commands/ `clipboard_commands.*`, `editor_command.*` and modules/clipboard/ `clipboard.*`, `clipboard_promise.*`. LGPL and BSD |
 | `core/editing/blink.text_places.pas` | core/layout/inline/ `offset_mapping.*`, `inline_caret_position.*`, `fragment_item.*` and core/editing/ `local_caret_rect.*`, `visible_units.*`. LGPL and BSD |
 | `core/editing/blink.page_editing.pas` | core/editing/commands/: `typing_command.*`, `insert_text_command.*`, `insert_line_break_command.*`, `insert_paragraph_separator_command.*`, `delete_selection_command.*`, `replace_selection_command.*`, `composite_edit_command.*`, and `editing_utilities.*`. LGPL and BSD, Apple |
+| `core/editing/finder/blink.text_finder.pas` | `core/editing/finder/text_finder.cc` and `find_buffer.cc`. BSD, Google |
 | `core/editing/blink.selection.pas` | core/editing/: `dom_selection.*`, `frame_selection.*`, `selection_controller.*`, `selection_modifier.*`, `visible_units_word.cc`. LGPL and BSD, Apple |
 | `core/scroll/blink.scrollbar.pas` | core/scroll/ `scrollbar.*`, `scrollbar_theme_overlay_mobile.*` and core/paint/ `paint_layer_scrollable_area.*`. BSD, Apple |
 | `core/frame/blink.web_frame_widget.pas` | core/frame/ `web_frame_widget_impl.*`. BSD |
