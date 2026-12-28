@@ -1131,8 +1131,10 @@ end;
 { Does not make it dirty: those who call this decide. }
 procedure THTMLInputElement.SetChecked(NewValue: Boolean);
 begin
+  if FIsChecked = NewValue then Exit;
   FIsChecked := NewValue;
-  NoteChange;
+  { one of a group decides about :indeterminate and the like of all of them, wherever they are }
+  if FKind = kRadio then NoteChange else NoteStyleChange(kValueChanged);
   UncheckOthers;
 end;
 
@@ -1435,7 +1437,7 @@ var Select: THTMLSelectElement;
 begin
   if FIsSelected = Value then Exit;
   FIsSelected := Value;
-  NoteChange;
+  NoteStyleChange(kValueChanged);
   Select := THTMLSelectElement(OwnerSelect(Self));
   if Select = nil then Exit;
   if Value then Select.SelectOption(Self, not Select.IsMultiple)
@@ -1497,6 +1499,14 @@ begin
   Result := Has(Self, kMultipleAttr);
 end;
 
+{ sets the flag and nothing else, but tells the styles }
+procedure Mark(Option: THTMLOptionElement; Value: Boolean);
+begin
+  if Option.FIsSelected = Value then Exit;
+  Option.FIsSelected := Value;
+  Option.NoteStyleChange(kValueChanged);
+end;
+
 { Works on the flags of the options directly: SetSelected would come back here. }
 procedure THTMLSelectElement.SelectOption(Option: THTMLOptionElement; DeselectOthers: Boolean);
 var Other: TElement;
@@ -1506,13 +1516,14 @@ begin
     Other := NextOption(Self, Self);
     while Other <> nil do
     begin
-      if Other <> Option then THTMLOptionElement(Other).FIsSelected := False;
+      if Other <> Option then Mark(THTMLOptionElement(Other), False);
       Other := NextOption(Other, Self);
     end;
   end;
-  if Option <> nil then Option.FIsSelected := True;
+  if Option <> nil then Mark(Option, True);
   if not IsMultiple then FLast := Option;
-  NoteChange;
+  { what a menu list shows }
+  NoteStyleChange(kValueChanged);
 end;
 
 { The selectedness setting algorithm of the standard: if more than one is selected, the last one stays; if none is, a
@@ -1528,7 +1539,7 @@ begin
   begin
     if THTMLOptionElement(Option).FIsSelected then
     begin
-      if Last <> nil then THTMLOptionElement(Last).FIsSelected := False;
+      if Last <> nil then Mark(THTMLOptionElement(Last), False);
       Last := Option;
     end;
     if (First = nil) and not OptionIsDisabledItself(Option) then First := Option;
@@ -1537,10 +1548,10 @@ begin
   if (Last = nil) and (SizeOfSelect(Self) <= 1) then
   begin
     Last := First;
-    if Last <> nil then THTMLOptionElement(Last).FIsSelected := True;
+    if Last <> nil then Mark(THTMLOptionElement(Last), True);
   end;
   FLast := THTMLOptionElement(Last);
-  NoteChange;
+  NoteStyleChange(kValueChanged);
 end;
 
 { Both attributes change how many may be selected, or have to be. }

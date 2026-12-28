@@ -674,6 +674,58 @@ begin
   EXPECT_TRUE(GetFPCHeapStatus.MaxHeapUsed - Before < 120 * 1024 * 1024);
 end;
 
+{ After a change only those boxes are made anew that something has changed in. Here 150 changes, one after the other, are
+  made at places that a generator of numbers chooses, always the same ones. Each time all that is shown must be where it
+  is if the whole page is laid out again, and an additional style sheet makes sure of that. }
+procedure PageScriptTest_KeptBoxes;
+begin
+  ExpectScript('150 changes',
+    'const style = document.createElement("style"), other = document.createElement("style");'#10 +
+    'style.textContent = `ol { counter-reset: mine } .c { counter-increment: mine } .c::before { content: '#10 +
+    '  counter(mine) } .f { float: left; width: 60px } .i { display: inline-block; border: 1px solid }'#10 +
+    '  .x { display: flex } .a { position: absolute; top: 5px; left: 9px } .r { position: relative }'#10 +
+    '  .n { display: none } .k { display: contents } .t { display: table-cell } .g { display: grid }'#10 +
+    '  .l::first-letter { font-size: 40px } .z::first-line { font-size: 25px } .s { display: inline }`;'#10 +
+    'document.head.append(style);'#10 +
+    'other.textContent = "nothing { color: red }";'#10 +
+    'const body = document.body || document.documentElement.appendChild(document.createElement("body"));'#10 +
+    'body.innerHTML = "<div><p>one <b>two</b> three</p><ol><li>a<li>b<li><ul><li>c</ul><li>d</ol></div>" +'#10 +
+    '  "<div><q>said <q>so</q></q><table><tr><td>1<td>2<tr><td>3</table></div>" +'#10 +
+    '  "<section><h2>h</h2><div><div>x</div> <span>y</span></div><div id=host><i slot=s>in</i><u>rest</u></div>" +'#10 +
+    '  "<svg width=20 height=20><rect width=9 height=9 /></svg><input value=v><textarea>w</textarea></section>";'#10 +
+    'const root = document.getElementById("host").attachShadow({ mode: "open" });'#10 +
+    'root.innerHTML = "<div>before</div><div><slot name=s></slot></div><p><slot></slot></p>";'#10 +
+    'let seed = 7;'#10 +
+    'const next = most => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >> 8) % most; };'#10 +
+    'const all = () => [...body.querySelectorAll("*"), ...root.querySelectorAll("*")];'#10 +
+    'const places = () => all().map(e => { const r = e.getBoundingClientRect();'#10 +
+    '  return [e.localName, e.className, r.x, r.y, r.width, r.height].join(" "); });'#10 +
+    'const classes = "c f i x a r n k t g l z s".split(" ");'#10 +
+    'const tags = "div span li p ol b q table td".split(" ");'#10 +
+    'places();'#10 +
+    'for (let i = 0; i < 150; i++) {'#10 +
+    '  const list = all(), e = list[next(list.length)], what = next(9);'#10 +
+    '  if (what < 3) e.classList.toggle(classes[next(classes.length)]);'#10 +
+    '  else if (what == 3) e.append(["word ", "a much longer text ", " "][next(3)]);'#10 +
+    '  else if (what == 4) { const c = document.createElement(tags[next(tags.length)]); c.textContent = "new" + i;'#10 +
+    '    e.insertBefore(c, e.childNodes[next(e.childNodes.length + 1)] || null); }'#10 +
+    '  else if (what == 5) { if (e.parentNode != body && e.localName != "slot") e.remove(); }'#10 +
+    '  else if (what == 6) { if (e.firstChild && e.firstChild.data) e.firstChild.data = "text " + i; }'#10 +
+    '  else if (what == 7) e.style.width = next(3) ? 20 + next(200) + "px" : "";'#10 +
+    { not possible if e has the other one in it, and that may be so through a shadow tree }
+    '  else try { list[next(list.length)].append(e); } catch { }'#10 +
+    '  const now = places();'#10 +
+    '  document.head.append(other);'#10 +
+    '  const whole = places();'#10 +
+    '  other.remove();'#10 +
+    '  for (let j = 0; j < now.length; j++)'#10 +
+    '    if (now[j] != whole[j])'#10 +
+    '      return `change ${i} of kind ${what} at ${e.localName}: ${now[j]} not ${whole[j]}`;'#10 +
+    '  places();'#10 +
+    '}'#10 +
+    'return "150 changes";');
+end;
+
 { Scripts of the type module run in their order, after the page has been read. }
 procedure PageScriptTest_ModuleScripts;
 begin
@@ -987,6 +1039,7 @@ begin
   TEST('PageScriptTest', 'SelectionColors', PageScriptTest_SelectionColors);
   TEST('PageScriptTest', 'StylesAfterChanges', PageScriptTest_StylesAfterChanges);
   TEST('PageScriptTest', 'LayoutInLoop', PageScriptTest_LayoutInLoop);
+  TEST('PageScriptTest', 'KeptBoxes', PageScriptTest_KeptBoxes);
   TEST('PageScriptTest', 'ModuleScripts', PageScriptTest_ModuleScripts);
   TEST('PageScriptTest', 'Zero', PageScriptTest_Zero);
   TEST('PageScriptTest', 'FocusStyle', PageScriptTest_FocusStyle);

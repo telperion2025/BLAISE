@@ -137,7 +137,7 @@ var
   Match: TSelectorMatchResult;
   Matched: TMatchedRule;
 begin
-  if List = nil then Exit;
+  if (List = nil) or List.Rules.IsEmpty then Exit;
   Context := Default(TSelectorCheckingContext);
   Context.Element := FElement;
   Context.Scope := FScope;
@@ -198,47 +198,62 @@ procedure TElementRuleCollector.CollectMatchingRules(const RuleSets: TVector<TRu
 var
   Sheet, I: LongInt;
   Rules: TRuleSet;
-  Name, Other: TAtomicString;
-  Attribute: PAttribute;
+  { those of a part of a control have this name, and perhaps a second one }
+  Part, Other, Tag: TAtomicString;
+  Id: TAtomicString;
+  Classes: PClassNames;
+  Attributes: PAttributes;
+  IsOutside, IsPart, IsFirstInDocument: Boolean;
+
+  procedure CollectNamed(Map: PRuleMap; const Name: TAtomicString); inline;
+  var
+    Entry: TRuleMap.PEntry;
+  begin
+    Entry := Map.Find(Name);
+    if Entry <> nil then CollectFromList(Entry.Value, Sheet);
+  end;
+
 begin
   FLayerMap := LayerMap;
   FScope := Scope;
-  Name := FElement.ShadowPseudoId;
-  if not Name.IsEmpty then
-    { some have a second name, or one with something in brackets }
-    if Name.Text = '-webkit-input-placeholder' then Other := TAtomicString.Create('placeholder')
-    else if Name.Text = '-webkit-file-upload-button' then Other := TAtomicString.Create('file-selector-button')
-    else if Name.Text = 'picker(select)' then Other := TAtomicString.Create('picker');
+  { Everything that is the same for all style sheets is found out only once: there can be hundreds of them. }
+  IsPart := FElement.IsInShadowTree;
+  if IsPart then
+  begin
+    Part := FElement.ShadowPseudoId;
+    if not Part.IsEmpty then
+      { some have a second name, or one with something in brackets }
+      if Part.Text = '-webkit-input-placeholder' then Other := TAtomicString.Create('placeholder')
+      else if Part.Text = '-webkit-file-upload-button' then Other := TAtomicString.Create('file-selector-button')
+      else if Part.Text = 'picker(select)' then Other := TAtomicString.Create('picker');
+  end;
+  { nothing else of what the page says is about what the browser made }
+  IsOutside := (Scope <> nil) and (FElement.TreeRoot <> Scope);
+  Id := FElement.IdForStyleResolution;
+  Classes := FElement.ClassList;
+  Attributes := FElement.AttributeList;
+  Tag := FElement.TagQName.LocalNameLower;
+  IsFirstInDocument := FElement.ParentNode = FElement.GetDocument;
   for Sheet := 0 to RuleSets.Size - 1 do
   begin
-    Rules := RuleSets[Sheet];
-    if FElement.IsInShadowTree and not Rules.UAShadowPseudoRules.IsEmpty then
+    Rules := RuleSets.Peek(Sheet)^;
+    if IsPart and not Rules.UAShadowPseudoRuleMap.IsEmpty then
     begin
-      if not FElement.ShadowPseudoId.IsEmpty then
-        CollectFromList(Rules.UAShadowPseudoRules.At(FElement.ShadowPseudoId), Sheet);
-      if not Other.IsEmpty then CollectFromList(Rules.UAShadowPseudoRules.At(Other), Sheet);
+      if not Part.IsEmpty then CollectNamed(Rules.UAShadowPseudoRuleMap, Part);
+      if not Other.IsEmpty then CollectNamed(Rules.UAShadowPseudoRuleMap, Other);
     end;
-    { nothing else of what the page says is about what the browser made }
-    if (Scope <> nil) and (FElement.TreeRoot <> Scope) then Continue;
-    if not FElement.IdForStyleResolution.IsEmpty then
-      CollectFromList(Rules.IdRules.At(FElement.IdForStyleResolution), Sheet);
-    for I := 0 to FElement.ClassNames.Size - 1 do
-    begin
-      Name := FElement.ClassNames.Peek(I)^;
-      { twice the same class is no reason to have the rule twice }
-      if FElement.ClassNames.Find(Name) = I then CollectFromList(Rules.ClassRules.At(Name), Sheet);
-    end;
-    if not Rules.AttrRules.IsEmpty then
-      for I := 0 to FElement.Attributes.Size - 1 do
-      begin
-        Attribute := FElement.Attributes.Peek(I);
-        CollectFromList(Rules.AttrRules.At(TAtomicString.Create(ToAsciiLowerString(UnicodeString(
-          Attribute.LocalName)))), Sheet);
-      end;
+    if IsOutside then Continue;
+    if not Id.IsEmpty then CollectNamed(Rules.IdRuleMap, Id);
+    if not Rules.ClassRuleMap.IsEmpty then
+      for I := 0 to Classes.Size - 1 do
+        { twice the same class is no reason to have the rule twice }
+        if Classes.Find(Classes.Peek(I)^) = I then CollectNamed(Rules.ClassRuleMap, Classes.Peek(I)^);
+    if not Rules.AttrRuleMap.IsEmpty then
+      for I := 0 to Attributes.Size - 1 do
+        CollectNamed(Rules.AttrRuleMap, Attributes.Peek(I).Name.LocalNameLower);
     if FElement.IsLink then CollectFromList(Rules.LinkRules, Sheet);
-    CollectFromList(Rules.TagRules.At(TAtomicString.Create(ToAsciiLowerString(UnicodeString(FElement.LocalName)))),
-      Sheet);
-    if FElement.ParentNode = FElement.GetDocument then CollectFromList(Rules.RootRules, Sheet);
+    CollectNamed(Rules.TagRuleMap, Tag);
+    if IsFirstInDocument then CollectFromList(Rules.RootRules, Sheet);
     CollectFromList(Rules.UniversalRules, Sheet);
   end;
 end;

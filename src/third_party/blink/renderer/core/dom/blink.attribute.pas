@@ -24,6 +24,7 @@ type
   PAttribute = ^TAttribute;
 
   TAttributes = TVector<TAttribute>;
+  PAttributes = ^TAttributes;
 
 { the place of the attribute, or kNotFound }
 function FindAttributeIndex(const Attributes: TAttributes; const Name: TQualifiedName): SizeInt;

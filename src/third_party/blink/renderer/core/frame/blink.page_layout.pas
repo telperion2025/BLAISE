@@ -4,7 +4,8 @@
   scroll/scrollable_area.cc. Copyright 1998-2013 Lars Knoll, Dirk Mueller, David Hyatt, Apple Inc., Google Inc. and
   others; The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
   licences/lgpl-2.txt. What is different here:
-  - After any change all is styled and laid out again, not only what the change may have moved.
+  - After a change the styles are worked out again that it can have reached, and all blocks are laid out again that
+    something has changed in. The others keep their boxes and their layout: see blink.layout_tree_builder.
   - Where the boxes are is found out once for all of them, not for each that is asked for. }
 unit blink.page_layout;
 
@@ -15,7 +16,7 @@ interface
 uses
   SysUtils, gfx.geometry, gfx.transform, url.gurl, blink.heap, blink.script_wrappable, blink.hash_map, blink.dom,
   blink.event_loop, blink.fetcher, blink.local_frame, blink.layout_geometry, blink.layout_object, blink.layout_result,
-  blink.style_engine;
+  blink.style_engine, blink.style_check;
 
 type
   { One entry of the big list of all that there is to be seen. Scripts ask where an element is; here is the answer for
@@ -84,6 +85,8 @@ type
     { What DOMVersion was when the styles and the boxes were made. If it is another one by now, they are out of date.
       The same goes for the style sheets, the scrolling and the pieces. }
     FStyleVersion, FLayoutVersion: QWord;
+    { since the boxes were made it is known of each element whether something has changed in it }
+    FMayKeepBoxes: Boolean;
     { from KeepVersions to RestoreVersions }
     FKeptVersion, FKeptShared, FKeptOfDocument, FKeptWide: QWord;
     FSheetsVersion: Int64;
@@ -119,6 +122,8 @@ type
     procedure KeepVersions;
     procedure RestoreVersions;
     procedure DropBoxes;
+    { one line for each piece, for tests }
+    function TextOfPieces: TPieceTexts;
   public
     { pictures and fonts of styles that are on their way: tasks }
     Coming: array of TTask;
@@ -191,7 +196,7 @@ implementation
 
 uses
 blink.text_painter, blink.style_resolver, blink.style_resolver_state, blink.computed_style_constants,
-  blaise.platform, v8.heap, blink.style_check, Math, base.containers.span, base.strings.string_view,
+  blaise.platform, v8.heap, Math, base.containers.span, base.strings.string_view,
     blink.atomic_string,
   blink.block_node, blink.css_style_sheet,
   blink.css_value_keywords, blink.dom_window, blink.layout_style, blink.layout_tree_builder,
@@ -205,6 +210,8 @@ var
   UpdatesRunning: LongInt;
   { for tests: are all styles compared after each change? }
   IsChecking: Boolean;
+  { a layout that has kept boxes is compared with one that has not: each so many times, 0 never }
+  CheckLayoutEach, PartialLayouts: LongInt;
 
 type
   Kw = TCSSValueID;
@@ -613,7 +620,6 @@ begin
   if IsSamePage and (FEngine = Engine) and (FStyleVersion <> High(QWord)) and (Max(FDocument.WideVersion,
     FKeptShared) <= FDocument.StyledVersion) then
   begin
-    ForgetBoxes(FDocument);
     IsSamePage := FEngine.RecalcChanged;
     if IsSamePage and IsChecking then
     begin
@@ -630,6 +636,7 @@ begin
   else IsSamePage := False;
   if not IsSamePage then
   begin
+    FMayKeepBoxes := False;
     { of another document they would not be from here }
     if FEngine = Engine then FEngine.KeepOldStyles;
     ForgetStyles(FDocument);
@@ -670,7 +677,8 @@ var
   Builder: TLayoutTreeBuilder;
   IsDone, MayDrop: Boolean;
   Began: Int64;
-  IsNew: Boolean;
+  IsNew, KeepsBoxes: Boolean;
+  Partial: TPieceTexts;
 
   { with the styles that are there }
   procedure Build;
@@ -680,7 +688,8 @@ var
     Builder.IncludingHiddenContent := True;
     Builder.Scripting := True;
     Builder.MostBytes := RoomForLayout;
-    FView := Builder.Build(FDocument);
+    if FMayKeepBoxes then FView := Builder.Build(FDocument, FView) else FView := Builder.Build(FDocument);
+    FMayKeepBoxes := False;
     FBuilder.Free;
     FBuilder := Builder;
   end;
@@ -699,6 +708,7 @@ begin
     KeepVersions;
     { nobody else is laying something out }
     MayDrop := UpdatesRunning = 1;
+    KeepsBoxes := FMayKeepBoxes;
     repeat
       Build;
       { The boxes of the last time are still there, and take as much as the new ones. If that is why there is no room
@@ -720,7 +730,23 @@ begin
         IsDone := False;
       end;
     until IsDone;
+    { For tests: what comes out if nothing is kept from before has to be the same. }
+    if KeepsBoxes and (CheckLayoutEach > 0) then
+    begin
+      Inc(PartialLayouts);
+      if PartialLayouts mod CheckLayoutEach = 0 then
+      begin
+        FindPieces;
+        Partial := TextOfPieces;
+        Build;
+        FResult := LayoutPage(FView);
+        FindPieces;
+        ComparePieces(Partial, TextOfPieces);
+      end;
+    end;
     RestoreVersions;
+    { if there was no room for all of it, boxes are missing }
+    FMayKeepBoxes := not Builder.IsCut;
     FLayoutVersion := VersionOf(FDocument);
     FPiecesVersion := -1;
     { The page may be shorter now. }
@@ -744,6 +770,7 @@ end;
 { Lets go of all boxes. The styles stay. }
 procedure TPageLayout.DropBoxes;
 begin
+  FMayKeepBoxes := False;
   ForgetBoxes(FDocument);
   FView := nil;
   FResult := nil;
@@ -832,6 +859,27 @@ begin
   end;
   { The list was made larger in big steps. }
   SetLength(FPieces, FPieceCount);
+end;
+
+function TPageLayout.TextOfPieces: TPieceTexts;
+var
+  I: SizeInt;
+  Order: LongInt;
+begin
+  Result := nil;
+  SetLength(Result, FPieceCount);
+  for I := 0 to FPieceCount - 1 do
+    with FPieces[I] do
+    begin
+      if LayoutObject.Node <> nil then Result[I] := string(LayoutObject.Node.NodeName) else Result[I] := 'no node';
+      if (LayoutObject.Node <> nil) and LayoutObject.Node.IsElementNode then
+        Result[I] := Result[I] + '.' + string(UnicodeString(TElement(LayoutObject.Node).GetAttribute(
+          TQualifiedName(kClassAttr))));
+      if FOrder.Contains(LayoutObject) then Order := FOrder.Find(LayoutObject).Value else Order := -1;
+      Result[I] := Result[I] + Format(' pseudo %d at %g %g size %g %g corners %.3f %.3f %.3f %.3f clip %d order %d',
+        [Ord(LayoutObject.PseudoId), Offset.Left.ToDouble, Offset.Top.ToDouble, Size.Width.ToDouble,
+        Size.Height.ToDouble, Quad[0].X, Quad[0].Y, Quad[2].X, Quad[2].Y, Clip, Order]);
+    end;
 end;
 
 { Nothing stays scrolled farther than there is something to see. }
@@ -1483,4 +1531,5 @@ initialization
   ForgetLayoutOf := ForgetLayoutOfWindow;
   StyleOfMarked := StyleOfSelection;
   IsChecking := PlatformEnv('BLAISE_CHECK_STYLES') <> nil;
+  CheckLayoutEach := StrToIntDef(string(PlatformEnv('BLAISE_CHECK_LAYOUT')), 0);
 end.

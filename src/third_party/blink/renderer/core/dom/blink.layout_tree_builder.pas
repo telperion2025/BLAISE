@@ -7,7 +7,9 @@
   and others; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
-  - The whole tree is made at once, from the first element to the last.
+  - The whole tree is made at once, from the first element to the last. After a change, though, boxes are taken over
+    from the tree before with all that is in them, if none of that has changed. They still have their layout, and so
+    blink.block_node need not do that again either.
   - Pseudo-elements are no elements: they get their style when their box is made.
   - Quotation marks are the usual ones of English unless the style names others.
   - The top layer, ::backdrop and scroll markers are not there. }
@@ -44,6 +46,14 @@ type
     { what the boxes so far are going to take, and see IsCut }
     FBytes: Int64;
     FIsCut: Boolean;
+    { Boxes of the tree before may be used; and how many elements there are around the one that is being attached whose
+      first line or first letter looks different. Those change what is in them, so nothing in there is kept. }
+    FMayKeep: Boolean;
+    FNoKeeping: LongInt;
+    { nothing so far in the element that is being attached depends on what is outside of it }
+    FCanBeKept: Boolean;
+    { a box needs to know what is in others that were kept, so all has to be made after all }
+    FNeedsAll: Boolean;
     { those whose content is being put in just now, from outside to inside. They get copies, which style sheets see as
       if there were nothing around them }
     FUses: TArray<TElement>;
@@ -75,7 +85,12 @@ type
     { those that a style names, whether they are painted or not }
     procedure LoadImages(Value: TCSSValue);
     procedure LoadImagesOf(Style: TComputedStyle);
+    function KeepBox(Element: TElement; Style: TComputedStyle; var Context: TContext): Boolean;
     procedure AttachElement(Element: TElement; var Context: TContext);
+    procedure ForgetOldBoxes(Root: TNode);
+    { those that <use> has asked for }
+    procedure ForgetFiles;
+    function BuildTree: Boolean;
     procedure AttachSVGChildren(Element: TElement; Style: TComputedStyle; Parent: TLayoutObject);
     function StyleOfSVG(Element: TElement; ParentStyle: TComputedStyle): TComputedStyle;
     procedure AttachTextOfSVG(Element: TElement; Style: TComputedStyle; var Context: TContext);
@@ -110,8 +125,10 @@ type
     { the styles are there already }
     constructor Create(Engine: TStyleEngine);
     destructor Destroy; override;
-    { It asks this builder for the styles of first lines, so that must stay until the page is laid out }
-    function Build(Document: TDocument): TLayoutView;
+    { It asks this builder for the styles of first lines, so that must stay until the page is laid out.
+      Before is nil, or the tree that the page had until now. Then that is the one that comes back, with those boxes
+      still in it in which nothing has changed. The elements know what has: see kNeedsBoxFlag }
+    function Build(Document: TDocument; Before: TLayoutView = nil): TLayoutView;
     { some of the page is left out, as it would take more than MostBytes }
     property IsCut: Boolean read FIsCut;
   end;
@@ -210,11 +227,17 @@ begin
   FCounters := TCountersAttachmentContext.Create;
 end;
 
-destructor TLayoutTreeBuilder.Destroy;
+procedure TLayoutTreeBuilder.ForgetFiles;
 var
   I: SizeInt;
 begin
   for I := 0 to High(FFiles) do FFiles[I].Builder.Free;
+  FFiles := nil;
+end;
+
+destructor TLayoutTreeBuilder.Destroy;
+begin
+  ForgetFiles;
   FCounters.Free;
   FResolver.Free;
   inherited;
@@ -522,6 +545,28 @@ end;
 
 { The heart of it: makes the box of the element, and goes on with all that is in it. Context says where the box goes,
   and is told what came last. }
+{ Takes the box that the element had in the tree before, with all that is in it. False if that is not possible. }
+function TLayoutTreeBuilder.KeepBox(Element: TElement; Style: TComputedStyle; var Context: TContext): Boolean;
+var
+  Box: TLayoutObject;
+begin
+  Result := False;
+  if not FMayKeep or (FNoKeeping > 0) or (Element.LayoutObject = nil) or Element.GetFlag(kNeedsBoxFlag) or
+    Element.GetFlag(kNeedsBoxWithinFlag) then Exit;
+  Box := LayoutObjectOf(Element);
+  { An inline is laid out by the block around it, and the parts of a table by the table. }
+  if not Box.CanBeKept or (Box.Style <> Style) or not Box.IsBox or Box.IsTableSection or Box.IsTableRow or
+    Box.IsTableColumn or not Context.Parent.IsChildAllowed(Box, Style) then Exit;
+  { an item of a list that has another number now has another marker }
+  if (Box.ListItem <> nil) and (FCounters.OrdinalOf(Box) <> Box.ListItem.Value) then Exit;
+  if IsTooMuch(Box.CountedBytes) then Exit;
+  Result := True;
+  Box.KeepForNextTree;
+  Context.Parent.AddChild(Box, Context.Next);
+  if Box.ListItem <> nil then FCounters.NextOrdinal(Box);
+  if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
+end;
+
 procedure TLayoutTreeBuilder.AttachElement(Element: TElement; var Context: TContext);
 var
   Style: TComputedStyle;
@@ -529,13 +574,21 @@ var
   Inner: TContext;
   Child: TNode;
   Depth: LongInt;
+  Bytes: Int64;
+  CouldBeKept, ChangesOthers: Boolean;
 begin
-  Element.LayoutObject := nil;
   Style := StyleOf(Element);
+  if KeepBox(Element, Style, Context) then Exit;
+  Element.LayoutObject := nil;
+  Element.SetFlag(kNeedsBoxFlag, False);
+  Element.SetFlag(kNeedsBoxWithinFlag, False);
   if (Style = nil) or (Style.Display = TDisplay.kNone) or IsNeverRendered(Element, Scripting) then Exit;
   if IsTooMuch(kBytesOfElement) then Exit;
   LoadImagesOf(Style);
   Inner := Context;
+  Bytes := FBytes - kBytesOfElement;
+  CouldBeKept := FCanBeKept;
+  FCanBeKept := not TCountersAttachmentContext.ChangesCounters(Style);
   Box := InsertBox(Element, kPseudoIdNone, Style, Context);
   if Box <> nil then
   begin
@@ -545,7 +598,11 @@ begin
   end
   { Without a box nothing inside is shown either, except with display: contents, whose children go right into the box
     outside. }
-  else if Style.Display <> TDisplay.kContents then Exit;
+  else if Style.Display <> TDisplay.kContents then
+  begin
+    FCanBeKept := CouldBeKept;
+    Exit;
+  end;
   { With contain: style, quotation marks opened in here do not count outside. }
   Depth := FQuoteDepth;
   if Box <> nil then
@@ -554,10 +611,17 @@ begin
     begin
       if Box is TLayoutSVGRoot then AttachSVGChildren(Element, Style, Box);
       if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
+      Box.CanBeKept := FCanBeKept;
+      Box.CountedBytes := FBytes - Bytes;
+      FCanBeKept := FCanBeKept and CouldBeKept;
       Exit;
     end;
     FCounters.EnterObject(Box);
+    { It counts for a list that is further out than its parent. So whoever is between must not be kept without that. }
+    if (Box.ListItem <> nil) and (EnclosingList(Box) <> ParentOf(Box)) then CouldBeKept := False;
   end;
+  ChangesOthers := Style.PseudoElementStyles * [kPseudoIdFirstLetter, kPseudoIdFirstLine] <> [];
+  if ChangesOthers then Inc(FNoKeeping);
   { The order is that of the page: the marker of a list, ::before, the children, ::after. }
   if (Box = nil) or IncludingHiddenContent or (Style.ContentVisibility <> Kw.kHidden) then
   begin
@@ -580,13 +644,17 @@ begin
     { Only now are all texts there that the first letter could be in. }
     if (kPseudoIdFirstLetter in Style.PseudoElementStyles) and (Box <> nil) then AttachFirstLetter(Element);
   end;
+  if ChangesOthers then Dec(FNoKeeping);
   if Box <> nil then
   begin
+    Box.CanBeKept := FCanBeKept;
+    Box.CountedBytes := FBytes - Bytes;
     FCounters.LeaveObject(Box);
     if Style.ContainsStyle then FQuoteDepth := Depth;
     if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
   end
   else Context.PreviousInFlow := Inner.PreviousInFlow;
+  FCanBeKept := FCanBeKept and CouldBeKept;
 end;
 
 { --- svg }
@@ -929,6 +997,8 @@ var
   end;
 
 begin
+  { what it shows may change without a change in here }
+  FCanBeKept := False;
   { A <use> within a copy means what it would mean where it was copied from. }
   Original := Use;
   for I := 0 to High(FCopiedUses) do
@@ -1173,6 +1243,9 @@ procedure TLayoutTreeBuilder.AttachContent(Box: TLayoutObject);
     { counters() gives those of all lists around as well, as in "2.1.3". The innermost comes first here, so they are put
       together from the back. }
     Values := FCounters.GetCounterValues(Box, Counter.Identifier, Counter.Separator = '');
+    FCanBeKept := False;
+    { That of lists is changed by boxes that may be kept. All others are not. }
+    if FMayKeep and (Counter.Identifier.Text = 'list-item') then FNeedsAll := True;
     if Counter.ListStyle.Text = 'none' then
     begin
       AddText(Box, Box.Style, '');
@@ -1212,6 +1285,8 @@ begin
       AddCounter(TCSSCounterContentValue(Items[I]))
     else if Items[I] is TCSSIdentifierValue then
     begin
+      { how deep it is within others depends on all that comes before }
+      FCanBeKept := False;
       Quote := TLayoutQuote.Create(FView, nil);
       Quote.SetStyle(Inheriting);
       if not Box.IsChildAllowed(Quote, Quote.Style) then Continue;
@@ -1520,13 +1595,65 @@ begin
 end;
 
 {  }
-function TLayoutTreeBuilder.Build(Document: TDocument): TLayoutView;
+{ Nodes that are not shown any more still have a box of the tree before. In what was kept there is nothing to look for. }
+procedure TLayoutTreeBuilder.ForgetOldBoxes(Root: TNode);
+var
+  Node: TNode;
+  Box: TLayoutObject;
+begin
+  Node := Root;
+  while Node <> nil do
+  begin
+    Box := LayoutObjectOf(Node);
+    if (Box <> nil) and (Box.View = FView) and Box.WasKept then
+    begin
+      Node := NextNodeSkippingChildren(Node, Root);
+      Continue;
+    end;
+    if (Box <> nil) and ((Box.View <> FView) or not Box.IsOfThisTree) then Node.LayoutObject := nil;
+    if Node.IsElementNode and (TElement(Node).ShadowRoot <> nil) then ForgetOldBoxes(TElement(Node).ShadowRoot);
+    Node := NextNode(Node, Root);
+  end;
+end;
+
+function TLayoutTreeBuilder.Build(Document: TDocument; Before: TLayoutView): TLayoutView;
+begin
+  FMayKeep := Before <> nil;
+  if FMayKeep then
+  begin
+    FView := Before;
+    FView.BeginNextTree;
+    if not BuildTree then
+    begin
+      { once more, with nothing of what was there }
+      FMayKeep := False;
+      ForgetFiles;
+      FCounters.Free;
+      FCounters := TCountersAttachmentContext.Create;
+      FQuoteDepth := 0;
+      FBytes := 0;
+      FIsCut := False;
+    end;
+  end;
+  if not FMayKeep then
+  begin
+    FView := TLayoutView.CreateFor(Document, FEngine.Settings.InitialStyle);
+    BuildTree;
+  end;
+  ForgetOldBoxes(Document);
+  Result := FView;
+end;
+
+{ False if it takes more than what is made anew }
+function TLayoutTreeBuilder.BuildTree: Boolean;
 var
   Style: TComputedStyle;
   Context: TContext;
+  Document: TDocument;
 begin
-  FView := TLayoutView.CreateFor(Document, FEngine.Settings.InitialStyle);
-  Result := FView;
+  Result := True;
+  FNeedsAll := False;
+  Document := FView.Document;
   FView.OnFirstLineStyle := InheritingStyle;
   FView.UsesFirstLineRules := True;
   FView.BaseUrl := FEngine.BaseUrl;
@@ -1547,6 +1674,7 @@ begin
   Context.Parent := FView;
   AttachElement(Document.DocumentElement, Context);
   PropagateStyles;
+  Result := not FNeedsAll;
 end;
 
 end.

@@ -73,6 +73,7 @@ type
   end;
 
   TRuleMap = THashMap<TAtomicString, TRuleDataList>;
+  PRuleMap = ^TRuleMap;
 
   { a rule that is no style rule }
   TLayeredRule = record
@@ -110,6 +111,12 @@ type
     property AttrRules: TRuleMap read FAttrRules;
     property TagRules: TRuleMap read FTagRules;
     property UAShadowPseudoRules: TRuleMap read FUAShadowPseudoRules;
+    { the same to look at, without the copy that a call of a method of a property makes }
+    function IdRuleMap: PRuleMap; inline;
+    function ClassRuleMap: PRuleMap; inline;
+    function AttrRuleMap: PRuleMap; inline;
+    function TagRuleMap: PRuleMap; inline;
+    function UAShadowPseudoRuleMap: PRuleMap; inline;
     property LinkRules: TRuleDataList read FLinkRules;
     property RootRules: TRuleDataList read FRootRules;
     { of a style sheet in a shadow tree: for its host, and for what is in its slots; of any: for ::part() }
@@ -281,6 +288,31 @@ end;
 
 { The rules of one style sheet, sorted by what an element must have for them to fit. A page may have ten thousand rules,
   but an element only has one id, a few classes and a tag, and only the lists under these are gone through. }
+function TRuleSet.IdRuleMap: PRuleMap;
+begin
+  Result := @FIdRules;
+end;
+
+function TRuleSet.ClassRuleMap: PRuleMap;
+begin
+  Result := @FClassRules;
+end;
+
+function TRuleSet.AttrRuleMap: PRuleMap;
+begin
+  Result := @FAttrRules;
+end;
+
+function TRuleSet.TagRuleMap: PRuleMap;
+begin
+  Result := @FTagRules;
+end;
+
+function TRuleSet.UAShadowPseudoRuleMap: PRuleMap;
+begin
+  Result := @FUAShadowPseudoRules;
+end;
+
 constructor TRuleSet.Create;
 begin
   FLinkRules := TRuleDataList.Create;

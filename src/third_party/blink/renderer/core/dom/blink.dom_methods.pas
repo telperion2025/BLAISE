@@ -348,7 +348,7 @@ begin
   begin
     if not Element.NamespaceURI.IsEmpty and (Element.Prefix.Text = Prefix) then
       Exit(Element.NamespaceURI);
-    for I := 0 to Element.Attributes.Size - 1 do
+    for I := 0 to Element.AttributeList^.Size - 1 do
     begin
       A := Element.Attributes[I];
       if A.NamespaceURI = kXMLNSNamespaceURI then
@@ -410,7 +410,7 @@ begin
       C.ReturnText(Element.Prefix);
       Exit;
     end;
-    for I := 0 to Element.Attributes.Size - 1 do
+    for I := 0 to Element.AttributeList^.Size - 1 do
     begin
       A := Element.Attributes[I];
       if (A.Prefix = XMLNSAtom) and (A.Value.Text = C.Text(0)) then
@@ -706,7 +706,7 @@ procedure GetTagName(C: TCall); begin C.ReturnText(TElement(C.This).TagName); en
 { Made once for each element and attribute, see TokenListOf. }
 procedure GetClassList(C: TCall); begin C.Return(TokenListOf(TElement(C.This), THTMLAttr.kClassAttr)); end;
 procedure GetPartList(C: TCall); begin C.Return(TokenListOf(TElement(C.This), THTMLAttr.kPartAttr)); end;
-procedure HasAttributes(C: TCall); begin C.ReturnFlag(TElement(C.This).Attributes.Size > 0); end;
+procedure HasAttributes(C: TCall); begin C.ReturnFlag(TElement(C.This).AttributeList^.Size > 0); end;
 
 { Made for the first who asks. }
 procedure GetAttributes(C: TCall);
@@ -721,7 +721,7 @@ var
   Names: array of TTagged;
   I: LongInt;
 begin
-  SetLength(Names, TElement(C.This).Attributes.Size);
+  SetLength(Names, TElement(C.This).AttributeList^.Size);
   for I := 0 to High(Names) do
     Names[I] := NewText(TElement(C.This).Attributes[I].Name.ToString);
   C.ReturnValue(ArrayOfValues(C.Realm, Names));

@@ -69,6 +69,8 @@ type
     FView: TLayoutView;
     { its neighbours in the tree }
     FParent, FPrevious, FNext, FFirstChild, FLastChild: TLayoutObject;
+    { the numbers of the tree that it was made for, and of the last one that it was put into as it was }
+    FMadeFor, FKeptFor: LongWord;
     { read from the style when that is set, as they are asked for very often }
     FIsInline, FIsFloating, FIsOutOfFlow, FChildrenInline, FHasNonVisibleOverflow, FHasBoxDecorationBackground,
       FCanContainAbsolute, FCanContainFixed: Boolean;
@@ -94,6 +96,10 @@ type
     PaintData: TObject;
     { nil if it is no part of an svg }
     SVG: TSVGLayoutData;
+    { Can it be put into the next tree with all that is in it, if nothing of that has changed? And how many bytes
+      blink.layout_tree_builder has counted for it }
+    CanBeKept: Boolean;
+    CountedBytes: Int64;
     { ANode is nil for an anonymous one, and for a pseudo-element its element. The style is still to be given }
     constructor Create(AView: TLayoutView; ANode: TNode; APseudoId: TPseudoId = kPseudoIdNone); virtual;
     procedure Trace(Visitor: TVisitor); override;
@@ -168,6 +174,12 @@ type
     { without any of that }
     procedure InsertChild(Child, Before: TLayoutObject);
     procedure RemoveChild(Child: TLayoutObject);
+    { Out of the tree of before, which nobody needs any more, to be put into the next one as it is, with its layout }
+    procedure KeepForNextTree;
+    { is it in the tree that its page has now? }
+    function IsOfThisTree: Boolean;
+    { the same, and it was in the one before as well }
+    function WasKept: Boolean; inline;
 
     { the one after it when walking from above to below, but not out of StayWithin }
     function NextInPreOrder(StayWithin: TLayoutObject = nil): TLayoutObject;
@@ -521,6 +533,8 @@ type
     FDocument: TDocument;
     FInitialStyle: TComputedStyle;
     FViewportElement: TElement;
+    { goes up by one with each tree that is made for the page. From 1 }
+    FTreeNumber: LongWord;
   protected
     procedure UpdateFromStyle; override;
   public
@@ -541,6 +555,9 @@ type
     BackgroundSource: TLayoutObject;
     { AInitialStyle: with every property at its initial value }
     constructor CreateFor(ADocument: TDocument; AInitialStyle: TComputedStyle);
+    { Empties it, so that the next tree can be made in it. Boxes of the old one can come back into it, as they know
+      their view }
+    procedure BeginNextTree;
     procedure Trace(Visitor: TVisitor); override;
     function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
     function CreatesNewFormattingContext: Boolean; override;
@@ -592,6 +609,7 @@ begin
   FView := AView;
   FNode := ANode;
   FPseudoId := APseudoId;
+  FMadeFor := AView.FTreeNumber;
 end;
 
 procedure TLayoutObject.Trace(Visitor: TVisitor);
@@ -931,6 +949,31 @@ begin
   Child.FParent := nil;
   Child.FPrevious := nil;
   Child.FNext := nil;
+end;
+
+{ Its old parent and brothers still point here, but they go. }
+procedure TLayoutObject.KeepForNextTree;
+begin
+  FParent := nil;
+  FPrevious := nil;
+  FNext := nil;
+  FKeptFor := FView.FTreeNumber;
+end;
+
+{ If it is not known of the box itself, it may be in one that was kept, which is all that knows it. }
+function TLayoutObject.IsOfThisTree: Boolean;
+var
+  Box: TLayoutObject;
+begin
+  Box := Self;
+  while (Box <> nil) and (Box.FMadeFor <> FView.FTreeNumber) and (Box.FKeptFor <> FView.FTreeNumber) do
+    Box := Box.FParent;
+  Result := Box <> nil;
+end;
+
+function TLayoutObject.WasKept: Boolean;
+begin
+  Result := FKeptFor = FView.FTreeNumber;
 end;
 
 { from First up to Last, which stays }
@@ -2013,8 +2056,23 @@ constructor TLayoutView.CreateFor(ADocument: TDocument; AInitialStyle: TComputed
 begin
   { it is its own view }
   inherited Create(Self, ADocument);
+  FTreeNumber := 1;
+  FMadeFor := 1;
   FDocument := ADocument;
   FInitialStyle := AInitialStyle;
+end;
+
+procedure TLayoutView.BeginNextTree;
+begin
+  Inc(FTreeNumber);
+  FFirstChild := nil;
+  FLastChild := nil;
+  LayoutData := nil;
+  InlineData := nil;
+  BackgroundSource := nil;
+  Kept.Clear;
+  { as it is at the beginning }
+  FChildrenInline := True;
 end;
 
 procedure TLayoutView.Trace(Visitor: TVisitor);

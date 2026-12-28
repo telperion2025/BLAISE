@@ -53,8 +53,6 @@ type
   TSelectorMatchResult = record
     { the pseudo-element that the selector is for. If one did not ask for one, it tells that there is a rule for it }
     DynamicPseudo: TPseudoId;
-    { of ::highlight() }
-    CustomHighlightName: TAtomicString;
     { how many elements there are up to where the scope begins }
     Proximity: LongWord;
   end;
@@ -219,9 +217,9 @@ begin
   Name := Selector.Attribute;
   IgnoreCase := (Selector.AttributeMatch = TAttributeMatchType.kCaseInsensitive) or
     Selector.LegacyCaseInsensitiveMatch;
-  for I := 0 to Element.Attributes.Size - 1 do
+  for I := 0 to Element.AttributeList^.Size - 1 do
   begin
-    Item := Element.Attributes.Peek(I);
+    Item := Element.AttributeList^.Peek(I);
     if not AttributeNameMatches(Element, Item^, Name) then Continue;
     if AttributeValueMatches(Item.Value, Selector.Value, Selector.Match, IgnoreCase) then Exit(True);
     if Name.NamespaceURI <> StarAtom then Exit(False);
@@ -248,8 +246,8 @@ end;
 function HasClass(Element: TElement; const Name: TAtomicString): Boolean;
 var I: SizeInt;
 begin
-  for I := 0 to Element.ClassNames.Size - 1 do
-    if Element.ClassNames.Peek(I)^ = Name then Exit(True);
+  for I := 0 to Element.ClassList^.Size - 1 do
+    if Element.ClassList^.Peek(I)^ = Name then Exit(True);
   Result := False;
 end;
 
@@ -372,10 +370,7 @@ begin
     OneResult.DynamicPseudo := kPseudoIdNone;
     if not CheckOne(Context, OneResult) then Exit(kSelectorFailsLocally);
     if OneResult.DynamicPseudo <> kPseudoIdNone then
-    begin
       Match.DynamicPseudo := OneResult.DynamicPseudo;
-      Match.CustomHighlightName := OneResult.CustomHighlightName;
-    end;
   end;
   if (Context.Selector.IsLastInComplexSelector or
     not (Context.Selector.Relation in [kSubSelector, kPseudoChild])) and
@@ -959,7 +954,6 @@ begin
     kPseudoViewTransitionImagePair, kPseudoViewTransitionOld, kPseudoViewTransitionNew, kPseudoScrollbarButton,
     kPseudoScrollbarCorner, kPseudoScrollbarThumb, kPseudoScrollbarTrack, kPseudoScrollbarTrackPiece,
     kPseudoOverscrollAreaParent: Exit(False);
-    kPseudoHighlight: Match.CustomHighlightName := Context.Selector.Argument;
   end;
   Match.DynamicPseudo := TCSSSelector.GetPseudoId(Context.Selector.PseudoType);
   { of two one after the other the first is not there yet }

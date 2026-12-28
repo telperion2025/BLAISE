@@ -342,7 +342,7 @@ var
 begin
   if FTagsInHas.Contains(Small(Element.LocalName)) then Exit(True);
   Result := False;
-  for I := 0 to Element.Attributes.Size - 1 do
+  for I := 0 to Element.AttributeList^.Size - 1 do
   begin
     Name := Element.Attributes[I].Name.LocalName;
     if ReachOfAttribute(Name, True) = TReach.kPage then Exit(True);

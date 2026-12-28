@@ -53,7 +53,16 @@ type
     function GetCounterValues(Box: TLayoutObject; const Name: TAtomicString; OnlyLast: Boolean): TArray<LongInt>;
     { of a list item that is in the tree, but whose children are not }
     function NextOrdinal(Item: TLayoutObject): LongInt;
+    { the same, but only to know it: the next one asked for is still this one }
+    function OrdinalOf(Item: TLayoutObject): LongInt;
+    { does a style change counters, but for that of lists? }
+    class function ChangesCounters(Style: TComputedStyle): Boolean; static;
   end;
+
+{ the list of an item: the nearest, or if there is none the element around it }
+function EnclosingList(Item: TLayoutObject): TElement;
+{ around a pseudo-element is its element }
+function ParentOf(Box: TLayoutObject): TElement;
 
 implementation
 
@@ -478,7 +487,7 @@ begin
   if Result = nil then Result := [0];
 end;
 
-function TCountersAttachmentContext.NextOrdinal(Item: TLayoutObject): LongInt;
+function TCountersAttachmentContext.OrdinalOf(Item: TLayoutObject): LongInt;
 var
   List: TElement;
   Step, Value: LongInt;
@@ -499,7 +508,17 @@ begin
       if IsReversed(List) then Base := Int64(InitialCounter(List)) + 1 else Base := Int64(InitialCounter(List)) - 1;
     Result := Clamped(Base + Step);
   end;
-  FLastOrdinals.Set_(List, Result);
+end;
+
+function TCountersAttachmentContext.NextOrdinal(Item: TLayoutObject): LongInt;
+begin
+  Result := OrdinalOf(Item);
+  FLastOrdinals.Set_(EnclosingList(Item), Result);
+end;
+
+class function TCountersAttachmentContext.ChangesCounters(Style: TComputedStyle): Boolean;
+begin
+  Result := NamesIn(Style) <> nil;
 end;
 
 end.

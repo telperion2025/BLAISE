@@ -751,6 +751,7 @@ begin
     Style.SetIsEnsuredInDisplayNone(IsHidden);
   end;
   Element.Style := Style;
+  Element.SetFlag(kNeedsBoxFlag);
   IsHidden := IsHidden or HidesChildren(Element, Style);
   if Surroundings.RootStyle = nil then Surroundings.RootStyle := Style;
   Surroundings.ParentStyle := Style;
@@ -942,6 +943,14 @@ begin
     { a picture, or the shape of one }
     kImgTag:
       Exit((Text = 'src') or (Text = 'srcset') or (Text = 'alt') or (Text = 'width') or (Text = 'height'));
+    { the element itself is all that shows them. Without a value a progress bar is :indeterminate }
+    kProgressTag:
+    begin
+      OfState := True;
+      Exit((Text = 'value') or (Text = 'max'));
+    end;
+    kCanvasTag: Exit((Text = 'width') or (Text = 'height'));
+    kIframeTag: Exit((Text = 'src') or (Text = 'width') or (Text = 'height') or (Text = 'name'));
     kInputTag, kTextareaTag, kSelectTag, kButtonTag:
     begin
       OfState := True;
@@ -1136,6 +1145,36 @@ var
     Result := True;
   end;
 
+  { The box of the element is not right any more, and those around it have to be laid out again. They are found by both
+    trees, as something may be shown elsewhere than it stands. }
+  procedure NoteBox(Node: TNode);
+  var
+    Around: TNode;
+  begin
+    Node.SetFlag(kNeedsBoxFlag);
+    Around := Node;
+    while Around <> nil do
+    begin
+      Around.SetFlag(kNeedsBoxWithinFlag);
+      if Around is TShadowRoot then Around := TShadowRoot(Around).Host else Around := Around.ParentNode;
+    end;
+    if not (Node is TElement) then Exit;
+    Around := FlatParentElement(TElement(Node));
+    while Around <> nil do
+    begin
+      Around.SetFlag(kNeedsBoxWithinFlag);
+      Around := FlatParentElement(TElement(Around));
+    end;
+  end;
+
+  { what is in it is another text, or there are other children }
+  procedure NoteContent(const Change: TStyleChange);
+  begin
+    if not Change.Node.IsConnected then Exit;
+    if Change.Kind in [kNodeInserted, kNodeRemoved] then NoteBox(Change.Node)
+    else if (Change.Kind = kTextChanged) and (Change.Node.ParentNode <> nil) then NoteBox(Change.Node.ParentNode);
+  end;
+
   function IsKnown(const Change: TStyleChange): Boolean;
   begin
     { What has gone since does not matter any more; that it went is a change of its own. }
@@ -1207,6 +1246,8 @@ begin
   end;
   for I := 0 to Count - 1 do
     if Changed[I] = FDocument.DocumentElement then Result := False;
+  if Result then
+    for I := 0 to FDocument.StyleChangeCount - 1 do NoteContent(FDocument.StyleChanges[I]);
   if Result and (Count > 0) then
   begin
     Resolver := NewResolver;
@@ -1214,7 +1255,9 @@ begin
       for I := 0 to Count - 1 do
       begin
         Element := Changed[I];
-        if not IsWithinOther(Element) then Recalc(Element);
+        if IsWithinOther(Element) then Continue;
+        Recalc(Element);
+        NoteBox(Element);
       end;
     finally
       Resolver.Free;

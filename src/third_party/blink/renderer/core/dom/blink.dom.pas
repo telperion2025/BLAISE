@@ -51,6 +51,9 @@ type
     kAskedForHasFlag, kAskedForFollowingFlag, kChildAskedForFollowingFlag,
     { only while styles are worked out: it needs a new one }
     kNeedsStyleFlag,
+    { Since the boxes of the page were made, the element has got another style, or something in it has come, gone or
+      changed: its box has to be made anew. The second says the same of something further down in it. }
+    kNeedsBoxFlag, kNeedsBoxWithinFlag,
     { it, or a pseudo-element of it, has animations or transitions }
     kHasAnimationsFlag);
   TNodeFlags = set of TNodeFlag;
@@ -391,12 +394,15 @@ type
     property Host: TElement read FHost;
   end;
 
+  TClassNames = TVector<TAtomicString>;
+  PClassNames = ^TClassNames;
+
   { An element of any language. Its attributes are a list, since there are seldom more than a few. }
   TElement = class(TContainerNode)
   private
     FTagName: TQualifiedName;
     FAttributes: TAttributes;
-    FClassNames: TVector<TAtomicString>;
+    FClassNames: TClassNames;
     FIdForStyleResolution: TAtomicString;
     FStyle: TGarbageCollected;
     FShadowRoot: TShadowRoot;
@@ -467,8 +473,12 @@ type
     property TagQName: TQualifiedName read FTagName;
     property Attributes: TAttributes read FAttributes;
     { to compare with selectors: in quirks mode in small letters }
-    property ClassNames: TVector<TAtomicString> read FClassNames;
+    property ClassNames: TClassNames read FClassNames;
     property IdForStyleResolution: TAtomicString read FIdForStyleResolution;
+    { The same as Attributes and ClassNames, but only a place to look at. The compiler makes a copy of a property each
+      time that a method of it is called, which counts all the texts in it; so whoever is in a hurry uses these }
+    function AttributeList: PAttributes; inline;
+    function ClassList: PClassNames; inline;
     { a TComputedStyle, or nil: see StyleOf in blink.style_engine }
     property Style: TGarbageCollected read FStyle write FStyle;
     { gives it a new shadow tree, which is empty; and takes that away }
@@ -1040,6 +1050,9 @@ end;
 
 function TNode.TreeRoot: TNode;
 begin
+  { what is on show, and in no shadow tree, is in the document }
+  if (FParent <> nil) and (FFlags * [kIsConnectedFlag, kIsInShadowTreeFlag] = [kIsConnectedFlag]) then
+    Exit(GetDocument);
   Result := Self;
   while Result.FParent <> nil do Result := Result.FParent;
 end;
@@ -1415,7 +1428,7 @@ end;
 procedure AddStyleChange(Node, Other: TNode; Kind: TStyleChangeKind; const Name: TQualifiedName; const Old,
   New: TAtomicString);
 const
-  kMost = 1000;
+  kMost = 20000;
 var
   Document: TDocument;
 begin
@@ -2651,6 +2664,16 @@ begin
     if (System.Length(Text) > 2) and (Text[1] = 'o') and (Text[2] = 'n') then
       HandlerAttributeChanged(Self, System.Copy(Text, 3, MaxInt), Value, IsNull);
   end;
+end;
+
+function TElement.AttributeList: PAttributes;
+begin
+  Result := @FAttributes;
+end;
+
+function TElement.ClassList: PClassNames;
+begin
+  Result := @FClassNames;
 end;
 
 function TElement.CompileHandler(Listener: TEventListener): TTagged;

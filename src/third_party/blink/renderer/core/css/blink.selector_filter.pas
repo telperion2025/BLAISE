@@ -200,11 +200,11 @@ begin
   Add(HashOf(Element.TagQName.LocalName, kTagNameSalt));
   if not Element.IdForStyleResolution.IsEmpty then
     Add(HashOf(Element.IdForStyleResolution, kIdSalt));
-  for I := 0 to Element.ClassNames.Size - 1 do
-    Add(HashOf(Element.ClassNames.Peek(I)^, kClassSalt));
-  for I := 0 to Element.Attributes.Size - 1 do
-    if not IsExcludedAttribute(Element.Attributes.Peek(I)^.Name) then
-      Add(HashOf(Element.Attributes.Peek(I)^.Name.LocalName, kAttributeSalt));
+  for I := 0 to Element.ClassList^.Size - 1 do
+    Add(HashOf(Element.ClassList^.Peek(I)^, kClassSalt));
+  for I := 0 to Element.AttributeList^.Size - 1 do
+    if not IsExcludedAttribute(Element.AttributeList^.Peek(I)^.Name) then
+      Add(HashOf(Element.AttributeList^.Peek(I)^.Name.LocalName, kAttributeSalt));
 end;
 
 { Takes away what the last one has added. }

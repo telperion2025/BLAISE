@@ -325,7 +325,7 @@ begin
   for Name in List.Names do
   begin
     Found := False;
-    for I := 0 to TElement(Node).ClassNames.Size - 1 do
+    for I := 0 to TElement(Node).ClassList^.Size - 1 do
     begin
       Has := TElement(Node).ClassNames[I].Text;
       if (Has = Name) or (Node.GetDocument.InQuirksMode and EqualIgnoringAsciiCase(Has, Name)) then
@@ -740,7 +740,7 @@ end;
 
 function MapLength(Obj: TScriptWrappable): LongWord;
 begin
-  Result := TNamedNodeMap(Obj).Element.Attributes.Size;
+  Result := TNamedNodeMap(Obj).Element.AttributeList^.Size;
 end;
 
 procedure GetMapLength(C: TCall); begin C.ReturnInt(MapLength(C.This)); end;
@@ -777,7 +777,7 @@ var
 begin
   E := TNamedNodeMap(Obj).Element;
   Result := nil;
-  for I := 0 to E.Attributes.Size - 1 do
+  for I := 0 to E.AttributeList^.Size - 1 do
   begin
     Name := E.Attributes[I].Name.ToString;
     if E.IsHTMLElement and not E.GetDocument.IsXML and HasAsciiUpper(Name) then
@@ -894,7 +894,7 @@ var
 begin
   E := TDOMStringMap(Obj).Element;
   Result := nil;
-  for I := 0 to E.Attributes.Size - 1 do
+  for I := 0 to E.AttributeList^.Size - 1 do
     if E.Attributes[I].NamespaceURI.IsEmpty and NameOfAttribute(E.Attributes[I].LocalName, Key) then
       Insert(Key, Result, Length(Result));
 end;

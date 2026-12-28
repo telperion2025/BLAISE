@@ -34,6 +34,8 @@ type
     Prefix, LocalName, NamespaceURI: TAtomicString;
     { as tagName gives it for HTML; empty until it is asked for }
     LocalNameUpper: TAtomicString;
+    { in small letters, as style sheets keep it; empty until it is asked for }
+    LocalNameLower: TAtomicString;
     Kind: TNamespaceKind;
     { what it is as an element, if its namespace is that one }
     HTMLTag: THTMLTag;
@@ -63,6 +65,7 @@ type
     function Matches(const Other: TQualifiedName): Boolean; inline;
     function HasPrefix: Boolean; inline;
     function LocalNameUpper: TAtomicString;
+    function LocalNameLower: TAtomicString;
     function IsNull: Boolean; inline;
     function IsDefinedName: Boolean; inline;
     { with its prefix, if it has one }
@@ -203,6 +206,12 @@ begin
 end;
 
 { In capitals, as tagName returns it. It is made when first asked for. }
+function TQualifiedName.LocalNameLower: TAtomicString;
+begin
+  if FImpl^.LocalNameLower.IsEmpty then FImpl^.LocalNameLower := FImpl^.LocalName.ToAsciiLower;
+  Result := FImpl^.LocalNameLower;
+end;
+
 function TQualifiedName.LocalNameUpper: TAtomicString;
 begin
   if FImpl^.LocalNameUpper.IsEmpty then FImpl^.LocalNameUpper := FImpl^.LocalName.ToAsciiUpper;
