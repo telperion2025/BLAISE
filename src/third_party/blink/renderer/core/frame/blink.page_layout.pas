@@ -53,6 +53,19 @@ type
   public
     { from where it starts, so less than 0 if it starts at the other end }
     X, Y: Double;
+    { The rest is for blink.scroll_anchor: what must not move in the window when something above it grows, an element or
+      a text. nil if none has been looked for, or none was found }
+    Anchor: TNode;
+    { where its corner was, from the inside of what scrolls, in the direction in which blocks follow one another }
+    AnchorPlace: Double;
+    { the element that had the focus when Anchor was chosen }
+    AnchorFocus: TElement;
+    { IsWaiting: there has been a layout since, and nobody has looked yet if Anchor has moved. IsOff: a style has
+      changed that says that the page moves it on purpose. IsListed: it is in the list Scrolled of its page }
+    IsWaiting, IsOff, IsListed: Boolean;
+    procedure Trace(Visitor: TVisitor); override;
+    { another one will be looked for }
+    procedure ForgetAnchor;
   end;
 
   TPageLayout = class(TScriptWrappable)
@@ -111,6 +124,8 @@ type
     Coming: array of TTask;
     { the element that a picture is loaded for now, or nil }
     ImageAsker: TElement;
+    { elements that are scrolled, and the document if it is }
+    Scrolled: array of TNode;
     constructor Create(AWindow: TDOMWindow);
     destructor Destroy; override;
     procedure Trace(Visitor: TVisitor); override;
@@ -143,6 +158,10 @@ type
 var
   { before the first page is laid out: finds the fonts }
   PrepareFontManager: procedure;
+  { the elements have new styles, and the boxes are still those of before }
+  StylesAreNew: procedure(Page: TPageLayout);
+  { the page is laid out anew, and all pieces are found }
+  LayoutIsNew: procedure(Page: TPageLayout);
   { how long finding styles, laying out and painting have taken all together, until somebody sets it back to 0 }
   WorkMicros: Int64;
 
@@ -164,8 +183,9 @@ function ScrollPositionOf(Node: TNode): TPointF;
 procedure GetScrollRange(Fragment: TPhysicalBoxFragment; out Least, Most: TPointF);
 { brings X and Y to where Node can be scrolled to. False if it has no box }
 function LimitScroll(Node: TNode; var X, Y: Double): Boolean;
-{ Node must be laid out. False if it was there already }
-function ScrollNodeTo(Node: TNode; X, Y: Double): Boolean;
+{ Node must be laid out. False if it was there already. KeepsAnchors: it is not to show something else, but to go on
+  showing the same }
+function ScrollNodeTo(Node: TNode; X, Y: Double; KeepsAnchors: Boolean = False): Boolean;
 
 implementation
 
@@ -299,6 +319,7 @@ end;
 procedure TPageLayout.Trace(Visitor: TVisitor);
 var
   Each: TTask;
+  Node: TNode;
 begin
   inherited Trace(Visitor);
   Visitor.Trace(FWindow);
@@ -307,6 +328,19 @@ begin
   Visitor.Trace(FView);
   Visitor.Trace(FResult);
   for Each in Coming do Visitor.Trace(Each);
+  for Node in Scrolled do Visitor.Trace(Node);
+end;
+
+procedure TScrollPosition.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Anchor);
+  Visitor.Trace(AnchorFocus);
+end;
+
+procedure TScrollPosition.ForgetAnchor;
+begin
+  Anchor := nil;
 end;
 
 type
@@ -611,6 +645,8 @@ begin
   { The boxes are of the old styles now. }
   FLayoutVersion := High(QWord);
   FIsUpdating := False;
+  if (Scrolled <> nil) and (FView <> nil) and Assigned(StylesAreNew) then StylesAreNew(Self);
+  FEngine.PlacedAnew := nil;
   Dec(UpdatesRunning);
   Inc(WorkMicros, PlatformMicros - Began);
 end;
@@ -634,6 +670,7 @@ var
   Builder: TLayoutTreeBuilder;
   IsDone, MayDrop: Boolean;
   Began: Int64;
+  IsNew: Boolean;
 
   { with the styles that are there }
   procedure Build;
@@ -652,7 +689,8 @@ begin
   if FIsUpdating then Exit;
   UpdateStyle;
   if FEngine = nil then Exit;
-  if FLayoutVersion <> VersionOf(FDocument) then
+  IsNew := FLayoutVersion <> VersionOf(FDocument);
+  if IsNew then
   begin
     if UpdatesRunning = 0 then CollectLayoutIfNeeded;
     FIsUpdating := True;
@@ -697,6 +735,10 @@ begin
     FindPieces;
     FPiecesVersion := FWindow.MoveVersion;
   end;
+  { The page may be scrolled now so that it goes on showing the same, and then the pieces are found once more. }
+  if not IsNew or (Scrolled = nil) or not Assigned(LayoutIsNew) then Exit;
+  LayoutIsNew(Self);
+  if FPiecesVersion <> FWindow.MoveVersion then UpdateLayout;
 end;
 
 { Lets go of all boxes. The styles stay. }
@@ -1339,9 +1381,26 @@ begin
   Result := True;
 end;
 
-function ScrollNodeTo(Node: TNode; X, Y: Double): Boolean;
+{ Somebody wants to see something else, in Node and so in all around it: what was held still there no longer is. }
+procedure ForgetAnchorsAround(Node: TNode);
+var
+  Page: TPageLayout;
+  Position: TScrollPosition;
+  Each: TNode;
+begin
+  Page := LayoutOfWindow(WindowOf(Node));
+  for Each in Page.Scrolled do
+  begin
+    Position := TScrollPosition(Each.Parts['scroll']);
+    if (Position <> nil) and (Position.Anchor <> nil) and ((Each = Node) or (Each is TDocument) or
+      Each.Contains(Node)) then Position.ForgetAnchor;
+  end;
+end;
+
+function ScrollNodeTo(Node: TNode; X, Y: Double; KeepsAnchors: Boolean): Boolean;
 var
   Position: TScrollPosition;
+  Page: TPageLayout;
 begin
   Result := False;
   if not LimitScroll(Node, X, Y) then Exit;
@@ -1355,6 +1414,16 @@ begin
   if (Position.X = X) and (Position.Y = Y) then Exit;
   Position.X := X;
   Position.Y := Y;
+  if WindowOf(Node) <> nil then
+  begin
+    Page := LayoutOfWindow(WindowOf(Node));
+    if not Position.IsListed then
+    begin
+      Position.IsListed := True;
+      Insert(Node, Page.Scrolled, Length(Page.Scrolled));
+    end;
+    if not KeepsAnchors then ForgetAnchorsAround(Node);
+  end;
   if WindowOf(Node) <> nil then Inc(WindowOf(Node).MoveVersion);
   Result := True;
 end;

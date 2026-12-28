@@ -8,11 +8,13 @@ program live_picture;
 
 uses
   SysUtils, base.strings.string_view, blaise.platform, net.mime_util, skia.pixmap, url.gurl, url.url_util,
-  blink.core_initializer, blink.fetcher, blink.fragment_painter, blink.layer_drawing, blink.local_frame,
-  blink.page_layout, blink.paint_artifact, blink.web_frame_widget, loaded_page;
+  blink.core_initializer, blink.fetcher, blink.heap, blink.local_frame,
+  blink.page_layout, blink.web_frame_widget, loaded_page;
 
 const
   kHost = 'page.test';
+  { milliseconds }
+  kRest = 2000;
 
 { From the folder with the pages. Ahem is there for all of them, wherever they look for it. }
 function Serve(const Request: TFetchRequest; out Answer: TFetched): Boolean;
@@ -31,6 +33,17 @@ begin
   Result := True;
 end;
 
+var
+  { held from here, since a variable of a procedure does not keep anything between two tasks }
+  Held: TPersistent<TWebFrameWidget>;
+  IsOver: Boolean;
+
+{ If nothing at all was to be done at that time, the loop would sleep until the next thing, which may be an hour away. }
+procedure EndRest(Window: TDOMWindow);
+begin
+  IsOver := True;
+end;
+
 { The page as it is once all is loaded. }
 procedure Draw(const Name, FileName: string);
 var
@@ -41,13 +54,22 @@ var
 begin
   Frame := NewPage;
   Widget := TWebFrameWidget.Create(Frame);
+  Held.Obj := Widget;
+  Bitmap.Allocate(PageWidth, PageHeight);
   Widget.Resize(PageWidth, PageHeight);
   Frame.Navigate(TGURL.Create(SV('http://' + kHost + '/' + Name)));
   repeat
   until not RunTask or not Frame.Window.IsInitial and Frame.Window.IsLoadDone;
-  Bitmap.Allocate(PageWidth, PageHeight);
+  { Much on a page only happens then, and what moves needs a while to get where it is going. Chromium gets the same time,
+    see tools/reference.py. }
+  IsOver := False;
+  Frame.Window.Post(EndRest, kRest);
+  while not IsOver and RunTask do
+    if Widget.NeedsPaint then
+      Widget.Paint(Bitmap.Pixmap);
   Widget.Paint(Bitmap.Pixmap);
   Frame.Detach;
+  Held.Obj := nil;
   Assign(F, FileName);
   Rewrite(F, 1);
   BlockWrite(F, Bitmap.Pixmap.Pixels^, PageWidth * PageHeight * 4);

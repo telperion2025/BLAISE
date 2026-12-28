@@ -75,6 +75,10 @@ A turn of the wheel or a key does not jump: the page goes there in about a seven
 
 `scrollIntoView()` follows the direction of the text, `scroll-margin` and `scroll-padding`, and goes on into the page around a frame if both are of the same origin. Boxes that fill themselves from their end, such as the window of a chat with `flex-direction: column-reverse`, are scrolled upwards from there.
 
+## The text holds still
+
+A picture that comes late, a font or an advertisement used to push down what somebody was just reading. Now the page is scrolled along, as in Chromium: before a page is laid out anew, the first thing that is to be seen is noted, and after that the page is scrolled by as much as that has moved. Of the 67 test pages for `css-scroll-anchoring` with something that passes in Chromium, 66 pass here completely. The one that is left moves the caret in a box that scrolls.
+
 ## The window
 
 `ui.platform_window` says what a window is, and the unit `blaise.window` makes one, once for each system.

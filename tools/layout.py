@@ -27,7 +27,7 @@ def ask_chromium(root, pages, kind='.json', scripts=False):
     size = b'' if (reference.WIDTH, reference.HEIGHT) == (800, 600) else b'%d %d whole in turn afresh with a mouse\n' % (reference.WIDTH, reference.HEIGHT)
     # with scripts it is another answer
     if scripts:
-        size += b'with scripts\n'
+        size += b'with scripts and two seconds\n'
     # a name for each answer from all that it depends on, so that a page that was changed is asked for again
     names = {p: hashlib.sha256(p.encode() + (b' as XML\n' if p.endswith('.xht') else b'\n') + size + (root / p).read_bytes())
              .hexdigest()[:24] for p in pages}
@@ -60,7 +60,7 @@ def ask_chromium(root, pages, kind='.json', scripts=False):
             try:
                 for page in some:
                     url = f'http://127.0.0.1:{web.server_address[1]}/{page}'
-                    boxes, picture = c.page(url, scripts=scripts, quickly=True)
+                    boxes, picture = c.page(url, scripts=scripts, quickly=True, rest=2 if scripts else 0)
                     # both are kept, as they come from the same visit
                     (folder / (names[page] + '.json')).write_text('[\n' + ',\n'.join(json.dumps(b) for b in boxes) + '\n]\n')
                     (folder / (names[page] + '.png')).write_bytes(picture)

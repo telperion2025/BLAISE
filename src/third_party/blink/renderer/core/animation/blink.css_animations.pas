@@ -235,9 +235,9 @@ begin
   Result := False;
 end;
 
-{ Old may be nil: then nothing new begins. }
+{ Old may be nil: then nothing new begins. OldBase is the same style without what moves, or nil if nothing did. }
 procedure UpdateTransitions(Page: TPageAnimations; var Entry: TElementAnimations; Element: TElement; PseudoId:
-  TPseudoId; Old, Base: TComputedStyle);
+  TPseudoId; Old, OldBase, Base: TComputedStyle);
 var
   { for each property which of the list is for it, from 1. 0 for none }
   Which: array[TCSSPropertyID] of Word;
@@ -257,6 +257,17 @@ var
     ID: TCSSPropertyID;
   begin
     for ID := kFirstCSSProperty to kLastLonghand do Which[ID] := Index;
+  end;
+
+  { Was the last value that was seen given by a transition? If none is running now, it has come to its end since then. }
+  function WasInTransition(ID: TCSSPropertyID): Boolean;
+  var
+    I: SizeInt;
+  begin
+    if Entry <> nil then
+      for I := 0 to High(Entry.Applied) do
+        if Entry.Applied[I].IsTransition and (Entry.Applied[I].ID = ID) then Exit(True);
+    Result := False;
   end;
 
   { Starts one from From to the value that the style has now. }
@@ -315,7 +326,10 @@ var
     end
     else
     begin
-      From := ComputedStyleValue(Old, ID);
+      { What the last frame showed of a transition that is over now is no value to begin another one from. It would never
+        come to an end, but begin again and again from the last step. }
+      if (OldBase <> nil) and WasInTransition(ID) then From := ComputedStyleValue(OldBase, ID)
+      else From := ComputedStyleValue(Old, ID);
       if TCSSValue.Same(From, Target) or IsAnimated(Entry, ID) then Exit;
     end;
     Index := Which[ID] - 1;
@@ -400,7 +414,7 @@ var
   Sets: array[Boolean] of TCSSPropertyValues;
   Declared: array[Boolean] of TCSSPropertyValueSet;
   IsTransition, MayMove, IsLeaving: Boolean;
-  Before: TComputedStyle;
+  Before, OldBase: TComputedStyle;
   I: SizeInt;
 begin
   Result := Base;
@@ -432,6 +446,8 @@ begin
     end
     else Element.SetFlag(kHasAnimationsFlag);
   end;
+  OldBase := nil;
+  if Entry <> nil then OldBase := Entry.Base;
   { what is not shown does not move }
   if (Base.Display = TDisplay.kNone) and not Base.IsEnsuredInDisplayNone and MayMove and (Old <> nil) or
     (Entry <> nil) and (Entry.RunningTransition(P.kDisplay) <> nil) then
@@ -439,7 +455,7 @@ begin
     { but with "transition-behavior: allow-discrete" it is shown until the transition is over }
     Before := Old;
     if (Entry <> nil) and (Entry.Style <> nil) then Before := Entry.Style;
-    if Before.Display <> TDisplay.kNone then UpdateTransitions(Page, Entry, Element, PseudoId, Before, Base);
+    if Before.Display <> TDisplay.kNone then UpdateTransitions(Page, Entry, Element, PseudoId, Before, OldBase, Base);
   end;
   IsLeaving := (Entry <> nil) and (Entry.RunningTransition(P.kDisplay) <> nil);
   if not IsLeaving and (Base.IsEnsuredInDisplayNone or (Base.Display = TDisplay.kNone)) then
@@ -460,7 +476,7 @@ begin
     for Animation in Entry.List do
       if Animation.Effect <> nil then Animation.Effect.Resolve(Engine, Resolver, Surroundings, Base);
   end;
-  if not IsLeaving then UpdateTransitions(Page, Entry, Element, PseudoId, Old, Base);
+  if not IsLeaving then UpdateTransitions(Page, Entry, Element, PseudoId, Old, OldBase, Base);
   { a pseudo-element has nobody else who remembers its style for the next time }
   if (Entry = nil) and (PseudoId <> kPseudoIdNone) and MayMove then Entry := Page.Ensure(Element, PseudoId);
   if Entry = nil then Exit;

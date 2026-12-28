@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """sites.py - do real pages look as in Chromium 150?
 
-    tools/sites.py PROGRAM [--boxes] [-v] [--save FOLDER] [WORD...]
+    tools/sites.py PROGRAM [--boxes | --scripts] [-v] [--save FOLDER] [WORD...]
 
 PROGRAM is tests/page_picture.pas, compiled, or with --boxes page_boxes.pas.
+With --scripts the pages run theirs, and PROGRAM is tests/live_picture.pas.
 The pages are those that tests/sites.txt names: repositories on GitHub, each
 at a fixed commit. They are fetched once with all that they show, into
 build/sites, and not kept here, as they are other people's. With WORDs only
@@ -22,7 +23,7 @@ import layout, pictures
 from reference import TOP
 
 # the elements that may show something from another file, and the attributes in them
-IN_PAGE = re.compile(r'''<(link|img|image|use|source|input|iframe|frame|embed|object|body|table|td|th|tr|base)\b([^>]*)>''', re.I)
+IN_PAGE = re.compile(r'''<(link|script|img|image|use|source|input|iframe|frame|embed|object|body|table|td|th|tr|base)\b([^>]*)>''', re.I)
 VALUE = re.compile(r'''([\w:-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)''')
 IN_STYLE = re.compile(r'''url\(\s*("[^"]*"|'[^']*'|[^)\s]*)\s*\)|@import\s+("[^"]*"|'[^']*')''', re.I)
 SHOWN = {'src', 'poster', 'data', 'background'}
@@ -83,6 +84,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('program')
     parser.add_argument('--boxes', action='store_true')
+    parser.add_argument('--scripts', action='store_true')
     parser.add_argument('-v', action='store_true')
     parser.add_argument('--save', type=Path)
     parser.add_argument('word', nargs='*')
@@ -108,7 +110,7 @@ def main():
         if args.boxes:
             wrong = layout.check(args.program, root, pages)
         else:
-            old = layout.ask_chromium(root, pages, '.png')
+            old = layout.ask_chromium(root, pages, '.png', args.scripts)
             wrong = pictures.check(args.program, root, pages, old, 1, args.save and args.save / where.replace('/', '_'))
         for page, text in wrong.items():
             count += 1

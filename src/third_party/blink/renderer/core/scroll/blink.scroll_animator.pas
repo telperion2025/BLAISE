@@ -34,6 +34,9 @@ function ScrollNow(Node: TNode; X, Y: Double): Boolean;
 function ScrollSmoothly(Node: TNode; X, Y: Double; Kind: TScrollType): Boolean;
 { Where it is going to be: the wheel adds to that, and not to where it just is. IsMoving: a person moves it }
 function ScrollTargetOf(Node: TNode; out IsMoving: Boolean): TPointF;
+{ What is in Node has moved by that much, and so Node does too: it goes on showing the same. What moves it goes on from
+  there. False if it is at its end already }
+function ScrollAlong(Node: TNode; const By: TPointF): Boolean;
 { does anything move it? }
 function IsScrolling(Node: TNode): Boolean;
 { does the style of the node say "scroll-behavior: smooth"? }
@@ -213,6 +216,19 @@ begin
   Movement := FindMovement(Node);
   IsMoving := (Movement <> nil) and (Movement.Kind <> TScrollType.kProgrammatic);
   if IsMoving then Result := Movement.Curve.Target else Result := ScrollPositionOf(Node);
+end;
+
+function ScrollAlong(Node: TNode; const By: TPointF): Boolean;
+var
+  Movement: TMovement;
+  Place: TPointF;
+begin
+  Place := ScrollPositionOf(Node);
+  Result := ScrollNodeTo(Node, Place.X + By.X, Place.Y + By.Y, True);
+  if not Result then Exit;
+  Movement := FindMovement(Node);
+  if Movement <> nil then Movement.Curve.Adjust(By);
+  Tell(Node, 'scroll');
 end;
 
 function IsScrolling(Node: TNode): Boolean;

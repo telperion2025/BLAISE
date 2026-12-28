@@ -235,8 +235,48 @@ begin
   TEST('ScrollOffsetAnimationCurveTest', 'UpdateTarget', UpdateTarget);
 end;
 
+{ What is read stays where it is in the window when something above it grows, unless the page says otherwise, or it is
+  something in it that is given another place. }
+procedure HoldsStill;
+const
+  kPage = 'document.documentElement.innerHTML = "<body style=\"margin: 0; height: 9000px\"><div id=a style=\"' +
+    'height: 100px\"></div><div id=b style=\"height: 100px\"></div><div id=c>text</div>";' +
+    'const all = []; const say = () => all.push(scrollY);';
+begin
+  { b is on top; it grows, it shrinks, and after more scrolling what is on top then holds it }
+  ExpectScript('250 120 175 205', kPage +
+    'scrollTo(0, 150); a.style.height = "200px"; say(); a.style.height = "70px"; say();' +
+    'scrollTo(0, 175); say(); b.style.height = "130px"; say(); return all.join(" ");');
+  { the start of a page is its start }
+  ExpectScript('0', kPage + 'a.before(document.createElement("hr")); a.style.height = "300px"; say(); return all[0];');
+  { what must not be the anchor }
+  ExpectScript('150 150', kPage +
+    'document.body.style.overflowAnchor = "none"; scrollTo(0, 150); a.style.height = "200px"; say();' +
+    'document.body.style.overflowAnchor = ""; b.style.marginTop = "9px"; say(); return all.join(" ");');
+  { in a box that scrolls, and with a picture before the text }
+  ExpectScript('90 0', kPage +
+    'b.style.overflow = "auto"; b.innerHTML = "<p style=\"height: 50px; margin: 0\"></p>' +
+    '<p style=\"height: 900px; margin: 0\">x</p>"; b.scrollTop = 60; b.firstChild.style.height = "80px";' +
+    'return b.scrollTop + " " + scrollY;');
+end;
+
+{ A transition that is shorter than the time between two frames comes to its end, and does not begin again. }
+procedure TransitionEndsOnce;
+begin
+  { what the tests before have painted would make it wait }
+  WorkMicros := 0;
+  ExpectScript('1 1 30px',
+    'const e = document.createElement("div"); e.style = "position: absolute; left: 10px; transition: left 5ms";' +
+    'document.documentElement.append(e); let runs = 0, ends = 0; e.ontransitionrun = () => runs++;' +
+    'e.ontransitionend = () => ends++; e.getBoundingClientRect(); e.style.left = "30px";' +
+    'for (let i = 0; i < 12; i++) { await new Promise(requestAnimationFrame); getComputedStyle(e).left; }' +
+    'return [runs, ends, getComputedStyle(e).left].join(" ");');
+end;
+
 procedure RegisterPageTests;
 begin
+  TEST('ScrollAnchorTest', 'HoldsStill', HoldsStill);
+  TEST('CSSTransitionTest', 'EndsOnce', TransitionEndsOnce);
   TEST('ScrollAnimatorTest', 'FromScripts', FromScripts);
   TEST('ScrollAnimatorTest', 'FrameGoes', FrameGoes);
   TEST('ScrollAnimatorTest', 'IntoView', IntoView);

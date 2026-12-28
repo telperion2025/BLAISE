@@ -11,7 +11,7 @@ own tests; both are fetched once, into build/ and upstream/.
 They serve for comparison; only tools/breaks.sh takes ICU's data from it.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 """
-import base64, functools, hashlib, http.server, io, json, os, struct, subprocess, sys, tarfile, tempfile, threading
+import base64, functools, hashlib, http.server, io, json, os, struct, subprocess, sys, tarfile, tempfile, threading, time
 import urllib.request, zipfile, zlib
 from pathlib import Path
 
@@ -224,8 +224,8 @@ class Chromium:
             if m.get('method') == 'Page.loadEventFired':
                 self.loaded = True
 
-    def page(self, url, scripts=True, quickly=False):
-        """its boxes and its picture. quickly: the picture may be a large file"""
+    def page(self, url, scripts=True, quickly=False, rest=0):
+        """its boxes and its picture. quickly: the picture may be a large file. rest: seconds that it gets after loading"""
         # a tab, opened once and then used for all pages
         if not self.session:
             target = self.call('Target.createTarget', url='about:blank')['targetId']
@@ -238,6 +238,7 @@ class Chromium:
         while not self.loaded:
             if self.read().get('method') == 'Page.loadEventFired':
                 self.loaded = True
+        time.sleep(rest)
         # it hovers over what is in the corner
         self.call('Input.dispatchMouseEvent', type='mouseMoved', x=WIDTH + 100, y=HEIGHT + 100)
         boxes = json.loads(self.call('Runtime.evaluate', expression=BOXES, awaitPromise=True)['result']['value'])

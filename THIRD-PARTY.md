@@ -589,6 +589,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/track/blink.html_track_element.pas` | `core/html/html_track_element.*`, `core/html/track/loadable_text_track.*` and `core/loader/text_track_loader.*`. BSD |
 | `core/intersection_observer/blink.intersection_observer.pas` | core/intersection_observer of Blink, Chromium 150.0.7871.323, and `core/html/media/lazy_load_media_observer.cc`. BSD |
 | `core/dom/blink.observable.pas` | `core/dom/observable.cc`, `subscriber.cc` and the part of `core/dom/events/event_target.cc` for when(). BSD |
+| `core/layout/blink.scroll_anchor.pas` | `layout/scroll_anchor.*` and parts of `frame/local_frame_view.cc` and `layout/layout_object.cc`. BSD, LGPL 2 |
 | `core/resize_observer/blink.resize_observer.pas` | core/resize_observer. BSD |
 | `core/timing/blink.performance.pas` | core/timing: `performance.*`, `performance_user_timing.*`, `performance_entry.*`, `performance_mark.*`, `performance_measure.*`, `performance_observer.*`, `performance_timing.*` and `performance_navigation_timing.*`. BSD |
 | `core/page/blink.drag_controller.pas` | core/page/: `drag_controller.*`, `drag_state.*`, and what core/input/ has for it in `event_handler.cc` and `mouse_event_manager.cc`. BSD, Apple |

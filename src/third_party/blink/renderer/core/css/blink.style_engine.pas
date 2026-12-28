@@ -74,6 +74,9 @@ type
     procedure RecalcTree(Resolver: TStyleResolver; Element: TElement; Surroundings: TStyleSurroundings;
       IsHidden, IncludingHidden: Boolean);
   public
+    { Elements that the last recalculation has taken out of the flow, or put back into it. Whoever wants to know reads
+      it right then: it is emptied at once, and keeps nothing alive }
+    PlacedAnew: array of TElement;
     { BaseUrl is that of the document }
     constructor Create(Document: TDocument; const BaseUrl: TGURL; const Media: TMediaValuesData);
     destructor Destroy; override;
@@ -742,6 +745,8 @@ begin
   begin
     Old := StyleOf(Element);
     if (Old = nil) and (FOldStyles.Size > 0) and FOldStyles.Contains(Element) then Old := FOldStyles.At(Element);
+    if (Old <> nil) and (Old.HasOutOfFlowPosition <> Style.HasOutOfFlowPosition) and not IsHidden then
+      Insert(Element, PlacedAnew, Length(PlacedAnew));
     Style := AnimateStyle(Self, Resolver, Element, kPseudoIdNone, Old, Style, Surroundings);
     Style.SetIsEnsuredInDisplayNone(IsHidden);
   end;

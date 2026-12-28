@@ -1473,6 +1473,13 @@ begin
   else if PictureAnimations <> nil then PictureAnimations.FHasPainted := True;
 end;
 
+{ Nothing moves the element any more, and its style does not have any of that in it either. Until it has got a new one,
+  that one has to be told from what was only a step on the way. }
+function IsLeft(Entry: TElementAnimations): Boolean;
+begin
+  Result := Entry.IsEmpty and (Entry.PseudoId = kPseudoIdNone) and (Entry.Applied = nil);
+end;
+
 procedure TPageAnimations.Trace(Visitor: TVisitor);
 var
   I: SizeInt;
@@ -1707,7 +1714,7 @@ begin
     Step(Entry, IsMoving, WakeTime);
     if IsMoving then Wait := 0;
     ApplyNow(Entry, Engine);
-    if Entry.IsEmpty and (Entry.PseudoId = kPseudoIdNone) then Remove(Entry);
+    if IsLeft(Entry) then Remove(Entry);
   end;
   PictureAnimations := Around;
   if VersionOf(Engine.Document) <> Version then
@@ -1769,7 +1776,7 @@ begin
     IsAny := IsAny or IsMoving;
     if (Engine <> nil) and (Entry.Element <> nil) and Entry.Element.IsConnected then ApplyNow(Entry, Engine);
     { the style of a pseudo-element is kept, as nobody else does it }
-    if Entry.IsEmpty and (Entry.PseudoId = kPseudoIdNone) then Remove(Entry);
+    if IsLeft(Entry) then Remove(Entry);
   end;
   ReleaseMicrotasks;
   { a script may have sent the page away }
