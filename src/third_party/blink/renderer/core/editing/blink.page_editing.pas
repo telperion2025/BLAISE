@@ -10,7 +10,6 @@
   called a filler here.
 
   What is different here:
-  - nothing can be undone;
   - of what the clipboard has only the text is taken, without its looks;
   - execCommand has no commands that change how a text looks: editors on the web have long done that by themselves;
   - in a table each line stays within its cell, but whole rows are never taken out. }
@@ -35,7 +34,8 @@ implementation
 uses
   gfx.geometry, blink.atomic_string, blink.computed_style, blink.css_value_keywords, blink.custom_element,
   blink.element_geometry, blink.keyboard_event_manager, blink.layout_object, blink.local_frame, blink.page_layout,
-  blink.qualified_name, blink.range, blink.selection, blink.text_places, blink.layout_style;
+  blink.qualified_name, blink.range, blink.selection, blink.text_places, blink.undo_stack,
+  blink.layout_style;
 
 type
   Kw = TCSSValueID;
@@ -750,6 +750,7 @@ var
   Window: TDOMWindow;
   Selection: TDOMSelection;
   HasData, IsMarked: Boolean;
+  Before: TBoundary;
 begin
   Result := False;
   Window := WindowOf(Target);
@@ -765,8 +766,10 @@ begin
     (LaidOut(Editing.Host) = nil) then Exit(True);
   IsMarked := (Selection.Focus.Node <> nil) and not Selection.Range.IsCollapsed and
     Editing.Host.Contains(Selection.Range.First.Node) and Editing.Host.Contains(Selection.Range.Last.Node);
-  if IsMarked then Editing.DeleteBetween(Selection.Range.First, Selection.Range.Last)
-  else if InputType = 'deleteByCut' then Exit;
+  if not IsMarked and (InputType = 'deleteByCut') then Exit;
+  Before := Editing.Place;
+  BeginStep;
+  if IsMarked then Editing.DeleteBetween(Selection.Range.First, Selection.Range.Last);
   if InputType = 'insertText' then Editing.InsertText(Data)
   else if InputType = 'insertFromPaste' then Editing.InsertLines(Data)
   else if InputType = 'insertParagraph' then Editing.InsertParagraph
@@ -776,6 +779,7 @@ begin
   else if InputType = 'deleteContentForward' then Editing.DeleteOne(kCharacter, True)
   else if InputType = 'deleteWordBackward' then Editing.DeleteOne(kWord, False)
   else if InputType = 'deleteWordForward' then Editing.DeleteOne(kWord, True);
+  FinishStep(Editing.Host, InputType, Before, Editing.Place);
   if Editing.Place.Node.IsConnected then
   begin
     Selection.SetEnds(Editing.Place, Editing.Place);

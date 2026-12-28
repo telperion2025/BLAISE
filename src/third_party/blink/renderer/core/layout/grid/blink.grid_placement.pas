@@ -611,4 +611,7 @@ begin
     EndLine := Span.EndLine + StartOffset;
 end;
 
+initialization
+  { nobody else knows this class }
+  AddLayoutClasses([TPlacedItem]);
 end.

@@ -14,9 +14,14 @@ function RunTask: Boolean;
 implementation
 
 uses
-  blaise.platform, v8.bootstrapper, v8.heap, blink.base_rendering_context_2d, blink.blob, blink.canvas_path,
+  blaise.platform, v8.bootstrapper, v8.heap, blink.heap,
+  blink.block_node, blink.computed_style, blink.constraint_space, blink.exclusion_space, blink.font,
+  blink.fragment_builder, blink.grid_data, blink.grid_line_resolver, blink.grid_node, blink.grid_placement,
+  blink.grid_track_collection, blink.inline_box_state, blink.inline_item, blink.inline_node, blink.layout_object,
+  blink.layout_result, blink.line_info, blink.shape_result, blink.svg_layout_data, blink.svg_text_data,
+  blink.table_borders, blink.table_types, blink.base_rendering_context_2d, blink.blob, blink.canvas_path,
     blink.canvas_style,
-  blink.custom_element, blink.css_style_declaration, blink.css_style_sheet, blink.dom_geometry,
+  blink.custom_element, blink.css_style_declaration, blink.undo_stack, blink.css_style_sheet, blink.dom_geometry,
   blink.element_geometry, blink.event_handler, blink.element_inner_text, blink.html_style_elements, blink.page_layout,
   blink.dom_methods, blink.dom_url, blink.dom_origin, blink.dom_window, blink.event, blink.event_loop,
   blink.focus_controller, blink.form_controls, blink.form_data, blink.html_canvas_element, blink.html_media_element,
@@ -39,6 +44,21 @@ uses
 { Each unit tells the bindings here which operations of the IDL files it carries out, and hangs its procedures into the
   places where units further down call them. The order matters in a few places: engine and heaps come first, frames and
   scripts last. Called once, when the program starts. }
+{ Styles and all that is made while a page is laid out. A script that has this done again and again without ending leaves
+  them behind by the million, and blink.heap may throw them away then. Those that only one unit knows are named there. }
+procedure NameLayoutClasses;
+begin
+  AddLayoutClasses([
+    TConstraintSpace, TConstraintSpaceData, TBoxData, TBoxFragmentBuilder, TDerivedGeometry, TExclusionArea,
+    TExclusionShapeData, TExclusionSpaceData, TFragmentItem, TFragmentItems, TFragmentItemsBuilderBase, TGridCache,
+    TGridItem, TGridItems, TGridLayoutData, TGridLayoutTree, TGridLineResolver, TGridPlacementData, TGridSizingTree,
+    TGridTrackBaselines, TGridTrackCollectionBase, TInlineBoxState, TInlineBreakToken, TInlineChildLayoutContext,
+    TInlineItem, TInlineItemResult, TInlineItemsData, TInlineLayoutStateStack, TLayoutAlgorithm, TLayoutObject,
+    TLayoutResult, TLineInfo, TListItemData, TLogicalLineItem, TLogicalLineItems, TMarkerData, TPhysicalFragment,
+    TSVGInlineNodeData, TSVGLayoutData, TSVGTextFragment, TSectionFragmentData, TTableBorders, TTableFragmentData,
+    TTableSpaceData, TComputedStyle, TFont, TFontDataForRangeSet, TShapeResultBase, TShapeResultRun, TStyleGroup]);
+end;
+
 procedure InitializeCore;
 begin
   InitializeV8;
@@ -126,10 +146,12 @@ begin
     }
   InnerTextOf := SeenText;
   IsRendered := IsFocusableByStyle;
+  RegisterUndo;
   InitializeFrames;
   RegisterPreloadScanner;
   InitializeScripts;
   InitializeModulator;
+  NameLayoutClasses;
   { A script that wants more than its share of the memory is stopped before the computer runs out of it. }
   if (PlatformMemory > 0) and (PlatformMemory div 4 < HeapMaximum) then
     HeapMaximum := PlatformMemory div 4;

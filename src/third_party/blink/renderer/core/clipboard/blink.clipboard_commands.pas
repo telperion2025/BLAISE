@@ -34,7 +34,7 @@ implementation
 uses
   SysUtils, v8.objects, v8.promise, v8.roots, blink.qualified_name, blink.data_transfer, blink.event,
     blink.form_state, blink.heap, blink.idl, blink.keyboard_event_manager,
-  blink.script_wrappable, blink.selection, blink.v8_binding, blink.string_functions;
+  blink.script_wrappable, blink.selection, blink.v8_binding, blink.string_functions, blink.undo_stack;
 
 type
   { navigator.clipboard }
@@ -86,18 +86,24 @@ begin
   Transfer.Policy := TDataPolicy.kNumb;
 end;
 
+{ Writes into the field with the focus, or into a part of the page that can be written in. }
+function WriteAt(Target: TNode; const InputType, What: UnicodeString): Boolean;
+begin
+  if (Target is TElement) and IsWritable(TElement(Target)) then
+  begin
+    if (InputType = 'insertParagraph') or (InputType = 'insertLineBreak') then
+      { a field with one line has no room for another }
+      Exit((TElement(Target).HTMLTag = kTextareaTag) and EditField(TElement(Target), 'insertLineBreak', #10));
+    Exit(EditField(TElement(Target), InputType, What));
+  end;
+  Result := (Target <> nil) and Assigned(EditsPage) and EditsPage(Target, InputType, What);
+end;
+
 function DoClipboardCommand(Window: TDOMWindow; Command: TClipboardCommand): Boolean;
 var
   Target: TNode;
   Data: TDataObject;
   Text: UnicodeString;
-
-  { writes into the field with the focus, or into a part of the page that can be written in }
-  function Write(const InputType, What: UnicodeString): Boolean;
-  begin
-    if (Target is TElement) and IsWritable(TElement(Target)) then Exit(EditField(TElement(Target), InputType, What));
-    Result := Assigned(EditsPage) and EditsPage(Target, InputType, What);
-  end;
 
 begin
   Result := False;
@@ -116,7 +122,7 @@ begin
     { a field with one line has no room for others }
     if (Target is TTextControl) and (TElement(Target).HTMLTag = kInputTag) then
       Text := UnicodeStringReplace(Text, #10, ' ', [rfReplaceAll]);
-    Exit(Write('insertFromPaste', Text));
+    Exit(WriteAt(Target, 'insertFromPaste', Text));
   end;
   if Command = kCopyCommand then Text := 'copy' else Text := 'cut';
   if not Tell(Target, Text, Data, TDataPolicy.kWritable) then
@@ -128,7 +134,7 @@ begin
   end;
   Text := MarkedText(Window);
   if (Text = '') or not Assigned(WriteClipboard) then Exit;
-  if (Command = kCutCommand) and not Write('deleteByCut', '') then Exit;
+  if (Command = kCutCommand) and not WriteAt(Target, 'deleteByCut', '') then Exit;
   WriteClipboard(Text);
   Result := True;
 end;
@@ -147,6 +153,9 @@ begin
     'c', 'C': DoClipboardCommand(Window, kCopyCommand);
     'x', 'X': DoClipboardCommand(Window, kCutCommand);
     'v', 'V': DoClipboardCommand(Window, kPasteCommand);
+    { with shift it is a capital letter }
+    'z': Undo(Window);
+    'Z', 'y', 'Y': Redo(Window);
   else
     Result := False;
   end;
@@ -181,13 +190,11 @@ begin
     SelectAll(Window);
     C.ReturnFlag(True);
   end
-  else if (Name = 'inserttext') and (CommandTarget(Window) is TElement) then
-    if IsWritable(TElement(CommandTarget(Window))) then
-      C.ReturnFlag(EditField(TElement(CommandTarget(Window)), 'insertText', C.Text(2)))
-    else
-      C.ReturnFlag(Assigned(EditsPage) and EditsPage(CommandTarget(Window), 'insertText', C.Text(2)))
-  else if (TypeOfCommand(Name) <> '') and Assigned(EditsPage) then
-    C.ReturnFlag(EditsPage(CommandTarget(Window), TypeOfCommand(Name), ''));
+  else if Name = 'undo' then C.ReturnFlag(Undo(Window))
+  else if Name = 'redo' then C.ReturnFlag(Redo(Window))
+  else if Name = 'inserttext' then C.ReturnFlag(WriteAt(CommandTarget(Window), 'insertText', C.Text(2)))
+  else if TypeOfCommand(Name) <> '' then
+    C.ReturnFlag(WriteAt(CommandTarget(Window), TypeOfCommand(Name), ''));
 end;
 
 procedure IsCommandThere(C: TCall);
@@ -196,7 +203,7 @@ var
 begin
   Name := ToAsciiLowerString(C.Text(0));
   C.ReturnFlag((Name = 'copy') or (Name = 'cut') or (Name = 'selectall') or (Name = 'inserttext') or
-    (TypeOfCommand(Name) <> ''));
+    (Name = 'undo') or (Name = 'redo') or (TypeOfCommand(Name) <> ''));
 end;
 
 procedure GetClipboard(C: TCall);

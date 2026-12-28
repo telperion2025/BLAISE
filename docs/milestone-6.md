@@ -12,7 +12,8 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 | Forms: lists, sliders, numbers, dates, colours, files | done; dates can be chosen but not typed |
 | Finding a word in the page | done: Control (on a Mac Command) and F. Capitals and accents do not matter |
 | Menu of the right button, questions from pages, downloads | done |
-| Writing into parts of a page that are not fields (`contenteditable`) | done for text: writing, Enter, deleting, lists, plain text from the clipboard. Nothing can be undone yet |
+| Writing into parts of a page that are not fields (`contenteditable`) | done for text: writing, Enter, deleting, lists, plain text from the clipboard |
+| Undoing what was written, in fields and in such parts | done: Control and Z, the menu and `execCommand` |
 | Screens with small pixels, and pages shown larger or smaller | done: Control (on a Mac Command) with plus, minus and 0, or with the wheel |
 | Windows | runs in Wine, with all unit tests |
 | macOS, from OS X 10.11 on | runs on GitHub's Macs, with all unit tests on the one with an ARM processor |
@@ -40,7 +41,7 @@ GitHub does the same after each change, and then runs the tests and the browser 
 | `BLAISE_FONTS` | One more folder with fonts, which is looked at first |
 | `BLAISE_ROOTS` | A file with certificates that are trusted besides Chrome's, such as that of a proxy |
 | `BLAISE_TIMES=1` | Writes how many microseconds each picture took, and how many tiles of it were drawn anew and kept |
-| `BLAISE_MEMORY=1` | Writes how much memory is in use each time that unused objects have been thrown away |
+| `BLAISE_MEMORY=1` | Writes how much memory is in use each time that unused objects have been thrown away; with 2, also of which classes they are |
 
 **It is not yet safe for passwords or money.** All pages run in one process, and nobody has examined the code from outside.
 
@@ -76,11 +77,13 @@ macOS keeps the lowest 4 GB of the addresses for itself. The heap for scripts, w
 
 ## Memory
 
-When somebody goes back, the page is there again at once and as it was, since the last six pages are kept whole, as in Chromium. If the program already has more than an eighth of the computer's memory, only the last one is.
+When somebody goes back, the page is there again at once and as it was, since the last six pages are kept whole, as in Chromium. If the program already has more than 512 MB, or an eighth of the computer's memory if that is less, each tab keeps only the last one.
 
 Nothing else may hold a page that is gone. An object of a script knows all of the page that it was made in, so what `history.pushState()` stores is copied into global objects that belong to no page, and back when it is asked for.
 
 Unused objects are looked for between two tasks: when there are twice as many as after the last time, or when all memory together has grown by half, because a small object can own a large picture. A script can have at most a quarter of the computer's memory.
+
+A single task can also leave a lot behind. The turns of a mouse wheel that wait while a slow page is laid out are therefore handled for ten milliseconds at a time. And a script that changes a page and asks for a size, a thousand times in a loop, has the page laid out a thousand times. While it runs, only old layouts are thrown away, as nothing else can be told from what variables in Pascal still hold. A page of 3,000 paragraphs that does this stays at 94 MB, and was at 2 GB before.
 
 ## The browser's own parts are pages
 

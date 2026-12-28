@@ -18,15 +18,15 @@ type
     Link, Image: UnicodeString;
     { somebody may write there; something is marked }
     IsWritable, HasMarked: Boolean;
-    CanGoBack, CanGoForward: Boolean;
+    CanGoBack, CanGoForward, CanUndo, CanRedo: Boolean;
   end;
 
 { The choices of a list. The value of each is its number, counted from 0 }
 function ItemsOfList(Select: THTMLSelectElement): TPopupItems;
 { and back from the number to the option }
 function OptionOfList(Select: THTMLSelectElement; const Number: UnicodeString): THTMLOptionElement;
-{ The menu for the right button. The values are the words back, forward, reload, link, copylink, image, copyimage, cut,
-  copy, paste and all }
+{ The menu for the right button. The values are the words back, forward, reload, link, copylink, image, copyimage, undo,
+  redo, cut, copy, paste and all }
 function ItemsOfMenu(const Target: TMenuTarget): TPopupItems;
 { colours to choose from. Current is as an input of the type color has it }
 function ItemsOfColors(const Current: UnicodeString): TPopupItems;
@@ -154,6 +154,9 @@ begin
   end;
   if Target.IsWritable then
   begin
+    AddLine(Result);
+    Add(Result, 'Undo', 'undo', Target.CanUndo);
+    Add(Result, 'Redo', 'redo', Target.CanRedo);
     AddLine(Result);
     Add(Result, 'Cut', 'cut', Target.HasMarked);
     Add(Result, 'Copy', 'copy', Target.HasMarked);

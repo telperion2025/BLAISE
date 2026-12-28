@@ -172,6 +172,10 @@ uses
   blink.reflection, blink.svg_layout_data, blink.table_types, blink.text_resource_decoder, blink.writing_mode,
     blink.computed_style;
 
+var
+  { how many pages are just being laid out. One may be within another }
+  UpdatesRunning: LongInt;
+
 type
   Kw = TCSSValueID;
 
@@ -529,7 +533,9 @@ begin
   if (FEngine <> nil) and (FDocument = FWindow.Document) and (FStyleVersion = VersionOf(FDocument)) and
     (FSheetsVersion = StyleSheetsVersion) and (NewSize = FSize) and (FPixelRatio = PixelRatioOf(FWindow)) then
     Exit;
+  if UpdatesRunning = 0 then CollectLayoutIfNeeded;
   FIsUpdating := True;
+  Inc(UpdatesRunning);
   EnsureEngine;
   { the trees within controls are nothing that a script could see }
   KeepVersions;
@@ -543,6 +549,7 @@ begin
   { The boxes are of the old styles now. }
   FLayoutVersion := High(QWord);
   FIsUpdating := False;
+  Dec(UpdatesRunning);
 end;
 
 { Builds the tree of boxes and lays it out. This is done again if doing it has shown that something is missing: a font,
@@ -557,7 +564,9 @@ begin
   if FEngine = nil then Exit;
   if FLayoutVersion <> VersionOf(FDocument) then
   begin
+    if UpdatesRunning = 0 then CollectLayoutIfNeeded;
     FIsUpdating := True;
+    Inc(UpdatesRunning);
     KeepVersions;
     repeat
       Builder := TLayoutTreeBuilder.Create(FEngine);
@@ -583,6 +592,7 @@ begin
     { The page may be shorter now. }
     ClampScrolling;
     FIsUpdating := False;
+    Dec(UpdatesRunning);
   end;
   { Scrolling moves the pieces, but needs no new layout. }
   if FPiecesVersion <> ScrollVersion then

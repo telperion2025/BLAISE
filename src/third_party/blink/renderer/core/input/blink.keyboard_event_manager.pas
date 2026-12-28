@@ -73,7 +73,7 @@ implementation
 uses
   SysUtils, Math, blink.atomic_string, blink.event, blink.focus_controller, blink.form_controls, blink.form_data,
   blink.html_dialogs, blink.html_elements, blink.idl, blink.page_layout, blink.qualified_name,
-  blink.selection, blink.string_functions, blink.v8_binding;
+  blink.selection, blink.string_functions, blink.undo_stack, blink.v8_binding;
 
 const
   { of an arrow, as the settings of the system have it }
@@ -202,8 +202,8 @@ end;
 function EditField(Field: TElement; const InputType, Data: UnicodeString): Boolean;
 var
   Control: TTextControl;
-  Text, Added: UnicodeString;
-  Start, Stop, Most: LongInt;
+  Text, Added, Before: UnicodeString;
+  Start, Stop, Most, MarkFirst, MarkLast: LongInt;
   IsInsertion, HasData: Boolean;
 begin
   Result := False;
@@ -226,6 +226,9 @@ begin
     Start := Length(Text);
     Stop := Start;
   end;
+  Before := Text;
+  MarkFirst := Start;
+  MarkLast := Stop;
   { Nothing is selected: what is deleted is one character to the left or to the right. }
   if (Start = Stop) and not IsInsertion then
     if (InputType = 'deleteContentBackward') and (Start > 0) then
@@ -263,6 +266,7 @@ begin
   { The cursor goes behind the new text, and the page hears of it. }
   Control.IsTyped := True;
   Control.Select(Start + Length(Added), Start + Length(Added));
+  NoteFieldEdit(Control, InputType, Before, MarkFirst, MarkLast);
   SendInput('input', Field, InputType, Data, HasData);
   if Assigned(CaretHasMoved) and Field.IsConnected then
     CaretHasMoved(Control);

@@ -13,7 +13,7 @@ interface
 
 uses
   gfx.geometry, skia.pixmap, skia.rect, ui.platform_window, blink.heap, blink.event_loop, blink.local_frame,
-  blink.text_finder, blink.web_frame_widget, chrome.toolbar, chrome.popup,
+  blink.text_finder, blink.undo_stack, blink.web_frame_widget, chrome.toolbar, chrome.popup,
   blink.dom, blink.form_state;
 
 type
@@ -409,7 +409,9 @@ begin
   if (Page <> Current.Obj.Page.Frame) or (Current.Obj.FPopup <> nil) then Exit;
   About := Default(TMenuTarget);
   LookAround(Target, About.Link, About.Image);
-  About.IsWritable := (Target is TTextControl) and IsWritable(Target);
+  About.IsWritable := (Target is TTextControl) and IsWritable(Target) or (EditingHostOf(Target) <> nil);
+  About.CanUndo := CanUndo(WindowOf(Target));
+  About.CanRedo := CanRedo(WindowOf(Target));
   About.HasMarked := MarkedText(WindowOf(Target)) <> '';
   History := Page.History;
   if History <> nil then
@@ -706,6 +708,8 @@ begin
   else if Command = 'copylink' then FWindow.SetClipboardText(Link)
   else if Command = 'image' then OpenBeside(Image)
   else if Command = 'copyimage' then FWindow.SetClipboardText(Image)
+  else if Command = 'undo' then Undo(Window)
+  else if Command = 'redo' then Redo(Window)
   else if Command = 'cut' then DoClipboardCommand(Window, kCutCommand)
   else if Command = 'copy' then DoClipboardCommand(Window, kCopyCommand)
   else if Command = 'paste' then DoClipboardCommand(Window, kPasteCommand)
@@ -1090,16 +1094,30 @@ begin
   end;
 end;
 
+{ With a page that is slow this ends before all of them are taken. The others wait for the next task, and before that
+  unused objects are thrown away: each event may have made a whole layout. }
 procedure TBrowser.TakeEvents;
+const
+  { microseconds }
+  kLongEnough = 10000;
 var
   Events: array of TWindowEvent;
   I: SizeInt;
+  Start: Int64;
 begin
+  Start := PlatformMicros;
   Events := FEvents;
   FEvents := nil;
   for I := 0 to High(Events) do
   begin
     if FIsClosed then Exit;
+    if (I > 0) and (PlatformMicros - Start > kLongEnough) then
+    begin
+      Delete(Events, 0, I);
+      { what has come meanwhile is behind them }
+      Insert(Events, FEvents, 0);
+      Exit;
+    end;
     case Events[I].Kind of
       kWindowClose: FIsClosed := True;
       kWindowSize: Layout;

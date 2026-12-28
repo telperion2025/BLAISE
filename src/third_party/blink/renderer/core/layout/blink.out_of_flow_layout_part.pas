@@ -338,4 +338,7 @@ begin
     TOutOfFlowLayoutPart.Create(Builder).LayoutCandidates(Builder.TakeOofCandidates);
 end;
 
+initialization
+  { nobody else knows this class }
+  AddLayoutClasses([TOutOfFlowLayoutPart]);
 end.

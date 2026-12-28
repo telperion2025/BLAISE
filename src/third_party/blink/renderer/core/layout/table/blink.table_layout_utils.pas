@@ -1521,4 +1521,7 @@ begin
   end;
 end;
 
+initialization
+  { nobody else knows this class }
+  AddLayoutClasses([TTableGrid]);
 end.

@@ -38,13 +38,15 @@ type
     procedure Trace(Visitor: TVisitor); virtual;
   end;
 
+  TGarbageCollectedClass = class of TGarbageCollected;
+
   TVisitor = class
   private
     FWaiting: array of TGarbageCollected;
     FCount: SizeInt;
     FWeak: array of ^TGarbageCollected;
     FWeakCount: SizeInt;
-    FOnlyValues: Boolean;
+    FOnlyValues, FNoValues: Boolean;
   public
     { Obj may be nil }
     procedure Trace(Obj: TGarbageCollected);
@@ -79,7 +81,22 @@ type
 procedure CollectAllGarbage;
 { the same, if so much has been made since the last time that it is worth it }
 procedure CollectGarbageIfNeeded;
+{ A script may have the page laid out a thousand times without ending. Then only old layouts are thrown away: objects of
+  the classes that AddLayoutClasses was told of, and only if nothing else leads to them,
+    not even a variable. It must not
+  be called while something is being laid out or painted, as an array in a variable does not count. }
+procedure CollectLayoutIfNeeded;
+procedure AddLayoutClasses(const Classes: array of TGarbageCollectedClass);
 function NumberOfHeapObjects: SizeInt;
+type
+  TClassCount = record
+    Name: ShortString;
+    Count: LongInt;
+    { without what its texts and arrays have }
+    Bytes: SizeInt;
+  end;
+{ which classes take the most memory, for somebody who looks for what is too much }
+function CensusOfHeap(Most: LongInt): TArray<TClassCount>;
 
 { --- for a collector of both heaps --- }
 
@@ -103,7 +120,7 @@ procedure UnlinkRoot(Persistent: Pointer);
 
 implementation
 
-uses SysUtils;
+uses Contnrs, Math, SysUtils;
 
 type
   { the beginning of every TPersistent }
@@ -120,6 +137,12 @@ var
   Allocated, Limit: SizeInt;
   { of all memory that Pascal has given out }
   LimitOfAll: PtrUInt;
+  { those whose objects CollectLayoutIfNeeded may throw away. What is known of each class is in the table }
+  LayoutClasses: array of TGarbageCollectedClass;
+  KnownClasses: array[0..1023] of record
+    C: TClass;
+    IsOfLayout: Boolean;
+  end;
 
 const
   kSmallestLimit = 4 * 1024 * 1024;
@@ -202,7 +225,7 @@ end;
 { Values of scripts are in the heap of the engine, which has to mark them itself. }
 procedure TVisitor.TraceValue(Value: LongWord);
 begin
-  if Value <> 0 then MarkScriptValue(Value);
+  if (Value <> 0) and not FNoValues then MarkScriptValue(Value);
 end;
 
 { --- TPersistent --- }
@@ -359,6 +382,137 @@ begin
   { An object may be small and yet have much memory of its own, such as the pixels of a picture or the text of a file.
     So all that is in use counts as well. }
   if (Allocated > Limit) or (GetFPCHeapStatus.CurrHeapUsed > LimitOfAll) then CollectAllGarbage;
+end;
+
+function CensusOfHeap(Most: LongInt): TArray<TClassCount>;
+var
+  Obj: TGarbageCollected;
+  Index: TFPHashList;
+  All: TArray<TClassCount>;
+  One: TClassCount;
+  I, J, Count: LongInt;
+  Known: PtrUInt;
+begin
+  All := nil;
+  Count := 0;
+  Index := TFPHashList.Create;
+  Obj := Heap;
+  while Obj <> nil do
+  begin
+    Known := PtrUInt(Index.Find(Obj.ClassName));
+    if Known = 0 then
+    begin
+      Inc(Count);
+      SetLength(All, Count);
+      All[Count - 1].Name := Obj.ClassName;
+      All[Count - 1].Count := 0;
+      All[Count - 1].Bytes := 0;
+      Known := Count;
+      Index.Add(Obj.ClassName, Pointer(Known));
+    end;
+    Inc(All[Known - 1].Count);
+    Inc(All[Known - 1].Bytes, Obj.InstanceSize);
+    Obj := Obj.FNextInHeap;
+  end;
+  Index.Free;
+  { the largest ones come to the front }
+  for I := 0 to Min(Most, Count) - 1 do
+    for J := I + 1 to Count - 1 do
+      if All[J].Bytes > All[I].Bytes then
+      begin
+        One := All[I];
+        All[I] := All[J];
+        All[J] := One;
+      end;
+  SetLength(All, Min(Most, Count));
+  Result := All;
+end;
+
+{ --- while a script runs --- }
+
+procedure AddLayoutClasses(const Classes: array of TGarbageCollectedClass);
+var
+  C: TGarbageCollectedClass;
+begin
+  for C in Classes do Insert(C, LayoutClasses, Length(LayoutClasses));
+end;
+
+{ Is it of one of the classes that AddLayoutClasses was told of? A heap may have a million objects but only some
+  hundred classes, so the answer for each class is kept. }
+function IsOfLayout(Obj: TGarbageCollected): Boolean;
+var
+  C: TClass;
+  Place: PtrUInt;
+  I: LongInt;
+begin
+  C := Obj.ClassType;
+  Place := PtrUInt(C) div 16 mod Length(KnownClasses);
+  if KnownClasses[Place].C <> C then
+  begin
+    KnownClasses[Place].C := C;
+    KnownClasses[Place].IsOfLayout := False;
+    for I := 0 to High(LayoutClasses) do
+      if C.InheritsFrom(LayoutClasses[I]) then KnownClasses[Place].IsOfLayout := True;
+  end;
+  Result := KnownClasses[Place].IsOfLayout;
+end;
+
+{ Marks what variables of Pascal point at, from this address to the beginning of the stack. Nobody can tell which words
+  are addresses. So all of them are put into a table, and then each object looks whether it is in there. }
+procedure MarkFromStack(From: Pointer);
+var
+  Seen: array of Pointer;
+  P: PPointer;
+  Count, Mask, I: PtrUInt;
+  Obj: TGarbageCollected;
+
+  function PlaceOf(Address: Pointer): PtrUInt;
+  begin
+    Result := (PtrUInt(Address) shr 4) * 2654435761 and Mask;
+    while (Seen[Result] <> nil) and (Seen[Result] <> Address) do Result := (Result + 1) and Mask;
+  end;
+
+begin
+  P := PPointer(PtrUInt(From) and not PtrUInt(SizeOf(Pointer) - 1));
+  Count := (PtrUInt(StackTop) - PtrUInt(P)) div SizeOf(Pointer);
+  Mask := 1023;
+  while Mask < Count * 2 do Mask := Mask * 2 + 1;
+  Seen := nil;
+  SetLength(Seen, Mask + 1);
+  for I := 1 to Count do
+  begin
+    if P^ <> nil then Seen[PlaceOf(P^)] := P^;
+    Inc(P);
+  end;
+  Obj := Heap;
+  while Obj <> nil do
+  begin
+    if not Obj.FMarked and (Seen[PlaceOf(Obj)] <> nil) then Marker.Trace(Obj);
+    Obj := Obj.FNextInHeap;
+  end;
+end;
+
+{ Everything else than objects of the layout counts as used, and what they lead to as well. }
+procedure CollectLayoutIfNeeded;
+var
+  Registers: jmp_buf;
+  Obj: TGarbageCollected;
+begin
+  if (Marker <> nil) or (LayoutClasses = nil) or (GetFPCHeapStatus.CurrHeapUsed <= LimitOfAll) then Exit;
+  BeginMarking;
+  Marker.FNoValues := True;
+  Obj := Heap;
+  while Obj <> nil do
+  begin
+    if not IsOfLayout(Obj) then Marker.Trace(Obj);
+    Obj := Obj.FNextInHeap;
+  end;
+  MarkMore;
+  { what the registers have is on the stack then }
+  setjmp(Registers);
+  MarkFromStack(@Registers);
+  MarkMore;
+  FinishMarking;
 end;
 
 function NumberOfHeapObjects: SizeInt;

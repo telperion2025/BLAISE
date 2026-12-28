@@ -671,4 +671,7 @@ begin
   Result := InlineSizeOfTable(Table, Space, BorderPadding);
 end;
 
+initialization
+  { nobody else knows this class }
+  AddLayoutClasses([TBoxLayoutData]);
 end.

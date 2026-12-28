@@ -84,6 +84,9 @@ type
     procedure ForgetPages;
   end;
 
+{ so much is in use that old pages should go }
+function IsMemoryShort: Boolean;
+
 implementation
 
 uses
@@ -93,7 +96,9 @@ const
   { as many as Chromium keeps }
   kMostEntries = 50;
   kMostPages = 6;
-  { but only the last one if the program has more than this part of the computer's memory already }
+  { But if the program has much memory already, only the last one stays. This much is it, or this part of what the
+    computer has if that is less. }
+  kMuchMemory = 512 * 1024 * 1024;
   kShareOfMemory = 8;
 
 { --- THistoryItem --- }
@@ -259,11 +264,20 @@ begin
     ReplaceIn(N, Old, New_);
 end;
 
+function IsMemoryShort: Boolean;
+var
+  Much: Int64;
+begin
+  Much := PlatformMemory div kShareOfMemory;
+  if (Much = 0) or (Much > kMuchMemory) then
+    Much := kMuchMemory;
+  Result := Int64(GetFPCHeapStatus.CurrHeapUsed) > Much;
+end;
+
 { Going from the present entry in both directions, the first few pages may stay. }
 procedure TSessionHistory.ForgetPages;
 var
   I, Count, Most: LongInt;
-  Memory: Int64;
 
   { Counts the page of this entry, if it has one, or throws it away. }
   procedure Look(At_: LongInt);
@@ -278,8 +292,7 @@ var
 begin
   Count := 0;
   Most := kMostPages;
-  Memory := PlatformMemory;
-  if (Memory > 0) and (Int64(GetFPCHeapStatus.CurrHeapUsed) > Memory div kShareOfMemory) then
+  if IsMemoryShort then
     Most := 1;
   for I := 1 to High(Entries) do
   begin

@@ -26,7 +26,7 @@ var
   IsFull: Boolean;
   LastCount: LongInt;
   { whether each collection is written about }
-  IsWatched: Boolean;
+  IsWatched, TellsClasses: Boolean;
   Others: array of TProcedure;
 
 { For units that keep values of scripts in plain variables. Whatever is not marked would be freed. }
@@ -64,9 +64,15 @@ end;
 
 { How much is still used, for somebody who looks for a page that never goes. }
 procedure Tell;
+var
+  C: TClassCount;
 begin
   WriteLn(ErrOutput, 'memory: ', NumberOfHeapObjects, ' objects, ', GetFPCHeapStatus.CurrHeapUsed shr 20, ' MB, ',
     HeapUsed shr 20, ' MB of scripts, ', GetFPCHeapStatus.CurrHeapSize shr 20, ' MB from the system');
+  if TellsClasses then
+    for C in CensusOfHeap(25) do
+      WriteLn(ErrOutput, '  ', C.Bytes shr 10:7, ' KB in ', C.Count:7, ' ', C.Name);
+  Flush(ErrOutput);
 end;
 
 { Both heaps in one go. Only this can free a listener that holds its element while the element holds the listener. }
@@ -109,6 +115,7 @@ begin
   MarkScriptValue := MarkScript;
   CollectBothHeaps := Collect;
   IsWatched := PlatformEnv('BLAISE_MEMORY') <> nil;
+  TellsClasses := IsWatched and (PlatformEnv('BLAISE_MEMORY') = '2');
 end;
 
 end.

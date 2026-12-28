@@ -344,6 +344,26 @@ begin
     'return said + " " + history.state;');
 end;
 
+{ A script has a page of five hundred paragraphs laid out again and again. Each layout takes some 5 MB, and they must not
+  all wait until the script ends. If another test has used more before, this one sees nothing. }
+procedure PageScriptTest_LayoutInLoop;
+var
+  Before: PtrUInt;
+begin
+  Before := GetFPCHeapStatus.MaxHeapUsed;
+  ExpectScript('true 500',
+    'const body = document.body || document.documentElement.appendChild(document.createElement("body"));'#10 +
+    'const e = body.appendChild(document.createElement("div"));'#10 +
+    'for (let i = 0; i < 500; i++)'#10 +
+    '  e.appendChild(document.createElement("p")).innerHTML = "one <b>two</b> three";'#10 +
+    'let sum = 0;'#10 +
+    'for (let i = 0; i < 40; i++) { e.style.width = 300 + i + "px"; sum += e.lastChild.offsetTop; }'#10 +
+    'const said = (sum > 0) + " " + e.childNodes.length;'#10 +
+    'e.remove();'#10 +
+    'return said;');
+  EXPECT_TRUE(GetFPCHeapStatus.MaxHeapUsed - Before < 120 * 1024 * 1024);
+end;
+
 { Scripts of the type module run in their order, after the page has been read. }
 procedure PageScriptTest_ModuleScripts;
 begin
@@ -455,6 +475,42 @@ begin
   ExpectEdited('|ab', '|ab', 'delete');
 end;
 
+{ Each of the examples above has to come back as it was. }
+procedure PageScriptTest_Undo;
+begin
+  { letters in a row are one step }
+  ExpectEdited('a|b', 'a|b', 'insertText:x insertText:y undo');
+  ExpectEdited('axy|b', 'a|b', 'insertText:x insertText:y undo redo');
+  ExpectEdited('ax|b', 'a|b', 'insertText:x insertParagraph insertText:y undo undo');
+  ExpectEdited('<p>ab|cd</p>', '<p>ab|cd</p>', 'insertParagraph undo');
+  ExpectEdited('<p>ab</p><p>|cd</p>', '<p>ab|cd</p>', 'insertParagraph undo redo');
+  ExpectEdited('<p>ab</p><p>|cd</p>', '<p>ab</p><p>|cd</p>', 'delete undo');
+  ExpectEdited('<p>ab|cd</p>', '<p>ab</p><p>|cd</p>', 'delete undo redo');
+  ExpectEdited('<p>a|b</p><p>c<b>d</b>e</p>', '<p>a|b</p><p>c<b>d</b>e</p>', 'insertLineBreak undo');
+  ExpectEdited('<ul><li>a|</li></ul>', '<ul><li>a|</li></ul>', 'insertParagraph insertParagraph undo undo');
+  { nothing to undo, and nothing to do again after something new }
+  ExpectEdited('a|', 'a|', 'undo redo');
+  ExpectEdited('az|', 'a|', 'insertText:x undo insertText:z redo');
+  { fields }
+  ExpectScript('hello world,5,11 | hello,5 | true,historyUndo | gone |  | gone',
+    'await new Promise(done => addEventListener("load", done));'#10 +
+    'document.body.innerHTML = "<input id=i value=''hello world''>";'#10 +
+    'const i = document.getElementById("i"), said = [], types = [];'#10 +
+    'i.focus(); i.setSelectionRange(5, 11);'#10 +
+    'document.execCommand("delete");'#10 +
+    'i.oninput = e => types.push(e.isTrusted, e.inputType);'#10 +
+    'document.execCommand("undo");'#10 +
+    'said.push([i.value, i.selectionStart, i.selectionEnd]);'#10 +
+    'document.execCommand("redo");'#10 +
+    'said.push([i.value, i.selectionStart], types.slice(0, 2));'#10 +
+    { what a script writes is not undone, and ends what was before }
+    'i.value = "gone"; document.execCommand("undo"); said.push(i.value);'#10 +
+    'i.value = ""; for (const c of "gone") document.execCommand("insertText", false, c);'#10 +
+    'document.execCommand("undo"); said.push(i.value);'#10 +
+    'document.execCommand("redo"); said.push(i.value);'#10 +
+    'return said.join(" | ");');
+end;
+
 { The arrows stop once in each empty line, and once at each end of a paragraph. }
 procedure PageScriptTest_MoveCaret;
 begin
@@ -523,12 +579,14 @@ procedure RegisterTests;
 begin
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
   TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);
+  TEST('PageScriptTest', 'LayoutInLoop', PageScriptTest_LayoutInLoop);
   TEST('PageScriptTest', 'ModuleScripts', PageScriptTest_ModuleScripts);
   TEST('PageScriptTest', 'Zero', PageScriptTest_Zero);
   TEST('PageScriptTest', 'FocusStyle', PageScriptTest_FocusStyle);
   TEST('PageScriptTest', 'InsertText', PageScriptTest_InsertText);
   TEST('PageScriptTest', 'InsertParagraph', PageScriptTest_InsertParagraph);
   TEST('PageScriptTest', 'Delete', PageScriptTest_Delete);
+  TEST('PageScriptTest', 'Undo', PageScriptTest_Undo);
   TEST('PageScriptTest', 'MoveCaret', PageScriptTest_MoveCaret);
   TEST('PageScriptTest', 'Frame', PageScriptTest_Frame);
   TEST('PageScriptTest', 'Performance', PageScriptTest_Performance);

@@ -1648,6 +1648,7 @@ end;
   that are too far off, as each one takes a lot of memory. }
 procedure TFrame.Keep;
 var
+  Other: TFrame;
   Page: TKeptPage;
   I: LongInt;
 begin
@@ -1662,6 +1663,11 @@ begin
   Children := nil;
   if History <> nil then
     History.ForgetPages;
+  { then all tabs have to give something }
+  if IsMemoryShort then
+    for Other in Pages.Obj.Frames do
+      if Other.History <> nil then
+        Other.History.ForgetPages;
 end;
 
 { The other way round: the page of the frame goes, or is kept itself, and the one that was kept takes its place just as
