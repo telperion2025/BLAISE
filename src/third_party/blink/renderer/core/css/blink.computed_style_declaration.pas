@@ -183,6 +183,24 @@ begin
   Result := FormatNumber(Single(Value / Style.EffectiveZoom)) + 'px';
 end;
 
+{ The box of ::before and the like of that element, or nil. The box knows its element, but the element does not know the
+  box, so it is looked for among those directly in the element. Boxes without a node may be around it. }
+function PseudoBoxOf(Element: TElement; PseudoId: TPseudoId): TLayoutObject;
+var
+  Around: TLayoutObject;
+begin
+  Around := LayoutObjectOf(Element);
+  if Around = nil then Exit(nil);
+  Result := Around.NextInPreOrder(Around);
+  while Result <> nil do
+  begin
+    if (Result.PseudoId = PseudoId) and (Result.Node = Element) then Exit;
+    { what is in other elements does not belong to this one }
+    if Result.IsAnonymous or (Result.Node = Element) then Result := Result.NextInPreOrder(Around)
+    else Result := Result.NextInPreOrderAfterChildren(Around);
+  end;
+end;
+
 { what came out when it was laid out. False if that does not matter }
 function TComputedDeclaration.UsedText(Page: TPageLayout; Style: TComputedStyle; ID: TCSSPropertyID;
   out Text: UnicodeString): Boolean;
@@ -219,7 +237,7 @@ var
 begin
   Result := False;
   { What is not drawn has no box. Then the value stays as it was written, but for a transform. }
-  if FPseudoId <> kPseudoIdNone then Box := nil else Box := LayoutObjectOf(FElement);
+  if FPseudoId <> kPseudoIdNone then Box := PseudoBoxOf(FElement, FPseudoId) else Box := LayoutObjectOf(FElement);
   if Box = nil then
   begin
     if ID = P.kTransform then
@@ -408,7 +426,7 @@ begin
     TCSSPropertyFlag.kDescriptorOnly] <> [] then
     Exit;
   { Laying out takes time, so it is only done for properties that depend on it. }
-  NeedsLayout := (TCSSPropertyFlag.kLayoutDependent in PropertyData(ID).Flags) and (FPseudoId = kPseudoIdNone);
+  NeedsLayout := TCSSPropertyFlag.kLayoutDependent in PropertyData(ID).Flags;
   Style := StyleNow(NeedsLayout, Page);
   if Style = nil then Exit;
   { inline-size is width or height, whichever way the text runs. }

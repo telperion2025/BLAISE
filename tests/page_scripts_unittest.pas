@@ -859,6 +859,26 @@ begin
     'return getComputedStyle(box).getPropertyValue("--a");');
 end;
 
+{ What getComputedStyle says of ::before and ::after comes from their boxes, as with elements. }
+procedure PageScriptTest_PseudoElements;
+const
+  kBox: RawByteString = 'document.head.innerHTML += "<style>#a { width: 200px } #a::before { content: \"x\"; ' +
+    'display: block; width: 50%; transform: translate(10px, 50%); height: 20px } ' +
+    '#a > p::after { content: \"y\"; display: block; width: 7px }</style>";' +
+    'const a = document.createElement("div"); a.id = "a"; a.innerHTML = "<p>z</p>"; ' +
+    'document.documentElement.append(a); const of = (e, pseudo) => getComputedStyle(e, pseudo);'#10;
+begin
+  ExpectScript('matrix(1, 0, 0, 1, 10, 10) 100px',
+    kBox + 'return of(a, "::before").transform + " " + of(a, "::before").width;');
+  { the ::after of the paragraph is not that of the element around it, which has none }
+  ExpectScript('7px auto none',
+    kBox + 'return of(a.firstChild, "::after").width + " " + of(a, "::after").width + " " + ' +
+    'of(a, "::after").transform;');
+  { without a box the length is as it was written }
+  ExpectScript('50% none',
+    kBox + 'a.style.display = "none"; return of(a, "::before").width + " " + of(a, "::before").transform;');
+end;
+
 { In a tab that nobody sees requestAnimationFrame waits. }
 procedure PageScriptTest_HiddenTab;
 var
@@ -919,6 +939,7 @@ begin
   TEST('PageScriptTest', 'Upload', PageScriptTest_Upload);
   TEST('PageScriptTest', 'FormData', PageScriptTest_FormData);
   TEST('PageScriptTest', 'Animations', PageScriptTest_Animations);
+  TEST('PageScriptTest', 'PseudoElements', PageScriptTest_PseudoElements);
   TEST('PageScriptTest', 'HiddenTab', PageScriptTest_HiddenTab);
 end;
 
