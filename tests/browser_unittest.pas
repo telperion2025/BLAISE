@@ -18,7 +18,8 @@ uses
   base.strings.string_view, base.content_hash, url.gurl, net.net_errors, components.autocomplete_input,
   components.localized_error, ui.keycode_converter, ui.platform_window, blink.fetcher, chrome.downloads,
   chrome.popup, page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom, blink.element_geometry,
-  blink.event_handler, blink.focus_controller, blink.form_state, blink.keyboard_event_manager, blink.local_frame,
+  blink.core_initializer, blink.event_handler, blink.focus_controller, blink.form_state, blink.keyboard_event_manager,
+  blink.local_frame,
   blink.selection, blink.shadow_elements, blink.text_finder,
   blink.web_frame_widget,
   skia.pixmap, blaise.testing;
@@ -513,6 +514,92 @@ begin
   EXPECT_EQ('', Value('search'));
 end;
 
+{ Text is marked from the first line to below the window, or below a box, and the mouse rests there. It is scrolled until
+  nothing is left, and marked up to the last line. }
+procedure MarkingBeyondTheEdge;
+
+  procedure Check(const Style: UnicodeString; EndY: Double);
+  var
+    Frame: TFrame;
+    Page, Marked: UnicodeString;
+    Input: TPointerInput;
+    I: LongInt;
+  begin
+    Page := '<!DOCTYPE html><style>body{margin:0}</style><div id="box" style="' + Style + '">';
+    for I := 1 to 60 do
+      Page := Page + 'line' + UnicodeString(IntToStr(I)) + '<br>';
+    Frame := TFrame.Create(nil, nil, '');
+    Frame.LeaveGroup;
+    Frame.Width := 400;
+    Frame.Height := 300;
+    Frame.Window.Document.ReplaceAll(nil);
+    OpenDocument(Frame.Window);
+    Frame.Window.Parser.Append(Page + 'last</div>');
+    Frame.Window.Parser.Finish;
+    Input := PointerInput(TPointerKind.kMouse, 1, 5);
+    PointerMoves(Frame, Input);
+    Input.Button := 0;
+    Input.Buttons := 1;
+    PointerGoesDown(Frame, Input);
+    Input := PointerInput(TPointerKind.kMouse, 200, EndY);
+    Input.Buttons := 1;
+    PointerMoves(Frame, Input);
+    { a few steps, and it is not at the end at once }
+    for I := 1 to 3 do
+      RunTask;
+    Marked := SelectionOf(Frame.Window).Text;
+    EXPECT_TRUE(Pos('line1'#10, Marked) = 1);
+    EXPECT_EQ(0, Pos('last', Marked));
+    while RunTask do
+      ;
+    EXPECT_TRUE(Pos('last', SelectionOf(Frame.Window).Text) > 0);
+    Input.Button := 0;
+    Input.Buttons := 0;
+    PointerGoesUp(Frame, Input);
+  end;
+
+begin
+  PrepareCore;
+  Check('', 340);
+  Check('height:200px;overflow:auto', 230);
+end;
+
+{ Who comes to a field for one line with the tabulator key finds all in it marked. In a textarea the cursor is at the
+  start, if nobody was in there yet. }
+procedure TabMarksAll;
+var
+  Frame: TFrame;
+  Document: TDocument;
+
+  procedure Type_(const Key: UnicodeString);
+  var
+    Input: TKeyInput;
+  begin
+    Input := Default(TKeyInput);
+    Input.Key := Key;
+    KeyGoesDown(Frame, Input);
+    KeyGoesUp(Frame, Input);
+  end;
+
+begin
+  PrepareCore;
+  Frame := TFrame.Create(nil, nil, '');
+  Frame.LeaveGroup;
+  Frame.Width := 400;
+  Frame.Height := 300;
+  Document := Frame.Window.Document;
+  Document.ReplaceAll(nil);
+  OpenDocument(Frame.Window);
+  Frame.Window.Parser.Append('<!DOCTYPE html><input value="old" id="a"><textarea id="b">old</textarea>');
+  Frame.Window.Parser.Finish;
+  Type_('Tab');
+  Type_('n');
+  Type_('Tab');
+  Type_('n');
+  EXPECT_EQ('n', THTMLInputElement(Document.GetElementById(TAtomicString.Create('a'))).Value);
+  EXPECT_EQ('nold', THTMLTextAreaElement(Document.GetElementById(TAtomicString.Create('b'))).Value);
+end;
+
 { What Control and F do. Neither capitals nor accents nor elements within a line matter, but blocks do. }
 procedure FindInPage;
 const
@@ -636,6 +723,8 @@ procedure RegisterPageTests;
 begin
   TEST('Popup', 'ListWithKeys', ListWithKeys);
   TEST('ControlMouse', 'AllOfThem', ControlsWithTheMouse);
+  TEST('Selection', 'BeyondTheEdge', MarkingBeyondTheEdge);
+  TEST('KeyboardEventManager', 'TabMarksAll', TabMarksAll);
   TEST('DateTimeEdit', 'Typing', TypingDates);
   TEST('WebFrameWidget', 'LargerPages', LargerPages);
   TEST('TextFinder', 'FindInPage', FindInPage);

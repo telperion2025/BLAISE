@@ -80,6 +80,8 @@ function ValidityFlagsOf(Element: TElement): TValidityFlags;
 { fires input and change, as if somebody had done it }
 procedure FireInputAndChange(Element: TElement);
 procedure RegisterFormControls;
+{ Marks all in a field for text, as select() does. In other controls nothing. }
+procedure SelectAllIn(Element: TElement);
 
 implementation
 
@@ -1565,12 +1567,19 @@ begin
       SelectAndTell(TTextControl(C.This), Clamped(C, 0), Clamped(C, 1), kNoDirection);
 end;
 
+procedure SelectAllIn(Element: TElement);
+begin
+  if (Element is THTMLInputElement) and
+    not (THTMLInputElement(Element).Kind in [kText, kSearch, kTel, kUrl, kEmail, kPassword, kNumber]) then
+    Exit;
+  if Element is TTextControl then
+    SelectAndTell(TTextControl(Element), 0, MaxInt, kNoDirection);
+end;
+
 { select() marks everything. In fields without text it does nothing, and without an error. }
 procedure SelectAll(C: TCall);
 begin
-  if (El(C) is THTMLInputElement) and not (In_(C).Kind in [kText, kSearch, kTel, kUrl, kEmail, kPassword, kNumber]) then
-    Exit;
-  SelectAndTell(TTextControl(C.This), 0, MaxInt, kNoDirection);
+  SelectAllIn(El(C));
 end;
 
 { Replaces a part of the text, by default the marked one. The last argument says what is marked afterwards: the new text

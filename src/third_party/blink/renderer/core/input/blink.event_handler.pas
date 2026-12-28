@@ -162,7 +162,11 @@ type
     MayDrag, IsDragging: Boolean;
     { how it went down }
     PressInput: TPointerInput;
+    { of the mouse while text is marked, and whether ScrollAndMark will come }
+    LastInput: TPointerInput;
+    IsScrollDue: Boolean;
     procedure Trace(Visitor: TVisitor); override;
+    procedure ScrollAndMark;
     function PointerOf(const Input: TPointerInput): TPointer;
     procedure Forget(Pointer_: TPointer);
   end;
@@ -1027,6 +1031,91 @@ begin
   Result := False;
 end;
 
+{ the one that all others are in }
+function PageOf(Frame: TFrame): TFrame;
+begin
+  Result := Frame;
+  while Result.Parent <> nil do Result := Result.Parent;
+end;
+
+{ how far a place is outside of the stretch from Least to Most, and with which sign }
+function BeyondEdge(Place, Least, Most: Double): Double;
+const
+  { in one step }
+  kSmallest = 4;
+  kLargest = 100;
+begin
+  if Place < Least then
+    Result := -EnsureRange(Least - Place, kSmallest, kLargest)
+  else if Place > Most then
+    Result := EnsureRange(Place - Most, kSmallest, kLargest)
+  else
+    Result := 0;
+end;
+
+{ Somebody marks text and has gone beyond the edge of what can be seen with the mouse. Then that is scrolled, further
+  at once the further the mouse is outside, and all is marked up to the edge. This goes on for as long as the button is
+  down and there is something left to scroll, also if the mouse rests. After Chromium's
+  core/page/autoscroll_controller. }
+procedure TInputState.ScrollAndMark;
+const
+  { milliseconds until the next step }
+  kStep = 30;
+var
+  Window: TDOMWindow;
+  Page: TPageLayout;
+  Node: TNode;
+  Rect: TRectF;
+  Place: TPlace;
+  X, Y, DeltaX, DeltaY, NewX, NewY: Double;
+begin
+  IsScrollDue := False;
+  if not IsMarking or IsDragging or (PressTarget = nil) or not PressTarget.IsConnected then
+    Exit;
+  Window := WindowOf(PressTarget);
+  if (Window = nil) or (Window.Frame = nil) then
+    Exit;
+  Page := LaidOut(PressTarget);
+  if Page = nil then
+    Exit;
+  X := LastInput.X;
+  Y := LastInput.Y;
+  FromPage(Window, X, Y);
+  { the innermost box that can still go that way }
+  Node := PressTarget;
+  while Node <> nil do
+  begin
+    Rect := TRectF.Create(0, 0, Page.Size.Width, Page.Size.Height);
+    if Node is TElement then
+      if (Node = Window.Document.DocumentElement) or (ScrollBoxOf(TElement(Node)) = nil) then
+        Rect := Default(TRectF)
+      else
+        Rect.Intersect(BoundingClientRect(TElement(Node)));
+    if not Rect.IsEmpty then
+    begin
+      DeltaX := BeyondEdge(X, Rect.X, Rect.Right - 1);
+      DeltaY := BeyondEdge(Y, Rect.Y, Rect.Bottom - 1);
+      if ((DeltaX <> 0) or (DeltaY <> 0)) and ScrollsBy(Node, DeltaX, DeltaY, NewX, NewY) then
+      begin
+        if Node is TElement then
+          ScrollElementTo(TElement(Node), NewX, NewY)
+        else
+          ScrollWindowTo(Window, NewX, NewY);
+        X := EnsureRange(X, Rect.X, Rect.Right - 1);
+        Y := EnsureRange(Y, Rect.Y, Rect.Bottom - 1);
+        ToPage(Window, X, Y);
+        Place := PlaceAt(PageOf(Window.Frame), X, Y);
+        if Place.Target <> nil then
+          MarksText(Place.Target, Place.X, Place.Y, 0, LastInput.Modifiers);
+        IsScrollDue := True;
+        PostMethod(Self, ScrollAndMark, kStep);
+        Exit;
+      end;
+    end;
+    Node := FlatParent(Node);
+  end;
+end;
+
 { --- press and release --- }
 
 { Gives the focus to what was pressed: the nearest element that can have it, or none. The place is noted for the tab
@@ -1065,13 +1154,6 @@ begin
     Focus(E, TFocusKind.kMouse)
   else
     SetFocusedElement(Window.Document, nil, TFocusKind.kMouse);
-end;
-
-{ the one that all others are in }
-function PageOf(Frame: TFrame): TFrame;
-begin
-  Result := Frame;
-  while Result.Parent <> nil do Result := Result.Parent;
 end;
 
 { A button of the mouse goes down, or a tap is taken as that. Counts the clicks, fires mousedown, moves the focus, and
@@ -1330,7 +1412,14 @@ begin
       else if IsWanted and P.IsDown and TryDrag(Page, State, P, Input) then
         { nothing is marked by that }
       else if State.IsMarking and Assigned(MarksText) and Target.IsConnected then
-        MarksText(Target, P.Over.X, P.Over.Y, 0, Input.Modifiers);
+      begin
+        State.LastInput := Input;
+        if not State.IsScrollDue then
+        begin
+          MarksText(Target, P.Over.X, P.Over.Y, 0, Input.Modifiers);
+          State.ScrollAndMark;
+        end;
+      end;
     end;
   end;
   Remember(P, Input);

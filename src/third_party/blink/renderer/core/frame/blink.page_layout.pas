@@ -165,7 +165,8 @@ function ScrollNodeTo(Node: TNode; X, Y: Double): Boolean;
 implementation
 
 uses
-blaise.platform, blink.style_check,   Math, base.containers.span, base.strings.string_view, blink.atomic_string,
+blink.text_painter, blink.style_resolver, blink.style_resolver_state, blink.computed_style_constants,
+  blaise.platform, blink.style_check,   Math, base.containers.span, base.strings.string_view, blink.atomic_string,
   blink.block_node, blink.css_style_sheet,
   blink.css_value_keywords, blink.dom_window, blink.layout_style, blink.layout_tree_builder,
   blink.layout_unit, blink.media_controls, blink.media_values, blink.paint_layer, blink.paint_property_builder,
@@ -1266,6 +1267,58 @@ begin
   Result := True;
 end;
 
+var
+  { the last answer, as a line often has many pieces of one text. A new style of the element is another object }
+  LastMarked: record
+    ElementStyle, Style: TPersistent<TComputedStyle>;
+  end;
+
+{ The nearest element that a rule with ::selection fits decides. In a field that is the input itself, as pages do not
+  see what is in it. }
+function StyleOfSelection(Text: TLayoutObject): TComputedStyle;
+var
+  Node: TNode;
+  Element: TElement;
+  Page: TPageLayout;
+  Around: TStyleSurroundings;
+  Resolver: TStyleResolver;
+begin
+  Result := nil;
+  while (Text <> nil) and (Text.Node = nil) do
+    Text := Text.Parent;
+  if Text = nil then
+    Exit;
+  Node := Text.Node;
+  if Node.IsElementNode then
+    Element := TElement(Node)
+  else
+    Element := FlatParentElement(Node);
+  Around := Default(TStyleSurroundings);
+  { a color that the rule does not name stays that of the text }
+  if Element <> nil then
+    Around.ParentStyle := StyleOf(Element);
+  while (Element <> nil) and ((Element.Style = nil) or
+    not (kPseudoIdSelection in StyleOf(Element).PseudoElementStyles)) do
+    Element := FlatParentElement(Element);
+  if (Element = nil) or (Around.ParentStyle = nil) then
+    Exit;
+  if (LastMarked.ElementStyle.Obj = Around.ParentStyle) and (LastMarked.Style.Obj <> nil) then
+    Exit(LastMarked.Style.Obj);
+  Page := LaidOut(Element);
+  if (Page = nil) or (Page.Engine = nil) then
+    Exit;
+  Around.RootStyle := StyleOf(Element.GetDocument.DocumentElement);
+  Resolver := Page.Engine.NewResolver;
+  try
+    Result := Resolver.StyleForPseudoElement(Element, kPseudoIdSelection, Around);
+  finally
+    Resolver.Free;
+  end;
+  LastMarked.ElementStyle.Obj := Around.ParentStyle;
+  LastMarked.Style.Obj := Result;
+end;
+
 initialization
+  StyleOfMarked := StyleOfSelection;
   IsChecking := PlatformEnv('BLAISE_CHECK_STYLES') <> nil;
 end.

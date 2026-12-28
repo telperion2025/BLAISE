@@ -2,7 +2,8 @@
   150's third_party/blink/renderer/core/paint/text_fragment_painter.cc, text_painter.cc and line_relative_rect.cc.
   Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
   different here:
-  - Marked text has the two colours of the browser, and not yet those of ::selection.
+  - Of ::selection only the two colours count, not its lines and shadows. A rule for ::selection that fits an element
+    further out counts only if none fits nearer to the text; Chromium lets the inner ones inherit from the outer ones.
   - Not here: marks for spelling and for what was searched. The caret is in blink.fragment_painter.
   - Not here yet: the marks of text-emphasis, and text that is combined or fitted. }
 unit blink.text_painter;
@@ -24,6 +25,8 @@ type
 var
   { which part of an item somebody has marked, as places in the row of its block. See blink.selection }
   MarkedPart: function(Items: TFragmentItems; Index: LongInt; out Start, Stop: LongInt): Boolean;
+  { the style of ::selection for a text, or nil if the page has none for it. See blink.page_layout }
+  StyleOfMarked: function(Text: TLayoutObject): TComputedStyle;
 
 { is there anything to draw? }
 function IsTextVisible(Item: TFragmentItem): Boolean;
@@ -304,7 +307,7 @@ end;
 
 { the fill and the stroke of all letters }
 procedure DrawLetters(Context: TPaintRecorder; Style: TComputedStyle; const Blobs: TTextBlobs; X, Y: Single;
-  const Looper: TDrawLooper; IsTextClip: Boolean; IsMarked: Boolean = False);
+  const Looper: TDrawLooper; IsTextClip: Boolean; IsMarked: Boolean = False; MarkedStyle: TComputedStyle = nil);
 var
   Fill, Stroke: TColor;
   StrokeWidth: Single;
@@ -325,7 +328,10 @@ begin
     Stroke := ResolveColor(Style.WebkitTextStrokeColor, Style.CurrentColor);
   end;
   if IsMarked then
-    Fill := TColor.FromRGB(255, 255, 255);
+    if MarkedStyle <> nil then
+      Fill := ResolveColor(MarkedStyle.WebkitTextFillColor, MarkedStyle.CurrentColor)
+    else
+      Fill := TColor.FromRGB(255, 255, 255);
   { two passes, of which paint-order can exchange the order }
   for Pass := 0 to 1 do
     if (Pass = 0) xor (not IsTextClip and StrokesFirst(Style)) then
@@ -359,6 +365,7 @@ var
   Decorated: TDecoratedText;
   Lines: TDecorationPainter;
   Marked: TRectF;
+  MarkedStyle: TComputedStyle;
 begin
   Decorated := Default(TDecoratedText);
   Item := Container.Items.Items[ItemIndex];
@@ -389,8 +396,17 @@ begin
   Marked := Default(TRectF);
   if not IsTextClip then
     Marked := MarkedRect(Container, ItemIndex, Line.Left.ToFloat, Line.Over.ToFloat, Line.BlockSize.ToFloat);
+  MarkedStyle := nil;
   if not Marked.IsEmpty then
-    Context.FillRect(Marked, TColor.FromRGB($19, $67, $D2));
+  begin
+    if Assigned(StyleOfMarked) then
+      MarkedStyle := StyleOfMarked(Item.LayoutObject);
+    { the page has its own colours for it; if it only names one of them, the other one is not that of the browser }
+    if MarkedStyle <> nil then
+      Context.FillRect(Marked, ResolveColor(MarkedStyle.BackgroundColor, MarkedStyle.CurrentColor))
+    else
+      Context.FillRect(Marked, TColor.FromRGB($19, $67, $D2));
+  end;
   { the letters stand on the base line }
   Font := Style.Font.PrimaryFont;
   Ascent := 0;
@@ -435,7 +451,7 @@ begin
     Context.Restore;
     Context.Save;
     Context.Clip(Marked);
-    DrawLetters(Context, Style, Blobs, X, Y, nil, IsTextClip, True);
+    DrawLetters(Context, Style, Blobs, X, Y, nil, IsTextClip, True, MarkedStyle);
     Context.Restore;
   end;
   if Lines <> nil then

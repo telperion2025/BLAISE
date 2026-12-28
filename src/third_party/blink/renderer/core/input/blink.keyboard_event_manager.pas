@@ -587,6 +587,10 @@ begin
     if (Inner = nil) or (Inner.Window.Document = nil) then
     begin
       Focus(E, Kind);
+      { One who comes to a field for one line with this key can type something else at once. In a textarea the cursor
+        is where it was. }
+      if (E.HTMLTag = kInputTag) and (E.GetDocument.FocusedElement = E) then
+        SelectAllIn(E);
       Exit;
     end;
     { frames without anything to stop at get the focus themselves }

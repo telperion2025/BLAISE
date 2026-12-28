@@ -400,6 +400,23 @@ begin
   Check(True);
 end;
 
+{ What is marked has the colors of ::selection, or those of the browser. }
+procedure PageScriptTest_SelectionColors;
+const
+  kScript = 'document.open();'#10 +
+    'document.write("<!DOCTYPE html><style>body { margin: 0; font-size: 40px } " + rule + "</style><p><b>text</b>");'#10 +
+    'document.close(); document.querySelector("p").style.margin = 0;'#10 +
+    'getSelection().selectAllChildren(document.querySelector("b")); return "marked";';
+begin
+  ExpectScript('marked', 'const rule = "";'#10 + kScript);
+  EXPECT_EQ(LongWord($FF1967D2), Corner);
+  ExpectScript('marked', 'const rule = "::selection { background: rgb(1, 2, 3) }";'#10 + kScript);
+  EXPECT_EQ(LongWord($FF010203), Corner);
+  { it is that of the paragraph, as there is none for the element with the text }
+  ExpectScript('marked', 'const rule = "p::selection { background: rgb(4, 5, 6) }";'#10 + kScript);
+  EXPECT_EQ(LongWord($FF040506), Corner);
+end;
+
 { Every change of a page gives new styles only to those elements that it can matter for. Here is one of each kind, and
   each time the color of an element that is not the one that has changed itself. }
 procedure PageScriptTest_StylesAfterChanges;
@@ -684,6 +701,7 @@ begin
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
   TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);
   TEST('PageScriptTest', 'KeptPages', PageScriptTest_KeptPages);
+  TEST('PageScriptTest', 'SelectionColors', PageScriptTest_SelectionColors);
   TEST('PageScriptTest', 'StylesAfterChanges', PageScriptTest_StylesAfterChanges);
   TEST('PageScriptTest', 'LayoutInLoop', PageScriptTest_LayoutInLoop);
   TEST('PageScriptTest', 'ModuleScripts', PageScriptTest_ModuleScripts);
