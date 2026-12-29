@@ -216,9 +216,15 @@ end;
 { ---- the tests ---- }
 
 procedure Start(out Child: TPlatformChild);
+var
+  Answer: RawByteString;
 begin
   EXPECT_TRUE(PlatformStartChild(kRole, kShared, Child), 'it cannot be started');
-  EXPECT_EQ('joined ' + IntToStr(kShared), string(Hear(Child.Channel, kPatience)));
+  Answer := Hear(Child.Channel, kPatience);
+  if Answer = '' then
+    if PlatformHasEnded(Child) then Answer := 'ended with ' + IntToHex(Child.ExitCode, 8)
+    else Answer := 'silence';
+  EXPECT_EQ('joined ' + IntToStr(kShared), string(Answer));
 end;
 
 procedure WaitForEnd(var Child: TPlatformChild);

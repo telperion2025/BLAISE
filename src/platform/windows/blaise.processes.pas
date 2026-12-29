@@ -98,7 +98,9 @@ const
   kFirstInstanceOnly = $00080000;
   kRejectRemote = 8;
   kExtendedStartup = $00080000;
-  kNoWindow = $08000000;
+  { It has no window for text. With CREATE_NO_WINDOW Windows would still start a program that belongs to such a window,
+    and the cage has no room for a second one. }
+  kDetached = $00000008;
   kHandleList = $00020002;
   { of a job }
   kUiLimits = 4;
@@ -328,7 +330,7 @@ begin
     begin
       if UpdateProcThreadAttribute(Startup.Attributes, 0, kHandleList, @Given, SizeOf(Given), nil, nil) and
         CreateProcessAsUserW(Locked, PWideChar(Path), PWideChar(Line), nil, nil, True,
-          CREATE_SUSPENDED or kNoWindow or kExtendedStartup, nil, nil, Startup, Info) then
+          CREATE_SUSPENDED or kDetached or kExtendedStartup, nil, nil, Startup, Info) then
       begin
         { Before its first step it is in the cage, and has the token that it begins with. }
         Result := AssignProcessToJobObject(Child.Job, Info.hProcess) and SetThreadToken(@Info.hThread, First) and

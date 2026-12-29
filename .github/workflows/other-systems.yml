@@ -65,8 +65,11 @@ jobs:
         with:
           name: programs
       - run: tar xzf programs.tar.gz
+      - name: Page processes and their cage
+        run: cd ${{ matrix.folder }}; timeout 200 ./unittests ProcessTest
       - name: Unit tests
-        run: cd ${{ matrix.folder }}; code=0; ./unittests > unittests.txt 2>&1 || code=$?; sed '/^ok /d' unittests.txt | sed -n 1,80p; tail -1 unittests.txt; exit $code
+        if: always()
+        run: cd ${{ matrix.folder }}; code=0; timeout 600 ./unittests > unittests.txt 2>&1 || code=$?; sed '/^ok /d' unittests.txt | sed -n 1,80p; tail -1 unittests.txt; exit $code
       - name: The browser
         if: always()
         run: |
