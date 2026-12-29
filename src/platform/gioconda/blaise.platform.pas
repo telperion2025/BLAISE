@@ -210,11 +210,18 @@ begin
   until False;
 end;
 
+var
+  { It stays open, since a page process cannot open it any more once it has given up its rights. }
+  RandomSource: LongInt = -1;
+
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 var h, got: LongInt;
 begin
-  h := fdopen('/dev/random', O_RDONLY);
+  if RandomSource < 0 then RandomSource := fdopen('/dev/random', O_RDONLY);
+  h := RandomSource;
   if h < 0 then Exit(False);
+  { programs that this one starts do not get it }
+  fcntl(h, F_SETFD, FD_CLOEXEC);
   while Size > 0 do
   begin
     got := fdread(h, Buf^, Size);
@@ -225,7 +232,6 @@ begin
     Inc(PByte(Buf), got);
     Dec(Size, got);
   end;
-  fdclose(h);
   Result := Size = 0;
 end;
 

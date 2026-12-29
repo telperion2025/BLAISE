@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install what setup.sh names
-        run: sudo apt-get update -q && sudo apt-get install -qy fpc binutils binutils-aarch64-linux-gnu make curl patch qemu-user-static
+        run: sudo apt-get update -q && sudo apt-get install -qy fpc binutils binutils-aarch64-linux-gnu make curl patch
       - uses: actions/cache@v4
         with:
           path: ~/.blaise-fpc
@@ -30,8 +30,13 @@ jobs:
       - run: tools/setup.sh
       - name: Unit tests on Intel
         run: ./build.sh linux x86_64 && build/linux-x86_64/unittests
-      - name: Unit tests on ARM
-        run: ./build.sh linux aarch64 && qemu-aarch64-static build/linux-aarch64/unittests
+      - name: Compile for ARM
+        run: ./build.sh linux aarch64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64
+          path: build/linux-aarch64/unittests
+          retention-days: 3
       - name: TLS against BoringSSL's own test server
         run: tools/bogo.sh
       - name: Unicode's own tests
@@ -65,3 +70,17 @@ jobs:
         run: ./build.sh linux x86_64 tests/print_ast.pas && tools/syntax.py build/linux-x86_64/print_ast -v
       - name: Are scripts compiled to the bytecode of V8?
         run: ./build.sh linux x86_64 tests/print_bytecode.pas && tools/bytecode.py build/linux-x86_64/print_bytecode -v
+  # On a real processor: an emulator knows nothing of the rules by which page processes lose their rights.
+  linux-arm:
+    needs: linux
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-aarch64
+          path: build/linux-aarch64
+      - name: Unit tests on ARM
+        run: chmod +x build/linux-aarch64/unittests && build/linux-aarch64/unittests

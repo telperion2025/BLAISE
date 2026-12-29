@@ -26,6 +26,7 @@ uses
   media_controls_unittest, media_query_unittest, nine_piece_image_grid_unittest, observer_list_unittest,
   origin_unittest, outline_painter_unittest, page_fonts_unittest, page_scripts_unittest,
   paint_artifact_compositor_unittest, parsing_unittest, pending_layer_unittest, pickle_unittest, platform_unittest,
+  processes_unittest,
   pr_time_unittest, rand_util_unittest, rect_unittest, run_loop_unittest, run_segmenter_unittest,
   safe_numerics_unittest, scanner_unittest, scheme_host_port_unittest, scoped_refptr_unittest, scripts_unittest,
   scrolled_boxes_unittest,
@@ -42,8 +43,11 @@ uses
   xml_document_parser_unittest;
 
 begin
+  { it was started by one of its own tests, as another process }
+  if processes_unittest.RunAsChild then Exit;
   { each unit says which tests it has, and then they run }
   platform_unittest.RegisterTests;
+  processes_unittest.RegisterTests;
   affine_transform_unittest.RegisterTests;
   animation_unittest.RegisterTests;
   scroll_animator_unittest.RegisterTests;

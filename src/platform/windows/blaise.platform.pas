@@ -111,6 +111,10 @@ const
   { Not one, but PlatformPoll takes it: it can be read when somebody has done something with a window. }
   WindowMessages = TPlatformSocket(-2);
 
+{ Makes something that can be used like a connection from the end of a pipe that was opened for overlapped input and
+  output. For blaise.processes. }
+function PlatformSocketOfPipe(Pipe: PtrUInt): TPlatformSocket;
+
 { Begins a connection. With pseWouldBlock it is on its way: once PlatformPoll says that
   it can be written to, PlatformConnected says how it went. A Datagram socket is for
   single packets to and from this one address (UDP), and ready at once. }
@@ -787,6 +791,143 @@ begin
   SocketEvent := WSACreateEvent;
 end;
 
+{ ---- pipes ----
+
+  The channel to a page process is a pipe, since Windows hands these on to other programs without any trouble. A pipe
+  has no way to ask whether something is there. Instead reading and writing go on by themselves with a buffer that
+  belongs to them, and ring the same bell as the sockets when they are done. Numbers below kFirstPipe are pipes. }
+
+const
+  kFirstPipe = -16;
+  { bytes that go at once }
+  kPipeRoom = 65536;
+
+type
+  PPipe = ^TPipe;
+  TPipe = record
+    Handle: THandle;
+    { of the two things that can be under way. Windows writes into them, so they stay where they are }
+    Reading, Writing: TOverlapped;
+    IsReading, IsWriting, HasEnded: Boolean;
+    { what has come, and how much of that was taken }
+    Come, Taken: DWORD;
+    Input, Output: array[0..kPipeRoom - 1] of Byte;
+  end;
+
+var
+  Pipes: array of PPipe;
+
+function PlatformSocketOfPipe(Pipe: PtrUInt): TPlatformSocket;
+var
+  I: LongInt;
+begin
+  NeedSockets;
+  I := 0;
+  while (I < Length(Pipes)) and (Pipes[I] <> nil) do Inc(I);
+  if I = Length(Pipes) then SetLength(Pipes, I + 1);
+  New(Pipes[I]);
+  FillChar(Pipes[I]^, SizeOf(TPipe), 0);
+  Pipes[I]^.Handle := Pipe;
+  Result := kFirstPipe - I;
+end;
+
+{ nil for a socket }
+function PipeOf(Socket: TPlatformSocket): PPipe;
+begin
+  if Socket > kFirstPipe then Exit(nil);
+  Result := Pipes[kFirstPipe - Socket];
+end;
+
+{ Begins to read, if nothing is there that was not taken yet, and looks whether that has brought something. }
+procedure LookAtPipe(P: PPipe);
+var
+  Count: DWORD;
+begin
+  if P^.IsWriting and GetOverlappedResult(P^.Handle, P^.Writing, Count, False) then P^.IsWriting := False
+  else if P^.IsWriting and (GetLastError <> ERROR_IO_INCOMPLETE) then
+  begin
+    P^.IsWriting := False;
+    P^.HasEnded := True;
+  end;
+  if not P^.IsReading and (P^.Come = P^.Taken) and not P^.HasEnded then
+  begin
+    P^.Come := 0;
+    P^.Taken := 0;
+    FillChar(P^.Reading, SizeOf(P^.Reading), 0);
+    P^.Reading.hEvent := SocketEvent;
+    { also if it has something at once, the result is asked for in the same way }
+    if ReadFile(P^.Handle, P^.Input, kPipeRoom, Count, @P^.Reading) or (GetLastError = ERROR_IO_PENDING) then
+      P^.IsReading := True
+    else
+      P^.HasEnded := True;
+  end;
+  if not P^.IsReading then Exit;
+  if GetOverlappedResult(P^.Handle, P^.Reading, Count, False) then
+  begin
+    P^.IsReading := False;
+    P^.Come := Count;
+  end
+  else if GetLastError <> ERROR_IO_INCOMPLETE then
+  begin
+    P^.IsReading := False;
+    P^.HasEnded := True;
+  end;
+end;
+
+function SendToPipe(P: PPipe; From: Pointer; Len: SizeInt; out Done: SizeInt): TPlatformSocketError;
+var
+  Count: DWORD;
+begin
+  Done := 0;
+  LookAtPipe(P);
+  if P^.HasEnded then Exit(pseReset);
+  if P^.IsWriting then Exit(pseWouldBlock);
+  Done := Min(Len, kPipeRoom);
+  Move(From^, P^.Output, Done);
+  FillChar(P^.Writing, SizeOf(P^.Writing), 0);
+  P^.Writing.hEvent := SocketEvent;
+  Result := pseOk;
+  if WriteFile(P^.Handle, P^.Output, Done, Count, @P^.Writing) or (GetLastError = ERROR_IO_PENDING) then
+    P^.IsWriting := True
+  else
+  begin
+    P^.HasEnded := True;
+    Done := 0;
+    Result := pseReset;
+  end;
+end;
+
+function ReceiveFromPipe(P: PPipe; Into: Pointer; MaxLen: SizeInt; out Done: SizeInt): TPlatformSocketError;
+begin
+  LookAtPipe(P);
+  Done := Min(MaxLen, SizeInt(P^.Come) - P^.Taken);
+  if Done > 0 then
+  begin
+    Move(P^.Input[P^.Taken], Into^, Done);
+    Inc(P^.Taken, Done);
+    Exit(pseOk);
+  end;
+  { nothing and no error: the other side has gone }
+  if P^.HasEnded then Result := pseOk else Result := pseWouldBlock;
+end;
+
+procedure ClosePipe(Socket: TPlatformSocket);
+var
+  P: PPipe;
+  Count: DWORD;
+begin
+  P := PipeOf(Socket);
+  { what was written last still has to arrive, but nobody waits for ever for that }
+  if P^.IsWriting and (P^.Handle <> 0) and not GetOverlappedResult(P^.Handle, P^.Writing, Count, False) then Sleep(10);
+  CancelIoEx(P^.Handle, nil);
+  { Windows may write into the record until this is over }
+  if P^.IsReading then GetOverlappedResult(P^.Handle, P^.Reading, Count, True);
+  if P^.IsWriting then GetOverlappedResult(P^.Handle, P^.Writing, Count, True);
+  CloseHandle(P^.Handle);
+  Dispose(P);
+  Pipes[kFirstPipe - Socket] := nil;
+end;
+
 function SocketError(Error: LongInt): TPlatformSocketError;
 begin
   case Error of
@@ -861,6 +1002,7 @@ end;
 
 function PlatformSend(Socket: TPlatformSocket; P: Pointer; Len: SizeInt; out Done: SizeInt): TPlatformSocketError;
 begin
+  if Socket <= kFirstPipe then Exit(SendToPipe(PipeOf(Socket), P, Len, Done));
   Done := WsSend(Socket, P, Min(Len, 1 shl 30), 0);
   if Done >= 0 then Exit(pseOk);
   Done := 0;
@@ -869,6 +1011,7 @@ end;
 
 function PlatformReceive(Socket: TPlatformSocket; P: Pointer; MaxLen: SizeInt; out Done: SizeInt): TPlatformSocketError;
 begin
+  if Socket <= kFirstPipe then Exit(ReceiveFromPipe(PipeOf(Socket), P, MaxLen, Done));
   Done := WsReceive(Socket, P, Min(MaxLen, 1 shl 30), 0);
   if Done >= 0 then Exit(pseOk);
   Done := 0;
@@ -888,7 +1031,8 @@ end;
 
 procedure PlatformCloseSocket(var Socket: TPlatformSocket);
 begin
-  if Socket <> NoSocket then WsClose(Socket);
+  if Socket <= kFirstPipe then ClosePipe(Socket)
+  else if Socket <> NoSocket then WsClose(Socket);
   Socket := NoSocket;
 end;
 
@@ -900,6 +1044,7 @@ var
   Room: array[0..2] of array of TSocketHandle;
   I, Total: SizeInt;
   Which: LongInt;
+  Pipe: PPipe;
 
   procedure Add(Which: LongInt; Socket: TPlatformSocket);
   begin
@@ -933,6 +1078,14 @@ begin
       Sockets[I].CanRead := Sockets[I].WantRead and (GetQueueStatus(QS_ALLINPUT) shr 16 <> 0);
       Result := Result or Sockets[I].CanRead;
     end
+    else if Sockets[I].Socket <= kFirstPipe then
+    begin
+      Pipe := PipeOf(Sockets[I].Socket);
+      LookAtPipe(Pipe);
+      Sockets[I].CanRead := Sockets[I].WantRead and (Pipe^.HasEnded or (Pipe^.Come > Pipe^.Taken));
+      Sockets[I].CanWrite := Sockets[I].WantWrite and (Pipe^.HasEnded or not Pipe^.IsWriting);
+      Result := Result or Sockets[I].CanRead or Sockets[I].CanWrite;
+    end
     else if Sockets[I].WantRead or Sockets[I].WantWrite then
     begin
       if Sockets[I].WantRead then Add(0, Sockets[I].Socket);
@@ -945,7 +1098,7 @@ begin
   if (Total = 0) or (WsSelect(0, Pointer(Room[0]), Pointer(Room[1]), Pointer(Room[2]), kNoTime) <= 0) then Exit;
   Result := True;
   for I := 0 to High(Sockets) do
-    if Sockets[I].Socket <> WindowMessages then
+    if Sockets[I].Socket > WindowMessages then
     begin
       Sockets[I].CanRead := Sockets[I].WantRead and (IsIn(0, Sockets[I].Socket) or IsIn(2, Sockets[I].Socket));
       Sockets[I].CanWrite := Sockets[I].WantWrite and (IsIn(1, Sockets[I].Socket) or IsIn(2, Sockets[I].Socket));
@@ -969,11 +1122,15 @@ begin
   Until_ := PlatformMicros + Micros;
   Windows_ := 0;
   repeat
+    { To begin to read from a pipe makes the bell silent, so that comes before all else: it could have rung for another
+      one. }
+    for I := 0 to High(Sockets) do
+      if Sockets[I].Socket <= kFirstPipe then LookAtPipe(PipeOf(Sockets[I].Socket));
     { before they are asked, so that nothing can come in between }
     ResetEvent(SocketEvent);
     for I := 0 to High(Sockets) do
       if Sockets[I].Socket = WindowMessages then Windows_ := QS_ALLINPUT
-      else if Micros <> 0 then
+      else if (Micros <> 0) and (Sockets[I].Socket > kFirstPipe) then
       begin
         Events := 0;
         if Sockets[I].WantRead then Events := FD_READ or FD_ACCEPT or FD_CLOSE;
@@ -997,7 +1154,7 @@ begin
   if Micros = 0 then Exit;
   { they do not ring any more. This leaves them as they were otherwise }
   for I := 0 to High(Sockets) do
-    if Sockets[I].Socket <> WindowMessages then WSAEventSelect(Sockets[I].Socket, 0, 0);
+    if Sockets[I].Socket > WindowMessages then WSAEventSelect(Sockets[I].Socket, 0, 0);
 end;
 
 function PlatformListen(var Port: Word; out Socket: TPlatformSocket): Boolean;

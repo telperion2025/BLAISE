@@ -15,12 +15,19 @@ begin
   repeat t := Rest until (fpNanoSleep(@t, @Rest) = 0) or (fpGetErrno <> ESysEINTR);
 end;
 
+var
+  { It stays open, since a page process cannot open it any more once it has given up its rights. }
+  RandomSource: cint = -1;
+
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 var h: cint; got: TSSize;
 begin
   { the kernel's own source, which never makes anyone wait }
-  h := fpOpen('/dev/urandom', O_RDONLY);
+  if RandomSource < 0 then RandomSource := fpOpen('/dev/urandom', O_RDONLY);
+  h := RandomSource;
   if h < 0 then Exit(False);
+  { programs that this one starts do not get it }
+  fpFcntl(h, F_SETFD, 1);
   while Size > 0 do
   begin
     got := fpRead(h, PChar(Buf), Size);
@@ -31,7 +38,6 @@ begin
     Inc(PByte(Buf), got);
     Dec(Size, got);
   end;
-  fpClose(h);
   Result := Size = 0;
 end;
 

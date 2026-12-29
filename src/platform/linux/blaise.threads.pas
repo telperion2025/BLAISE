@@ -19,16 +19,22 @@ unit blaise.threads;
 
 interface
 
+uses
+  Linux;
+
+const
+  { With these the kernel makes a thread and not a process: the same memory, files, folder and signals, and one process
+    for all who look from outside. }
+  kFlagsOfThreads = CLONE_VM or CLONE_FS or CLONE_FILES or CLONE_SIGHAND or $00010000 or $00040000;
+
 implementation
 
 uses
-  BaseUnix, Syscall, Linux;
+  BaseUnix, Syscall;
 
 const
   FUTEX_WAIT_PRIVATE = 128;
   FUTEX_WAKE_PRIVATE = 129;
-  { the same memory, files, folder and signals, and one process for all who look from outside }
-  kSharesAll = CLONE_VM or CLONE_FS or CLONE_FILES or CLONE_SIGHAND or $00010000 or $00040000;
   kPage = 4096;
 
 type
@@ -193,7 +199,7 @@ begin
     Exit;
   end;
   fpMProtect(T^.Stack, kPage, PROT_NONE);
-  Child := clone(TCloneFunc(@Run), PByte(T^.Stack) + StackSize + kPage, kSharesAll, T);
+  Child := clone(TCloneFunc(@Run), PByte(T^.Stack) + StackSize + kPage, kFlagsOfThreads, T);
   if Child <= 0 then
   begin
     fpMUnmap(T^.Stack, StackSize + kPage);
