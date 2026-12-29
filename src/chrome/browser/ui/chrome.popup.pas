@@ -62,6 +62,8 @@ type
     constructor CreateQuestion(Kind: TQuestionKind; const Title, Text, Fallback, Yes, No: UnicodeString);
     { a line of text that nobody can press }
     constructor CreateNote(const Text: UnicodeString);
+    { a text in place of a page. See PlaceOver }
+    constructor CreateNotice(const Title, Text: UnicodeString);
     { a month, whose days can be chosen. Chosen is the day with a mark, or 0 }
     constructor CreateMonth(Year, Month, Chosen: LongInt);
     { a line for what is looked for in the page }
@@ -73,6 +75,8 @@ type
     procedure PlaceAtTop(const Bounds: TRect);
     { in the lower left corner }
     procedure PlaceAtBottom(const Bounds: TRect);
+    { all of it }
+    procedure PlaceOver(const Bounds: TRect);
     { in the upper right corner }
     procedure PlaceInCorner(const Bounds: TRect);
     { of CreateFind: how many there are, and which one is marked. Nothing is said if nothing was looked for }
@@ -122,6 +126,9 @@ const
   kNoteStyle: UnicodeString =
     'html,body{overflow:hidden}#all{padding:3px 8px;background:#f1f3f4;border-color:#dadce0;color:#3c4043;font-size:12px;' +
     'white-space:nowrap;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:top}';
+  kNoticeStyle: UnicodeString =
+    'body{background:#fff}#all{border:none;padding:18vh 24px 0;text-align:center;color:#3c4043}' +
+    'h1{font-size:22px;font-weight:500;margin:0 0 12px}p{font-size:14px;margin:0 auto;max-width:460px;line-height:1.5}';
   kFindStyle: UnicodeString =
     'html,body{overflow:hidden}#all{display:inline-flex;align-items:center;gap:4px;padding:8px;min-width:0;' +
     'border-top:none;border-radius:0 0 8px 8px}input{width:200px;border:none;outline:none;font:14px system-ui,sans-serif}' +
@@ -221,6 +228,11 @@ end;
 constructor TPopup.CreateNote(const Text: UnicodeString);
 begin
   Make(kNoteStyle, EscapedForHTML(Text));
+end;
+
+constructor TPopup.CreateNotice(const Title, Text: UnicodeString);
+begin
+  Make(kNoticeStyle, '<h1>' + EscapedForHTML(Title) + '</h1><p>' + EscapedForHTML(Text) + '</p>');
 end;
 
 constructor TPopup.CreateMonth(Year, Month, Chosen: LongInt);
@@ -468,6 +480,12 @@ end;
 function TPopup.Text: UnicodeString;
 begin
   if FInput = nil then Result := '' else Result := FInput.Value;
+end;
+
+procedure TPopup.PlaceOver(const Bounds: TRect);
+begin
+  FArea := Bounds;
+  FWidget.Resize(Bounds.Width, Bounds.Height);
 end;
 
 procedure TPopup.PlaceAtBottom(const Bounds: TRect);

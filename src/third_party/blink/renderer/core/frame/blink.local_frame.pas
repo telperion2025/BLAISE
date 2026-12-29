@@ -188,6 +188,20 @@ type
     kLink, kForm,
     kReplace, kReload, kTraverse);
 
+  { A place in the history of a page as another process can keep it. If the process of the page ends, the next one gets
+    it back. Frames within the page are not in it: they show again what their elements say }
+  TSavedPlace = record
+    Request: TFetchRequest;
+    Url, Referrer: UnicodeString;
+    { what pushState or replaceState have left, as JSON. '' for null }
+    State: UnicodeString;
+    HasScroll: Boolean;
+    ScrollX, ScrollY: Double;
+    IsManual, HasName: Boolean;
+    Name: UnicodeString;
+  end;
+  TSavedPlaces = array of TSavedPlace;
+
   { a place for a page: the window of the browser, or a part of another page }
   TFrame = class(TGarbageCollected)
   private
@@ -250,6 +264,11 @@ type
     IsInBackground: Boolean;
     { what it showed when that page was left. Its first navigation leads there }
     Restores: THistoryItem;
+    { In a page process. By which number the browser knows it; 0 for one within another. How many places the history of
+      the tab has before the first and after the last one here, which are pages of other processes. And whether one of
+      those is shown now, so that this one rests: see Park }
+    Id, PlacesBefore, PlacesAfter: LongInt;
+    IsParked: Boolean;
     { it begins with about:blank }
     constructor Create(AParent: TFrame; AOwner: TElement; const AName: UnicodeString; const BaseUrl: UnicodeString =
       '');
@@ -258,6 +277,19 @@ type
     procedure Navigate(const Url: TGURL; Kind: TNavigationKind = TNavigationKind.kPush; Source: TDOMWindow = nil);
       overload;
     procedure Navigate(const Request: TFetchRequest; Kind: TNavigationKind; Source: TDOMWindow); overload;
+    { The answer is there already: another process has asked for this page. Flags: what it may not do }
+    procedure ShowAnswer(const Request: TFetchRequest; const Answer: TFetched; Flags: TSandbox);
+    { A page of another process takes the place of this one. The page goes as if it had been left, and may be kept for
+      coming back. Places: how many entries of the history stay, or -1 for all. Whoever holds this window still has it:
+      it is empty then, and belongs to nobody }
+    procedure Park(Places: LongInt);
+    { goes back to that entry }
+    procedure Unpark(Index: LongInt);
+    { all places of its history }
+    function SavePlaces: TSavedPlaces;
+    { For a new frame: gives it that history, and goes to one of its places. Error: it is not loaded, but a page says
+      what has happened, until somebody loads it again }
+    procedure RestorePlaces(const Places: TSavedPlaces; Index, Error: LongInt);
     { of srcdoc }
     procedure NavigateToText(const Text: UnicodeString; Source: TDOMWindow; Kind: TNavigationKind);
     procedure StopLoading;
@@ -303,6 +335,10 @@ var
   RunDeferred: function(Window: TDOMWindow): Boolean;
   { of javascript: addresses. False if it has no text }
   RunScriptUrl: function(Window: TDOMWindow; const Text: UnicodeString; out Answer: UnicodeString): Boolean;
+  { In a page process. NewPage has made one: it gets a number, and the browser hears of it. }
+  PageIsMade: procedure(Frame: TFrame);
+  { in a page process: a script wants to go so far from here that the page is one of another process }
+  GoesBeyond: procedure(Frame: TFrame; Delta: LongInt);
   { a frame has a new window: the units that keep something for each window prepare it }
   WindowIsMade: procedure(Window: TDOMWindow);
   { the event load of a page has been }
@@ -322,6 +358,9 @@ var
 
 { what an attribute or a header sandbox takes away }
 function ParseSandbox(const Text: UnicodeString): TSandbox;
+{ as a number, one bit for each flag, for another process; and back }
+function NumberOfSandbox(const Flags: TSandbox): LongInt;
+function SandboxOfNumber(Number: LongInt): TSandbox;
 { of the element of a frame }
 function SandboxOf(Element: TElement): TSandbox;
 { may this one send another page into Target? }
@@ -380,7 +419,7 @@ implementation
 
 uses
   v8.bootstrapper, v8.isolate, v8.roots, v8.js_objects, url.origin, net.cookie_monster,
-  base.strings.string_view, blink.structured_clone,
+  base.strings.string_view, v8.builtins_json, v8.string_, blink.structured_clone,
   blink.idl,
   blink.atomic_string,
   blink.qualified_name, blink.html_tokenizer, blink.text_resource_decoder, blink.xml_document_parser, blink.reflection,
@@ -1086,6 +1125,8 @@ begin
     Result.Window.ReferrerPolicy := Opener.Window.ReferrerPolicy;
   end;
   Insert(Result, Pages.Obj.Frames, Length(Pages.Obj.Frames));
+  if Assigned(PageIsMade) then
+    PageIsMade(Result);
 end;
 
 { --- TFrame --- }
@@ -1197,6 +1238,25 @@ begin
 end;
 
 { --- what a page may do --- }
+
+function NumberOfSandbox(const Flags: TSandbox): LongInt;
+var
+  Flag: TSandboxFlag;
+begin
+  Result := 0;
+  for Flag in Flags do
+    Result := Result or 1 shl Ord(Flag);
+end;
+
+function SandboxOfNumber(Number: LongInt): TSandbox;
+var
+  Flag: TSandboxFlag;
+begin
+  Result := [];
+  for Flag := Low(TSandboxFlag) to High(TSandboxFlag) do
+    if Number and (1 shl Ord(Flag)) <> 0 then
+      Include(Result, Flag);
+end;
 
 { Everything is forbidden at first, and each word that is known takes one thing back. Unknown words are passed over. }
 function ParseSandbox(const Text: UnicodeString): TSandbox;
@@ -1745,10 +1805,15 @@ begin
     must not be the very page that is wanted now. }
   Page := TKeptPage(AItem.Kept);
   AItem.Kept := nil;
-  if not Window.IsOfError and Assigned(SaveScroll) then
-    SaveScroll(Window, Item);
-  StaysHere := MayBeKept;
-  Unload(Self, StaysHere);
+  StaysHere := False;
+  { in a frame that rests there is nothing now }
+  if not Window.IsInitial then
+  begin
+    if not Window.IsOfError and Assigned(SaveScroll) then
+      SaveScroll(Window, Item);
+    StaysHere := MayBeKept;
+    Unload(Self, StaysHere);
+  end;
   if IsClosed then
     Exit;
   if StaysHere then
@@ -1773,6 +1838,159 @@ begin
     Name := Item.Name;
   SetKept(Window, False);
   SetAllKept(Self, False);
+end;
+
+procedure TFrame.Park(Places: LongInt);
+var
+  Old: TDOMWindow;
+  StaysHere: Boolean;
+begin
+  if IsClosed or IsParked then
+    Exit;
+  StopLoading;
+  Old := Window;
+  StaysHere := False;
+  if not Old.IsInitial then
+  begin
+    if not Old.IsOfError and Assigned(SaveScroll) then
+      SaveScroll(Old, Item);
+    { a place that does not stay needs no page }
+    StaysHere := MayBeKept and ((Places < 0) or (Places > History.Index));
+    Unload(Self, StaysHere);
+    if IsClosed then
+      Exit;
+  end;
+  if StaysHere then
+    Keep
+  else
+    DropChildren(Self);
+  if Old.Parser <> nil then
+    Old.Parser.Stop;
+  Old.Parser := nil;
+  Old.Frame := nil;
+  IsParked := True;
+  History.Pending := -1;
+  if (Places >= 0) and (Places < History.Count) then
+    SetLength(History.Entries, Places);
+  NewWindow(GURL(UnicodeString('about:blank')), False);
+  Window.Origin := 'null';
+  Window.IsInitial := True;
+  Window.Sandbox := Sandbox;
+  ParseHTMLInto('', Window.Document, True);
+  Window.Parser := nil;
+  Window.Stage := TLoadStage.kLoaded;
+  Window.ReadyState := TReadyState.kComplete;
+  Window.IsLoadDone := True;
+end;
+
+procedure TFrame.Unpark(Index: LongInt);
+begin
+  if IsClosed or not IsParked or (Index < 0) or (Index >= History.Count) then
+    Exit;
+  IsParked := False;
+  { the index moves when the page is there, as always }
+  History.Index := Index;
+  History.Pending := Index;
+  Item := History.Entries[Index].Item;
+  if Item.Kept <> nil then
+    Revive(Item)
+  else
+    GoTo_(Item, TNavigationKind.kTraverse);
+end;
+
+function TFrame.SavePlaces: TSavedPlaces;
+var
+  I: LongInt;
+  Place: THistoryItem;
+  Text: TTagged;
+  IsText: Boolean;
+
+  { what JSON cannot say is lost, and what has no text at all becomes null }
+  procedure Write_;
+  begin
+    Text := StringifyJSON(Place.State, UndefinedValue, UndefinedValue);
+  end;
+
+begin
+  { it is noted only when somebody goes elsewhere }
+  if not Window.IsInitial and not Window.IsOfError and Assigned(SaveScroll) then
+    SaveScroll(Window, Item);
+  Result := nil;
+  SetLength(Result, History.Count);
+  for I := 0 to High(Result) do
+  begin
+    Place := History.Entries[I].Item;
+    Result[I].Request := TPageSource(Place.Source).Request;
+    Result[I].Referrer := TPageSource(Place.Source).Referrer;
+    Result[I].Url := UrlText(Place.Url);
+    Result[I].HasScroll := Place.HasScroll;
+    Result[I].ScrollX := Place.ScrollX;
+    Result[I].ScrollY := Place.ScrollY;
+    Result[I].IsManual := Place.IsManual;
+    Result[I].HasName := Place.HasName;
+    Result[I].Name := Place.Name;
+    Result[I].State := '';
+    if Place.State = NullValue then
+      Continue;
+    if StoreOfStates.Obj = nil then
+      IsText := RunInRealm(Window.Realm, Write_)
+    else
+      IsText := RunInRealm(StoreOfStates.Obj, Write_);
+    if IsText and IsString(Text) then
+      Result[I].State := ToUnicodeString(Text);
+  end;
+end;
+
+procedure TFrame.RestorePlaces(const Places: TSavedPlaces; Index, Error: LongInt);
+var
+  I: LongInt;
+  Made: THistoryItem;
+  Source: TPageSource;
+  State: TTagged;
+
+  procedure Read_;
+  begin
+    State := ParseJSON(NewText(Places[I].State));
+  end;
+
+begin
+  if IsClosed or not Window.IsInitial or (Index < 0) or (Index > High(Places)) then
+    Exit;
+  if StoreOfStates.Obj = nil then
+    StoreOfStates.Obj := TRealm.Create(TScriptWrappable.Create, 0, True);
+  for I := 0 to High(Places) do
+  begin
+    Source := TPageSource.Create;
+    Source.Request := Places[I].Request;
+    Source.Referrer := Places[I].Referrer;
+    State := NullValue;
+    if (Places[I].State <> '') and not RunInRealm(StoreOfStates.Obj, Read_) then
+      State := NullValue;
+    Made := THistoryItem.Create(GURL(Places[I].Url), State, Source);
+    Made.HasScroll := Places[I].HasScroll;
+    Made.ScrollX := Places[I].ScrollX;
+    Made.ScrollY := Places[I].ScrollY;
+    Made.IsManual := Places[I].IsManual;
+    Made.HasName := Places[I].HasName;
+    Made.Name := Places[I].Name;
+    if I = 0 then
+      History := TSessionHistory.Create(Made)
+    else
+    begin
+      SetLength(History.Entries, I + 1);
+      History.Entries[I] := THistoryNode.Create('', Made);
+    end;
+  end;
+  IsParked := True;
+  if Error = 0 then
+  begin
+    Unpark(Index);
+    Exit;
+  end;
+  IsParked := False;
+  History.Index := Index;
+  Item := History.Entries[Index].Item;
+  GiveUp(Error);
 end;
 
 { A header may have several words, so that old browsers find one that they know. The last one that is known counts. }
@@ -1959,9 +2177,9 @@ begin
   ReadPage(Window, Answer);
 end;
 
-{ Fires beforeunload in the page and in all within it. A listener may take the frame away. It may also want the person to
-  be asked whether to leave. That only happens if the person has ever done something in the page, and only once, however
-  many frames want it. }
+{ Fires beforeunload in the page and in all within it. A listener may take the frame away. It may also want the person
+  to be asked whether to leave. That only happens if the person has ever done something in the page, and only once,
+  however many frames want it. }
 function TFrame.WarnOfEnd: Boolean;
 var
   Stays, WasAsked: Boolean;
@@ -2288,6 +2506,12 @@ begin
     T.Request.Cache := TFetchCache.kForceCache;
   T.Frame := Frame;
   T.FrameSandbox := Frame.Sandbox;
+  if Frame.Parent = nil then
+  begin
+    T.Request.Frame := Frame.Id;
+    T.Request.Kind := Ord(T.Kind);
+    T.Request.Sandbox := NumberOfSandbox(T.FrameSandbox);
+  end;
   if Source <> nil then
   begin
     T.HasNoScripts := not Source.MayRunScripts;
@@ -2387,6 +2611,28 @@ begin
     T.HasWarned := True;
   end;
   Start(Self, T, Source);
+end;
+
+procedure TFrame.ShowAnswer(const Request: TFetchRequest; const Answer: TFetched; Flags: TSandbox);
+var
+  T: TNavigateTask;
+begin
+  if IsClosed then
+    Exit;
+  StopLoading;
+  T := TNavigateTask.Create;
+  T.Request := Request;
+  T.Kind := TNavigationKind.kReplace;
+  { the page before it, in the other process, was asked already }
+  T.HasWarned := True;
+  T.IsWaiting := True;
+  T.Late := Answer;
+  T.Referrer := UnicodeString(ReferrerFor(Request.Url, Request.Referrer, Request.ReferrerPolicy));
+  T.Frame := Self;
+  Sandbox := Flags;
+  T.FrameSandbox := Flags;
+  FNavigation := T;
+  PostTask(T);
 end;
 
 { The attribute srcdoc. It is like a navigation, but the text is there already. }
@@ -2666,7 +2912,13 @@ begin
     Index := History.Index;
   Inc(Index, Delta);
   if (Index < 0) or (Index >= History.Count) then
+  begin
+    { the place is in another process }
+    if (Index >= -PlacesBefore) and (Index < History.Count + PlacesAfter) and Assigned(GoesBeyond) and
+      ((Self = Top) or not (TSandboxFlag.kTopNavigation in Window.Sandbox)) then
+      GoesBeyond(Top, Index - History.Index);
     Exit;
+  end;
   { from a sandbox one does not move what is around it }
   if (Self <> Top) and (TSandboxFlag.kTopNavigation in Window.Sandbox) and
     ConcernsOthers(Top, History.Entries[Index]) then

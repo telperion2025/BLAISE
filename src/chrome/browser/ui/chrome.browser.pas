@@ -3,8 +3,10 @@
   views/frame/browser_view.*. Copyright 2012 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
   licence, see LICENSE.
 
-  All happens in one queue of tasks, that of the pages. While it waits for the network or for the time of the next task,
-  it also waits for the window, and what somebody does there becomes a task too. }
+  The pages themselves are in other processes, see content.web_contents. The browser gets their pictures, and tells them
+  what somebody does with the mouse and the keyboard. Only the toolbar and what lies on a page, such as a menu, are made
+  here, with the same means as a page. All happens in one queue of tasks. While it waits for the network, for the pages
+  or for the time of the next task, it also waits for the window, and what somebody does there becomes a task too. }
 unit chrome.browser;
 
 {$mode delphi}{$H+}
@@ -12,34 +14,27 @@ unit chrome.browser;
 interface
 
 uses
-  gfx.geometry, skia.pixmap, skia.rect, ui.platform_window, blink.heap, blink.event_loop, blink.local_frame,
-  blink.text_finder, blink.undo_stack, blink.web_frame_widget, chrome.toolbar, chrome.popup,
-  blink.dom, blink.form_state;
+  gfx.geometry, skia.pixmap, skia.rect, ui.platform_window, blink.heap, blink.event_loop, blink.text_finder,
+  blink.web_frame_widget, chrome.popup, chrome.popup_contents, chrome.toolbar, content.page_host,
+  content.page_messages, content.web_contents;
 
 type
-  { what the popup that is open is for }
-  TPopupPurpose = (kForNothing, kForList, kForMenu, kForColor, kForDay, kForFind);
+  { What the popup that is open is for. A page asks for all but the last three }
+  TPopupPurpose = (kForNothing, kForList, kForMenu, kForColor, kForDay, kForFiles, kForAnswer, kForFind, kForForget);
 
-  { one page of the browser }
-  TTab = class(TGarbageCollected)
-  public
-    Widget: TWebFrameWidget;
-    { an address that is still on its way, as it was asked for }
-    Asked: UnicodeString;
-    { of its small picture, looked for once for each document }
-    Icon: UnicodeString;
-    IconOf: TDOMWindow;
-    { the page was thrown away because memory was short, and is loaded again when somebody wants to see it }
-    IsDiscarded: Boolean;
-    { what it was called }
-    OldTitle: UnicodeString;
-    { which selection of a tab it was that showed this one last, counted from the beginning }
-    Shown: LongInt;
-    procedure Trace(Visitor: TVisitor); override;
-    function IsLoading: Boolean;
-    function Title: UnicodeString;
-    function Address: UnicodeString;
-    procedure FindIcon;
+  { a part of the window that gets what the mouse does }
+  TWindowPart = (kNoPart, kOnToolbar, kOnPage, kOnPopup);
+
+  { one tab of the window }
+  TTab = record
+    Contents: TWebContents;
+    { its small picture as the page has sent it, and as an address for the toolbar }
+    Icon: RawByteString;
+    IconUrl: UnicodeString;
+    { it could not be thrown away when memory was short }
+    HasRefused: Boolean;
+    { it is to go as soon as nothing is being done with it }
+    IsClosing: Boolean;
   end;
 
   TBrowser = class(TGarbageCollected)
@@ -47,10 +42,13 @@ type
     FWindow: TPlatformWindow;
     { what has come from it and was not looked at yet }
     FEvents: array of TWindowEvent;
-    { all that is seen in the window, and the parts of it }
-    FPixels: TSkBitmap;
+    { The toolbar and the page, without what lies on them. If something does, FOver is what is seen: the page with that
+      }
+    FPixels, FOver: TSkBitmap;
+    { something in it is new, and the window does not show it yet }
+    FIsPageNew: Boolean;
     { Everything below here is measured in the pixels of a style sheet, of which each has FScale pixels of the screen.
-      Only FPixels and FWindow are in pixels of the screen. }
+      Only FPixels, FOver and FWindow are in pixels of the screen. }
     FScale: Double;
     FWidth, FHeight: LongInt;
     { how much larger than usual the pages of a host are shown. A host with nothing special is not in it }
@@ -66,15 +64,18 @@ type
     { of a dead key, waiting for the letter that it goes onto, or #0 }
     FAccent: WideChar;
     { from where the mouse went down until it goes up again all of it belongs to that part }
-    FPressed: TWebFrameWidget;
+    FPressed: TWindowPart;
+    { which part it was over the last time }
+    FMouseIn: TWindowPart;
     FCursor: TWindowCursor;
-    { what LoadingState was when the toolbar was told last }
-    FShownLoading: QWord;
+    { the toolbar does not show yet what is new in a tab }
+    FHasNews: Boolean;
     { how many times a tab was selected }
     FSelections: LongInt;
-    { WatchMemory looks again after this many collections, or at this time }
-    FCollections: LongInt;
+    { when WatchMemory looks again }
     FLooksAgainAt: Int64;
+    { what pages were asked to forget: see TToPage.kForget }
+    FForgets: LongInt;
     FTitle: UnicodeString;
     { a task that takes the events of the window or draws is on its way }
     FHasTask: Boolean;
@@ -85,14 +86,20 @@ type
     { how long drawing took the last time }
     FTook: Int64;
     FIsClosed: Boolean;
-    { what lies on top of the page, or nil. FOwner is the element that it belongs to }
+    { what lies on top of the page, or nil. Its answer goes to FAsker, which is the place of a page }
     FPopup: TPopup;
     FPurpose: TPopupPurpose;
-    FOwner: TElement;
+    FAsker: TPagePlace;
+    FQuestion: TPageQuestion;
+    { of the chooser for files: the folder that is shown, and what is chosen so far }
+    FFolder: RawByteString;
+    FChosen: array of RawByteString;
+    { what the page says that the tab shows has ended }
+    FNotice: TPopup;
     { what was looked for last }
     FWanted: UnicodeString;
-    { the month that is shown }
-    FYear, FMonth: Word;
+    { the month that is shown, and the day of the page }
+    FYear, FMonth: LongInt;
     { a line at the lower edge: where a link leads, or what has just happened, which stays until FNoteUntil }
     FNote: TPopup;
     FNoteText, FNews: UnicodeString;
@@ -105,11 +112,15 @@ type
     { makes the page that is seen larger, or smaller, or as usual with 0 }
     procedure ChangeZoom(Steps: LongInt);
     { gives the page the size that was chosen for its host }
-    procedure FindZoom(Widget: TWebFrameWidget);
+    procedure FindZoom(Tab: TWebContents);
+    { how much room it has }
+    function ViewWith(Zoom: Double): TPageView;
     { without the toolbar }
     function PageArea: TRect;
-    procedure ShowPopup(Popup: TPopup; Purpose: TPopupPurpose; Owner: TElement);
+    procedure ShowPopup(Popup: TPopup; Purpose: TPopupPurpose);
     procedure ClosePopup;
+    { an area of the page in the window }
+    function InWindow(const Area: TRect): TRect;
     { somebody has chosen something in it, or has closed it }
     procedure FinishPopup;
     procedure ShowMonth;
@@ -119,15 +130,21 @@ type
     procedure Find(Way: TFindWay);
     { a key while that line is open }
     procedure TakeFindKey(const Event: TWindowEvent);
-    procedure DoMenu(const Command: UnicodeString; Target: TElement);
-    { shows it and waits for the answer. All else has to wait too }
-    procedure Ask(Popup: TPopup);
-    procedure ChooseFile(Input: THTMLInputElement);
+    procedure DoMenu(const Command: UnicodeString);
+    { shows a folder to choose a file from. If the field takes several, the list stays until all are chosen }
+    procedure ShowFolder;
+    { something in it was chosen }
+    procedure TakeFile(const Name: UnicodeString);
+    procedure GiveFiles;
+    { alert and the like: shows what the page of this tab asks, if it does }
+    procedure ShowQuestion;
     { keeps the line at the lower edge as it should be }
     procedure UpdateNote;
     { says that for some seconds }
     procedure Announce(const Text: UnicodeString);
-    function Page: TWebFrameWidget;
+    function Page: TWebContents;
+    function IndexOf(Tab: TWebContents): LongInt;
+    procedure Insert_(Tab: TWebContents; Index: LongInt);
     procedure Layout;
     procedure ReadWindow;
     procedure WhileHeld;
@@ -137,10 +154,9 @@ type
     { a key that means something for the browser itself. False: it is for the page }
     function TakeShortcut(const Event: TWindowEvent): Boolean;
     procedure Obey(Command: TToolbarCommand; Number: LongInt; const Text: UnicodeString);
-    procedure LookForPages;
+    { those that have closed }
+    procedure RemoveTabs;
     procedure ShowState;
-    { a number that is another one as soon as a tab begins or ends to load }
-    function LoadingState: QWord;
     procedure Paint;
     procedure Step;
     { how long to wait for the next time to draw. -1: for ever }
@@ -151,6 +167,14 @@ type
     procedure ShowCaret;
     procedure Blink;
     procedure ToPage;
+    { what the tabs say }
+    procedure TabChanged(Tab: TWebContents);
+    procedure TabArrived(Tab: TWebContents);
+    procedure TabPainted(Tab: TWebContents; const Picture: TSkPixmap);
+    procedure TabChoice(Tab: TWebContents; const Question: TPageQuestion);
+    procedure TabAsks(Tab: TWebContents);
+    procedure TabFound(Tab: TWebContents; Index, Count: LongInt);
+    procedure TabClosed(Tab: TWebContents);
     { how long nothing has to be done }
     function TimeToStep: Int64;
   public
@@ -171,22 +195,20 @@ type
 implementation
 
 uses
-  Math, SysUtils, base.strings.string_view, blaise.platform, chrome.downloads, chrome.popup_contents,
-    chrome.download_manager, chrome.profile,
-    ui.keycode_converter, url.gurl,
-  blink.blob, blink.control_mouse, blink.element_geometry, blink.event_handler, blink.scroll_animator,
-  blink.form_controls,
-  blink.keyboard_event_manager, blink.selection, blink.session_history, net.stream_socket, network.url_loader,
-  components.autocomplete_input, components.localized_error, blink.atomic_string, blink.autofocus,
-  blink.clipboard_commands, blink.core_initializer, net.net_errors, v8.compilation_cache, v8.heap,
-  blink.dom_window, blink.fetcher, blink.focus_controller, blink.fragment_painter, blink.names, blink.qualified_name,
-  blink.reflection, blink.scrollbar, blink.string_functions, blink.unified_heap;
+  Math, SysUtils, base.base64, base.strings.string_view, blaise.platform, url.gurl, net.net_errors, net.stream_socket,
+  network.url_loader, ui.keycode_converter, blink.autofocus, blink.clipboard_commands, blink.core_initializer,
+  blink.dom, blink.focus_controller, blink.form_controls, blink.fragment_painter, blink.image_encoder,
+  blink.local_frame, blink.scrollbar, blink.string_functions, blink.unified_heap, v8.heap,
+  components.autocomplete_input, chrome.download_manager, chrome.downloads, chrome.profile,
+    content.child_process_security_policy;
 
 const
   { microseconds that a caret is seen, and is not seen }
   kBlink = 500000;
   { microseconds without anything to do in which the memory may be cleaned up }
   kEnoughToCollect = 2000;
+  { bytes: a page gets no file that is larger }
+  kLargestFile = 512 * 1024 * 1024;
 
 type
   { what the browser itself does between the tasks of the pages }
@@ -202,61 +224,6 @@ var
   Current: TPersistent<TBrowser>;
   { what waits for the network }
   WaitForPages: procedure(Micros: Int64);
-
-{ --- TTab --- }
-
-procedure TTab.Trace(Visitor: TVisitor);
-begin
-  inherited Trace(Visitor);
-  Visitor.Trace(Widget);
-  Visitor.Trace(IconOf);
-end;
-
-function TTab.IsLoading: Boolean;
-begin
-  Result := (Widget.Frame.Navigation <> nil) or (Widget.Frame.Window.Stage < TLoadStage.kLoaded);
-end;
-
-function TTab.Address: UnicodeString;
-begin
-  { what was typed stays there until the page comes }
-  if (Asked <> '') and (Widget.Frame.Navigation <> nil) then Exit(Asked);
-  Result := Widget.Frame.Window.Document.Url;
-  if Result = 'about:blank' then Result := '';
-end;
-
-function TTab.Title: UnicodeString;
-begin
-  if IsDiscarded then Exit(OldTitle);
-  Result := Widget.Frame.Window.Document.Title;
-  if Result = '' then Result := TitleForAddress(UTF8Encode(Address));
-  if Result = '' then Result := 'New tab';
-end;
-
-{ The last <link rel=icon> counts. The picture itself is loaded by the toolbar. }
-procedure TTab.FindIcon;
-var
-  Document: TDocument;
-  Element: TElement;
-  Rel: UnicodeString;
-begin
-  if IsDiscarded or (IconOf = Widget.Frame.Window) or (Widget.Frame.Window.Stage < TLoadStage.kWaiting) then Exit;
-  IconOf := Widget.Frame.Window;
-  Icon := '';
-  Document := IconOf.Document;
-  if Document.Head = nil then Exit;
-  Element := Document.Head.FirstElementChild;
-  while Element <> nil do
-  begin
-    if Element.HasTagName(kLinkTag) and Element.HasAttribute(kHrefAttr) then
-    begin
-      Rel := ' ' + ToAsciiLowerString(Element.GetAttribute(kRelAttr).Text) + ' ';
-      if Pos(UnicodeString(' icon '), Rel) > 0 then
-        Icon := UTF8Decode(BaseUrl(Document).Resolve(SV(Element.GetAttribute(kHrefAttr).Text)).Spec);
-    end;
-    Element := NextElementSibling(Element);
-  end;
-end;
 
 { --- waiting --- }
 
@@ -278,39 +245,48 @@ begin
   Result := True;
 end;
 
-{ Waits for the network and the window at once. The first to have something ends it. This also runs while a page waits
-  for a script; what is done in the window meanwhile is kept until that is over. }
+{ Waits for the network, the pages and the window at once. The first to have something ends it. }
 procedure WaitForAll(Micros: Int64);
 var
   Task: TBrowserTask;
-  Left: Int64;
+  Browser: TBrowser;
+  Poll: TPlatformPoll;
+  I: SizeInt;
+
+  procedure AtMost(Left: Int64);
+  begin
+    if (Left >= 0) and ((Micros < 0) or (Left < Micros)) then Micros := Left;
+  end;
+
 begin
+  Browser := Current.Obj;
   { Something may have come while the window was asked for something else. The network does not know of that. }
-  Current.Obj.ReadWindow;
-  if Current.Obj.FEvents <> nil then Micros := 0;
+  Browser.ReadWindow;
+  if Browser.FEvents <> nil then Micros := 0;
   SaveProfile;
-  Left := Current.Obj.TimeToStep;
-  if not Current.Obj.FHasTask and (Left >= 0) and ((Micros < 0) or (Left < Micros)) then Micros := Left;
+  if not Browser.FHasTask then AtMost(Browser.TimeToStep);
   { what pages want to have remembered is written even if nothing else happens }
-  Left := TimeToSaveProfile;
-  if (Left >= 0) and ((Micros < 0) or (Left < Micros)) then Micros := Left;
+  AtMost(TimeToSaveProfile);
+  AtMost(TimeToStepPages);
+  for I := 0 to High(Browser.FTabs) do AtMost(Browser.FTabs[I].Contents.TimeToStep);
   if HasMoreOfDownloads then Micros := 0;
-  { A good moment to clean up the memory, if no task waits for what this brings. After it the time is another one, so all
-    is asked again. }
+  { A good moment to clean up the memory, if no task waits for what this brings. After it the time is another one, so
+    all is asked again. }
   if ((Micros < 0) or (Micros >= kEnoughToCollect)) and (TasksRunning = 0) and CollectBothWhenIdle then Micros := 0;
+  Poll := Default(TPlatformPoll);
+  Poll.Socket := Browser.FWindow.Socket;
+  Poll.WantRead := True;
+  NetworkContext.Session.Others := [Poll] + PollsOfPageProcesses;
   WaitForPages(Micros);
   StepDownloads;
-  Current.Obj.ReadWindow;
-  if Current.Obj.FHasTask or (Current.Obj.FEvents = nil) and (Current.Obj.TimeToStep <> 0) then Exit;
+  StepPageProcesses;
+  for I := High(Browser.FTabs) downto 0 do Browser.FTabs[I].Contents.Step;
+  Browser.ReadWindow;
+  if Browser.FHasTask or (Browser.FEvents = nil) and (Browser.TimeToStep <> 0) then Exit;
   Task := TBrowserTask.Create;
-  Task.Browser := Current.Obj;
-  Current.Obj.FHasTask := True;
+  Task.Browser := Browser;
+  Browser.FHasTask := True;
   PostTask(Task);
-end;
-
-function MakeErrorPage(Frame: TFrame; const Url: TGURL; Error: LongInt): RawByteString;
-begin
-  Result := ErrorPageFor(Url, Error);
 end;
 
 function TextOfClipboard: UnicodeString;
@@ -325,99 +301,27 @@ end;
 
 { --- what pages want from the browser --- }
 
-{ Where an element is in the window of the browser. }
-function AreaOf(Element: TElement): TRect;
-var
-  Box: TRectF;
-  X, Y, Zoom: Double;
-begin
-  Box := BoundingClientRect(Element);
-  X := Box.X;
-  Y := Box.Y;
-  blink.event_handler.ToPage(WindowOf(Element), X, Y);
-  { from the pixels of the page to those of the window around it }
-  Zoom := Current.Obj.Page.Zoom;
-  Result := TRect.Create(Round(X * Zoom), Round(Y * Zoom) + kToolbarHeight, Round(Box.Width * Zoom),
-    Round(Box.Height * Zoom));
-end;
-
-function OpenList(Select: THTMLSelectElement): Boolean;
-begin
-  Result := True;
-  Current.Obj.ShowPopup(TPopup.CreateList(ItemsOfList(Select)), kForList, Select);
-  Current.Obj.FPopup.PlaceBeside(AreaOf(Select), Current.Obj.PageArea, True);
-end;
-
-function OpenPicker(Input: THTMLInputElement): Boolean;
-var
-  Day: Double;
-  Date: TDateTime;
-  Ignored: Word;
-const
-  { from the first day of a TDateTime to that of a page, 1970 }
-  kDays = 25569;
-  kMilliseconds = 86400000;
-begin
-  Result := True;
-  case Input.Kind of
-    kFile: Current.Obj.ChooseFile(Input);
-    kColor:
-      begin
-        Current.Obj.ShowPopup(TPopup.CreateList(ItemsOfColors(Input.Value), '', True), kForColor, Input);
-        Current.Obj.FPopup.PlaceBeside(AreaOf(Input), Current.Obj.PageArea, False);
-      end;
-    kDate:
-      begin
-        if NumberOfValue(kDate, Input.Value, Day) then Date := Day / kMilliseconds + kDays else Date := SysUtils.Date;
-        DecodeDate(Date, Current.Obj.FYear, Current.Obj.FMonth, Ignored);
-        Current.Obj.ClosePopup;
-        Current.Obj.FOwner := Input;
-        Current.Obj.ShowMonth;
-      end;
-  else
-    Result := False;
-  end;
-end;
-
 { The page that asks is named, so that nobody takes its words for those of the browser. }
-function NameOfPage(Window: TDOMWindow): UnicodeString;
+function NameOfPage(Tab: TWebContents): UnicodeString;
 var
   Url: TGURL;
 begin
-  Url := GURL(Window.Document.Url);
+  Url := TGURL.Create(SV(UTF8Encode(Tab.State.Address)));
   Result := UTF8Decode(Url.Host);
   if Url.HasPort then Result := Result + ':' + UTF8Decode(Url.Port);
   if Result = '' then Result := 'This page';
-  if Window.Frame.Parent <> nil then Result := 'A part of this page (' + Result + ')';
+  if Tab.Current.Asking.IsPart then Result := 'A part of this page (' + Result + ')';
 end;
 
-{ alert, confirm and prompt }
-function TellAll(Window: TDOMWindow; const Kind, Text, Fallback: UnicodeString; out Answer: UnicodeString): Boolean;
+{ A page has opened another one }
+procedure TakePlace(Place: TPagePlace; IsInBackground: Boolean);
 var
-  Popup: TPopup;
-  Title: UnicodeString;
+  Tab: TWebContents;
 begin
-  Answer := '';
-  { a page that nobody sees cannot ask anything }
-  if Window.Frame.Top <> Current.Obj.Page.Frame then Exit(False);
-  Title := NameOfPage(Window) + ' says';
-  if Kind = 'alert' then Popup := TPopup.CreateQuestion(kTelling, Title, Text, '', 'OK', '')
-  else if Kind = 'confirm' then Popup := TPopup.CreateQuestion(kAsking, Title, Text, '', 'OK', 'Cancel')
-  else Popup := TPopup.CreateQuestion(kWriting, Title, Text, Fallback, 'OK', 'Cancel');
-  Current.Obj.Ask(Popup);
-  Result := Popup.Choice = 'yes';
-  if Result then Answer := Popup.Written;
-end;
-
-function AskToStay(Window: TDOMWindow): Boolean;
-var
-  Popup: TPopup;
-begin
-  if Window.Frame.Top <> Current.Obj.Page.Frame then Exit(False);
-  Popup := TPopup.CreateQuestion(kAsking, 'Leave this page?', 'Changes that you made may not be saved.', '', 'Leave',
-    'Stay');
-  Current.Obj.Ask(Popup);
-  Result := (Popup.Choice <> 'yes') and not Current.Obj.FIsClosed;
+  Tab := TWebContents.Create(Current.Obj.ViewWith(1), Place);
+  { beside the one that has opened it }
+  Current.Obj.Insert_(Tab, Current.Obj.FSelected + 1);
+  if not IsInBackground then Current.Obj.SelectTab(Current.Obj.FSelected + 1);
 end;
 
 procedure TellNews(const Text: UnicodeString);
@@ -425,46 +329,10 @@ begin
   Current.Obj.Announce(Text);
 end;
 
-procedure SaveFile(Frame: TFrame; const Answer: TFetched; const Name: UnicodeString);
-var
-  Path: UnicodeString;
-begin
-  Path := SaveDownload(Answer, Name);
-  if Path <> '' then Current.Obj.Announce('Saved as ' + Path)
-  else Current.Obj.Announce('The file ' + SuggestedFileName(Answer, Name) + ' could not be saved.');
-end;
-
-procedure OpenMenu(Page: TFrame; Target: TElement; X, Y: Double);
-var
-  About: TMenuTarget;
-  Popup: TPopup;
-  Zoom: Double;
-  History: TSessionHistory;
-begin
-  { the toolbar has none }
-  if (Page <> Current.Obj.Page.Frame) or (Current.Obj.FPopup <> nil) then Exit;
-  About := Default(TMenuTarget);
-  LookAround(Target, About.Link, About.Image);
-  About.IsWritable := (Target is TTextControl) and IsWritable(Target) or (EditingHostOf(Target) <> nil);
-  About.CanUndo := CanUndo(WindowOf(Target));
-  About.CanRedo := CanRedo(WindowOf(Target));
-  About.HasMarked := MarkedText(WindowOf(Target)) <> '';
-  History := Page.History;
-  if History <> nil then
-  begin
-    About.CanGoBack := History.Index > 0;
-    About.CanGoForward := History.Index < History.Count - 1;
-  end;
-  Popup := TPopup.CreateList(ItemsOfMenu(About));
-  Current.Obj.ShowPopup(Popup, kForMenu, Target);
-  Zoom := Current.Obj.Page.Zoom;
-  Popup.PlaceBeside(TRect.Create(Round(X * Zoom), Round(Y * Zoom) + kToolbarHeight, 1, 1), Current.Obj.PageArea, False);
-end;
-
 { Pages are shown larger or smaller by their host, as in Chromium. }
-function HostOf(Widget: TWebFrameWidget): RawByteString;
+function HostOf(Tab: TWebContents): RawByteString;
 begin
-  Result := TGURL.Create(SV(UTF8Encode(Widget.Frame.Window.Document.Url))).Host;
+  Result := TGURL.Create(SV(UTF8Encode(Tab.Address))).Host;
 end;
 
 { --- TBrowser --- }
@@ -476,23 +344,25 @@ begin
   if (Result <> '') and (Result[1] = '/') then Delete(Result, 1, 1);
 end;
 
-
 constructor TBrowser.Create(AWindow: TPlatformWindow);
 begin
   FWindow := AWindow;
   FScale := 1;
   Current.Obj := Self;
-  ErrorPage := MakeErrorPage;
   ShowsScrollbars := True;
   ReadClipboard := TextOfClipboard;
   WriteClipboard := SetTextOfClipboard;
-  OpensList := OpenList;
-  OpensPicker := OpenPicker;
-  OpensMenu := OpenMenu;
-  PersonScrollsSmoothly := True;
-  Tell := TellAll;
-  AsksToStay := AskToStay;
-  KeepDownload := SaveFile;
+  OnReadText := TextOfClipboard;
+  OnWriteText := SetTextOfClipboard;
+  OnNewPlace := TakePlace;
+  OnPageNews := TellNews;
+  OnTabChanged := TabChanged;
+  OnTabArrived := TabArrived;
+  OnTabPainted := TabPainted;
+  OnTabChoice := TabChoice;
+  OnTabAsks := TabAsks;
+  OnTabFound := TabFound;
+  OnTabClosed := TabClosed;
   OnDownloadNews := TellNews;
   TakeDownloads;
   FToolbar := TToolbar.Create;
@@ -500,21 +370,33 @@ begin
 end;
 
 procedure TBrowser.Trace(Visitor: TVisitor);
-var
-  Tab: TTab;
 begin
   inherited Trace(Visitor);
   Visitor.Trace(FToolbar);
-  for Tab in FTabs do Visitor.Trace(Tab);
-  Visitor.Trace(FPressed);
   Visitor.Trace(FPopup);
-  Visitor.Trace(FOwner);
   Visitor.Trace(FNote);
+  Visitor.Trace(FNotice);
 end;
 
-function TBrowser.Page: TWebFrameWidget;
+function TBrowser.Page: TWebContents;
 begin
-  Result := FTabs[FSelected].Widget;
+  Result := FTabs[FSelected].Contents;
+end;
+
+function TBrowser.IndexOf(Tab: TWebContents): LongInt;
+begin
+  Result := High(FTabs);
+  while (Result >= 0) and (FTabs[Result].Contents <> Tab) do Dec(Result);
+end;
+
+procedure TBrowser.Insert_(Tab: TWebContents; Index: LongInt);
+var
+  New_: TTab;
+begin
+  New_ := Default(TTab);
+  New_.Contents := Tab;
+  Insert(New_, FTabs, EnsureRange(Index, 0, Length(FTabs)));
+  FHasNews := True;
 end;
 
 function TBrowser.PageArea: TRect;
@@ -536,8 +418,12 @@ begin
 end;
 
 procedure TBrowser.ShowOnScreen(const Area: TRect);
+var
+  Source: PByte;
 begin
-  FWindow.Show(FPixels.Pixmap.Pixels, FWindow.Width * 4, OnScreen(Area));
+  Source := FPixels.Pixmap.Pixels;
+  if ((FPopup <> nil) or (FNote <> nil)) and (Area.Y >= kToolbarHeight) then Source := FOver.Pixmap.Pixels;
+  FWindow.Show(Source, FWindow.Width * 4, OnScreen(Area));
 end;
 
 { The steps are those of Chromium. }
@@ -553,7 +439,7 @@ begin
   if Steps <> 0 then
   begin
     for J := 0 to High(kZooms) do
-      if Page.Zoom >= kZooms[J] then I := J;
+      if Page.View.Zoom >= kZooms[J] then I := J;
     I := EnsureRange(I + Steps, 0, High(kZooms));
   end;
   Host := HostOf(Page);
@@ -567,11 +453,11 @@ begin
   end;
   { what lies on the page has lost its place }
   if (FPopup <> nil) and not FPopup.IsModal then ClosePopup;
-  for J := 0 to High(FTabs) do FindZoom(FTabs[J].Widget);
+  for J := 0 to High(FTabs) do FindZoom(FTabs[J].Contents);
   Announce(UnicodeString(IntToStr(Round(kZooms[I] * 100))) + ' %');
 end;
 
-procedure TBrowser.FindZoom(Widget: TWebFrameWidget);
+procedure TBrowser.FindZoom(Tab: TWebContents);
 var
   I: LongInt;
   Host: RawByteString;
@@ -580,55 +466,199 @@ begin
   Zoom := 1;
   if FZooms <> nil then
   begin
-    Host := HostOf(Widget);
+    Host := HostOf(Tab);
     for I := 0 to High(FZooms) do
       if FZooms[I].Host = Host then Zoom := FZooms[I].Zoom;
   end;
-  Widget.Zoom := Zoom;
+  Tab.SetView(ViewWith(Zoom));
 end;
 
-procedure TBrowser.ShowPopup(Popup: TPopup; Purpose: TPopupPurpose; Owner: TElement);
+function TBrowser.ViewWith(Zoom: Double): TPageView;
+var
+  Area: TRect;
+begin
+  Area := OnScreen(PageArea);
+  Result.Width := Max(1, PageArea.Width);
+  Result.Height := Max(1, PageArea.Height);
+  Result.ScreenWidth := Max(1, Area.Width);
+  Result.ScreenHeight := Max(1, Area.Height);
+  Result.Scale := FScale;
+  Result.Zoom := Zoom;
+end;
+
+procedure TBrowser.ShowPopup(Popup: TPopup; Purpose: TPopupPurpose);
 begin
   ClosePopup;
   FPopup := Popup;
   FPurpose := Purpose;
-  FOwner := Owner;
+  FAsker := Page.Current;
 end;
 
 procedure TBrowser.ClosePopup;
 begin
   if FPopup = nil then Exit;
-  if FPressed = FPopup.Widget then FPressed := nil;
+  if FPressed = kOnPopup then FPressed := kNoPart;
   FPopup := nil;
   FPurpose := kForNothing;
-  FOwner := nil;
-  { what was under it has to be drawn again }
-  FToolbar.Widget.Invalidate;
-  if FTabs <> nil then Page.Invalidate;
+  FAsker := nil;
+  FIsPageNew := True;
+end;
+
+function TBrowser.InWindow(const Area: TRect): TRect;
+begin
+  Result := TRect.Create(EnsureRange(Area.X, 0, FWidth), EnsureRange(Area.Y, 0, FHeight - kToolbarHeight) +
+    kToolbarHeight, EnsureRange(Area.Width, 1, FWidth), EnsureRange(Area.Height, 1, FHeight));
 end;
 
 procedure TBrowser.ShowMonth;
 var
-  Input: THTMLInputElement;
-  Day: Double;
-  Year, Month, Chosen: Word;
+  Chosen: LongInt;
 begin
-  Input := FOwner as THTMLInputElement;
   Chosen := 0;
-  if NumberOfValue(kDate, Input.Value, Day) then
-  begin
-    DecodeDate(Day / 86400000 + 25569, Year, Month, Chosen);
-    if (Year <> FYear) or (Month <> FMonth) then Chosen := 0;
+  if (FQuestion.Year = FYear) and (FQuestion.Month = FMonth) then Chosen := FQuestion.Day;
+  ShowPopup(TPopup.CreateMonth(FYear, FMonth, Chosen), kForDay);
+  FPopup.PlaceBeside(InWindow(FQuestion.Area), PageArea, False);
+end;
+
+{ --- what the tabs say --- }
+
+procedure TBrowser.TabChanged(Tab: TWebContents);
+begin
+  FHasNews := True;
+end;
+
+{ Another page: what lay on the old one goes. }
+procedure TBrowser.TabArrived(Tab: TWebContents);
+begin
+  FHasNews := True;
+  if (FTabs <> nil) and (Tab = Page) and (FPurpose <> kForFind) and (FPurpose <> kForForget) then ClosePopup;
+end;
+
+procedure TBrowser.TabPainted(Tab: TWebContents; const Picture: TSkPixmap);
+var
+  Place: TRect;
+  Row, Bytes: PtrInt;
+begin
+  if (FTabs = nil) or (Tab <> Page) then Exit;
+  { The window may be larger or smaller by now. The next picture will be right. }
+  Place := OnScreen(PageArea);
+  Bytes := Min(Place.Width, Picture.Width) * 4;
+  for Row := 0 to Min(Place.Height, Picture.Height) - 1 do
+    Move((Picture.Pixels + Row * PtrInt(Picture.RowBytes))^,
+      (FPixels.Pixmap.Pixels + (Place.Y + Row) * PtrInt(FPixels.Pixmap.RowBytes) + Place.X * 4)^, Bytes);
+  FNotice := nil;
+  FIsPageNew := True;
+end;
+
+{ A list, a menu, a month or something else to choose from, beside a place in the page. }
+procedure TBrowser.TabChoice(Tab: TWebContents; const Question: TPageQuestion);
+var
+  About: TMenuTarget;
+  Anchor: TRect;
+begin
+  if (FTabs = nil) or (Tab <> Page) or (FPopup <> nil) and FPopup.IsModal then Exit;
+  Anchor := InWindow(Question.Area);
+  case Question.Question of
+    kFromList:
+      begin
+        ShowPopup(TPopup.CreateList(Question.Items), kForList);
+        FPopup.PlaceBeside(Anchor, PageArea, True);
+      end;
+    kFromMenu:
+      begin
+        About := Question.Menu;
+        { of the whole tab, and not only of what the process knows }
+        About.CanGoBack := Tab.CanGoBack;
+        About.CanGoForward := Tab.CanGoForward;
+        ShowPopup(TPopup.CreateList(ItemsOfMenu(About)), kForMenu);
+        FPopup.PlaceBeside(Anchor, PageArea, False);
+      end;
+    kFromColors:
+      begin
+        ShowPopup(TPopup.CreateList(ItemsOfColors(Question.Color), '', True), kForColor);
+        FPopup.PlaceBeside(Anchor, PageArea, False);
+      end;
+    kFromMonth:
+      begin
+        FQuestion := Question;
+        FYear := Question.Year;
+        FMonth := Question.Month;
+        ShowMonth;
+      end;
+    kFromFiles:
+      begin
+        FChosen := nil;
+        FFolder := PlatformHome;
+        if FFolder = '' then FFolder := '/';
+        FQuestion := Question;
+        ShowFolder;
+      end;
   end;
-  ShowPopup(TPopup.CreateMonth(FYear, FMonth, Chosen), kForDay, Input);
-  FPopup.PlaceBeside(AreaOf(Input), PageArea, False);
+  FQuestion := Question;
+end;
+
+procedure TBrowser.TabAsks(Tab: TWebContents);
+begin
+  if (FTabs = nil) or (Tab <> Page) then Exit;
+  if FPopup <> nil then ClosePopup;
+  ShowQuestion;
+end;
+
+procedure TBrowser.TabFound(Tab: TWebContents; Index, Count: LongInt);
+begin
+  if (FTabs <> nil) and (Tab = Page) and (FPurpose = kForFind) then FPopup.ShowCount(Index, Count);
+end;
+
+{ It is freed later, as this comes from within it. }
+procedure TBrowser.TabClosed(Tab: TWebContents);
+var
+  Index: LongInt;
+begin
+  Index := IndexOf(Tab);
+  if Index < 0 then Exit;
+  FTabs[Index].IsClosing := True;
+  FHasNews := True;
+end;
+
+{ The page stands still until this is answered. The toolbar can be used, also to go to another tab. Then the question is
+  shown again when somebody comes back. }
+procedure TBrowser.ShowQuestion;
+var
+  Popup: TPopup;
+  Title: UnicodeString;
+begin
+  if not Page.Current.Asking.IsOpen then
+  begin
+    if FPurpose = kForAnswer then ClosePopup;
+    Exit;
+  end;
+  if FPopup <> nil then Exit;
+  Title := NameOfPage(Page) + ' says';
+  with Page.Current.Asking do
+    case Kind of
+      kAskAlert: Popup := TPopup.CreateQuestion(kTelling, Title, Text, '', 'OK', '');
+      kAskConfirm: Popup := TPopup.CreateQuestion(kAsking, Title, Text, '', 'OK', 'Cancel');
+      kAskPrompt: Popup := TPopup.CreateQuestion(kWriting, Title, Text, Fallback, 'OK', 'Cancel');
+    else
+      Popup := TPopup.CreateQuestion(kAsking, 'Leave this page?', 'Changes that you made may not be saved.', '',
+        'Leave', 'Stay');
+    end;
+  ShowPopup(Popup, kForAnswer);
+  Popup.PlaceAtTop(PageArea);
+  { a button that is held is for the page before the question }
+  if FPressed = kOnPage then
+  begin
+    FPressed := kNoPart;
+    Page.Current.ReleaseMouse;
+  end;
+  if not FIsInToolbar then Popup.Enter;
 end;
 
 procedure TBrowser.OpenFind;
 begin
   if (FPopup = nil) or (FPurpose <> kForFind) then
   begin
-    ShowPopup(TPopup.CreateFind(FWanted), kForFind, nil);
+    ShowPopup(TPopup.CreateFind(FWanted), kForFind);
     FPopup.PlaceInCorner(PageArea);
   end;
   { what was there before is marked, so that it goes as soon as somebody writes }
@@ -636,12 +666,10 @@ begin
 end;
 
 procedure TBrowser.Find(Way: TFindWay);
-var
-  Index, Count: LongInt;
 begin
   if (FPopup <> nil) and (FPurpose = kForFind) then FWanted := FPopup.Text;
-  FindText(Page.Frame.Window, FWanted, Way, Index, Count);
-  if (FPopup <> nil) and (FPurpose = kForFind) then FPopup.ShowCount(Index, Count);
+  { the answer comes to TabFound }
+  Page.Current.Find(FWanted, Way);
 end;
 
 procedure TBrowser.TakeFindKey(const Event: TWindowEvent);
@@ -663,7 +691,7 @@ begin
   { these move the page under it }
   else if (Event.Key = 'PageUp') or (Event.Key = 'PageDown') or (Event.Key = 'ArrowUp') or
     (Event.Key = 'ArrowDown') then
-    Page.Handle(Event, 0, kToolbarHeight)
+    Page.Current.SendEvent(Event)
   else
   begin
     { whatever else belongs to the browser, such as a new tab }
@@ -675,11 +703,12 @@ end;
 
 procedure TBrowser.FinishPopup;
 var
-  Choice: UnicodeString;
+  Choice, Written: UnicodeString;
   Purpose: TPopupPurpose;
-  Owner: TElement;
+  Asker: TPagePlace;
 begin
   Choice := FPopup.Choice;
+  Written := FPopup.Written;
   Purpose := FPurpose;
   if Purpose = kForFind then
   begin
@@ -690,18 +719,31 @@ begin
     else ClosePopup;
     Exit;
   end;
-  Owner := FOwner;
-  { the page may open another one at once }
+  Asker := FAsker;
   ClosePopup;
-  if (Choice = '') or not Owner.IsConnected then Exit;
+  if Purpose = kForForget then
+  begin
+    if Choice <> 'yes' then Exit;
+    ForgetProfile;
+    ForgetPageStorage;
+    Exit;
+  end;
+  { another page is there by now }
+  if Asker <> Page.Current then Exit;
+  if Purpose = kForAnswer then
+  begin
+    { for the page, "yes" to a question about leaving is that it may stay }
+    if Asker.Asking.Kind = kAskToStay then Asker.Answer(Choice <> 'yes', '') else Asker.Answer(Choice = 'yes', Written);
+    Exit;
+  end;
+  if Choice = '' then Exit;
   case Purpose of
-    kForList: ChooseOption(THTMLSelectElement(Owner), OptionOfList(THTMLSelectElement(Owner), Choice));
-    kForMenu: DoMenu(Choice, Owner);
-    kForColor: ChooseValue(THTMLInputElement(Owner), Choice);
+    kForList, kForColor: Asker.Choose(FQuestion.Number, Choice);
+    kForMenu: DoMenu(Choice);
+    kForFiles: TakeFile(Choice);
     kForDay:
       if (Choice = 'back') or (Choice = 'on') then
       begin
-        FOwner := Owner;
         if Choice = 'back' then Dec(FMonth) else Inc(FMonth);
         if FMonth = 0 then
         begin
@@ -717,163 +759,117 @@ begin
         ShowMonth;
       end
       else
-        ChooseValue(THTMLInputElement(Owner), UnicodeString(Format('%.4d-%.2d-%.2d', [FYear, FMonth,
-          StrToIntDef(Choice, 1)])));
+        Asker.Choose(FQuestion.Number, UnicodeString(Format('%.4d-%.2d-%.2d', [FYear, FMonth,
+          StrToIntDef(string(Choice), 1)])));
   end;
 end;
 
-procedure TBrowser.DoMenu(const Command: UnicodeString; Target: TElement);
-var
-  Link, Image: UnicodeString;
-  Window: TDOMWindow;
+procedure TBrowser.DoMenu(const Command: UnicodeString);
 
   { behind this one }
   procedure OpenBeside(const Address: UnicodeString);
   var
-    Frame: TFrame;
+    Url: TGURL;
+    Tab: TWebContents;
   begin
+    Url := TGURL.Create(SV(UTF8Encode(Address)));
     { the same rule as for a link that is clicked }
-    if TGURL.Create(SV(UTF8Encode(Address))).SchemeIsFile and not Window.IsOfFile then Exit;
-    Frame := NewPage;
-    Frame.IsInBackground := True;
-    Frame.Navigate(TGURL.Create(SV(UTF8Encode(Address))));
-  end;
-
-  { it cannot be undone, so it asks first }
-  procedure ForgetAll;
-  var
-    Popup: TPopup;
-  begin
-    Popup := TPopup.CreateQuestion(kAsking, 'Delete cookies and stored data',
-      'You will be signed out of all pages, and they forget your settings.', '', 'Delete', 'Cancel');
-    Ask(Popup);
-    if Popup.Choice = 'yes' then ForgetProfile;
+    if Url.SchemeIsFile and (Page.Current.Process.Lock.Site <> kSiteOfFiles) then Exit;
+    Tab := TWebContents.Create(ViewWith(1));
+    Insert_(Tab, FSelected + 1);
+    { a page has written this address, and may have had something in mind with it }
+    Tab.Navigate(Url, False);
   end;
 
 begin
-  LookAround(Target, Link, Image);
-  Window := WindowOf(Target);
-  if Command = 'back' then Page.Frame.Traverse(-1)
-  else if Command = 'forward' then Page.Frame.Traverse(1)
-  else if Command = 'reload' then Page.Frame.Reload
-  else if Command = 'link' then OpenBeside(Link)
-  else if Command = 'copylink' then FWindow.SetClipboardText(Link)
-  else if Command = 'image' then OpenBeside(Image)
-  else if Command = 'copyimage' then FWindow.SetClipboardText(Image)
-  else if Command = 'undo' then Undo(Window)
-  else if Command = 'redo' then Redo(Window)
-  else if Command = 'cut' then DoClipboardCommand(Window, kCutCommand)
-  else if Command = 'copy' then DoClipboardCommand(Window, kCopyCommand)
-  else if Command = 'paste' then DoClipboardCommand(Window, kPasteCommand)
-  else if Command = 'all' then SelectAll(Window)
-  else if Command = 'forget' then ForgetAll;
+  if Command = 'back' then Page.Traverse(-1)
+  else if Command = 'forward' then Page.Traverse(1)
+  else if Command = 'reload' then Page.Reload
+  else if Command = 'link' then OpenBeside(FQuestion.Menu.Link)
+  else if Command = 'copylink' then FWindow.SetClipboardText(FQuestion.Menu.Link)
+  else if Command = 'image' then OpenBeside(FQuestion.Menu.Image)
+  else if Command = 'copyimage' then FWindow.SetClipboardText(FQuestion.Menu.Image)
+  else if Command = 'forget' then
+  begin
+    { it cannot be undone, so it asks first }
+    ShowPopup(TPopup.CreateQuestion(kAsking, 'Delete cookies and stored data',
+      'You will be signed out of all pages, and they forget your settings.', '', 'Delete', 'Cancel'), kForForget);
+    FPopup.PlaceAtTop(PageArea);
+  end
+  else Page.Current.Command(Command);
 end;
 
-{ This runs within a script that has called alert(), or within the reading of an event. So none of the tasks of pages
-  may run here, only the window and the network go on, whose answers wait in the queue. }
-procedure TBrowser.Ask(Popup: TPopup);
+procedure TBrowser.ShowFolder;
 var
-  Left: Int64;
+  Popup: TPopup;
 begin
-  ShowPopup(Popup, kForNothing, nil);
+  if FQuestion.IsForMany then
+    Popup := TPopup.CreateList(ItemsOfFolder(FFolder, FChosen), 'Choose files in ' + UTF8Decode(FFolder))
+  else
+    Popup := TPopup.CreateList(ItemsOfFolder(FFolder, []), 'Choose a file in ' + UTF8Decode(FFolder));
+  Popup.IsModal := True;
+  ShowPopup(Popup, kForFiles);
   Popup.PlaceAtTop(PageArea);
-  { a button that is held is for the page before the question }
-  FPressed := nil;
-  Popup.Enter;
-  while not Popup.IsDone and not FIsClosed and (FPopup = Popup) do
+end;
+
+procedure TBrowser.TakeFile(const Name: UnicodeString);
+var
+  Path: RawByteString;
+  I: SizeInt;
+  WasThere: Boolean;
+begin
+  if Name = './' then
   begin
-    ReadWindow;
-    TakeEvents;
-    if Popup.IsDone or FIsClosed then Break;
-    Blink;
-    Left := TimeToStep;
-    if TimeToPaint = 0 then Paint
+    GiveFiles;
+    Exit;
+  end;
+  if Name = '../' then FFolder := FolderAround(FFolder)
+  else
+  begin
+    Path := FileInFolder(FFolder, UTF8Encode(Name));
+    if Path[Length(Path)] = '/' then FFolder := Copy(Path, 1, Length(Path) - 1)
     else
     begin
-      ReadWindow;
-      if FEvents = nil then WaitForPages(Left);
-    end;
-    FWindow.SetCursor(FCursor);
-  end;
-  if FPopup = Popup then ClosePopup;
-  if FTabs = nil then Exit;
-  Page.ReleaseMouse;
-  if Popup.HasField then SetFocusedWindow(Page.Frame.Window);
-end;
-
-{ Goes from folder to folder until somebody chooses a file. If the field takes several, the list stays until all are
-  chosen; to choose one again takes it out. }
-procedure TBrowser.ChooseFile(Input: THTMLInputElement);
-const
-  { a page gets no file that is larger }
-  kLargest = 512 * 1024 * 1024;
-var
-  Folder, Path, Bytes: RawByteString;
-  Chosen: array of RawByteString;
-  Names: array of UnicodeString;
-  Popup: TPopup;
-  Files: TFileList;
-  TakesMany: Boolean;
-  Count: LongInt;
-
-  { into the list, or out of it }
-  procedure Take;
-  var
-    I: LongInt;
-  begin
-    for I := 0 to High(Chosen) do
-      if Chosen[I] = Path then
+      { to choose one again takes it out }
+      WasThere := False;
+      for I := High(FChosen) downto 0 do
+        if FChosen[I] = Path then
+        begin
+          Delete(FChosen, I, 1);
+          WasThere := True;
+        end;
+      if not WasThere then Insert(Path, FChosen, Length(FChosen));
+      if not FQuestion.IsForMany then
       begin
-        Delete(Chosen, I, 1);
+        GiveFiles;
         Exit;
       end;
-    Insert(Path, Chosen, Length(Chosen));
-  end;
-
-begin
-  Chosen := nil;
-  TakesMany := Input.HasAttribute(TQualifiedName(kMultipleAttr));
-  Folder := PlatformHome;
-  if Folder = '' then Folder := '/';
-  repeat
-    if TakesMany then
-      Popup := TPopup.CreateList(ItemsOfFolder(Folder, Chosen), 'Choose files in ' + UTF8Decode(Folder))
-    else
-      Popup := TPopup.CreateList(ItemsOfFolder(Folder, []), 'Choose a file in ' + UTF8Decode(Folder));
-    Popup.IsModal := True;
-    Ask(Popup);
-    if (Popup.Choice = '') or FIsClosed then Exit;
-    if Popup.Choice = './' then Break;
-    if Popup.Choice = '../' then Folder := FolderAround(Folder)
-    else
-    begin
-      Path := FileInFolder(Folder, UTF8Encode(Popup.Choice));
-      if Path[Length(Path)] = '/' then Folder := Copy(Path, 1, Length(Path) - 1)
-      else
-      begin
-        Take;
-        if not TakesMany then Break;
-      end;
     end;
-  until False;
-  Files := TFileList.Create;
-  Names := nil;
-  for Path in Chosen do
+  end;
+  ShowFolder;
+end;
+
+{ The page gets the names and what is in the files, but not where they are. }
+procedure TBrowser.GiveFiles;
+var
+  Names, Kinds: array of UnicodeString;
+  Files: TArray<RawByteString>;
+  I: SizeInt;
+begin
+  SetLength(Names, Length(FChosen));
+  SetLength(Kinds, Length(FChosen));
+  SetLength(Files, Length(FChosen));
+  for I := 0 to High(FChosen) do
   begin
-    if not PlatformFile(Path, kLargest, Bytes) then
+    Names[I] := UTF8Decode(NameOfPath(FChosen[I]));
+    Kinds[I] := MimeTypeOfFile(FChosen[I]);
+    if not PlatformFile(FChosen[I], kLargestFile, Files[I]) then
     begin
-      Announce('The file ' + UTF8Decode(NameOfPath(Path)) + ' cannot be read.');
+      Announce('The file ' + Names[I] + ' cannot be read.');
       Exit;
     end;
-    Files.Add(TFile.Create(Bytes, UTF8Decode(NameOfPath(Path)), MimeTypeOfFile(Path), 0));
-    Insert(UTF8Decode(NameOfPath(Path)), Names, Length(Names));
   end;
-  if not Input.IsConnected then Exit;
-  Input.Files := Files;
-  SetLength(Input.FileNames, Length(Names));
-  for Count := 0 to High(Names) do Input.FileNames[Count] := Names[Count];
-  Input.NoteChange;
-  FireInputAndChange(Input);
+  Page.Current.GiveFiles(FQuestion.Number, Names, Kinds, Files);
 end;
 
 procedure TBrowser.Announce(const Text: UnicodeString);
@@ -884,19 +880,20 @@ end;
 
 procedure TBrowser.UpdateNote;
 var
-  Text, Image: UnicodeString;
+  Text: UnicodeString;
 begin
   Text := '';
   if (FNews <> '') and (PlatformMicros < FNoteUntil) then Text := FNews
   else
   begin
     FNews := '';
-    if (FPopup = nil) and not FIsInToolbar and (FTabs <> nil) then
-      LookAround(Page.ElementUnderMouse, Text, Image);
+    if (FPopup = nil) and (FTabs <> nil) then
+      if Page.IsHung then Text := 'This page does not answer. You can wait, close it, or go elsewhere.'
+      else if not FIsInToolbar and (FMouseIn = kOnPage) then Text := Page.Current.Link;
   end;
   if Text = FNoteText then Exit;
   FNoteText := Text;
-  if FNote <> nil then Page.Invalidate;
+  FIsPageNew := True;
   FNote := nil;
   if Text = '' then Exit;
   FNote := TPopup.CreateNote(Text);
@@ -916,28 +913,22 @@ begin
   FNote := nil;
   FNoteText := '';
   if (FPixels.Pixmap.Width <> FWindow.Width) or (FPixels.Pixmap.Height <> FWindow.Height) then
+  begin
     FPixels.Allocate(FWindow.Width, FWindow.Height);
-  { a new window that a page opens is as large as this one }
-  WindowWidth := FWidth;
-  WindowHeight := FHeight - kToolbarHeight;
+    { white until the page has drawn itself }
+    FillChar(FPixels.Pixmap.Pixels^, PtrUInt(FPixels.Pixmap.RowBytes) * FWindow.Height, 255);
+    FNotice := nil;
+  end;
   FToolbar.Widget.ScreenScale := FScale;
   FToolbar.Widget.Resize(FWidth, kToolbarHeight);
-  if FTabs <> nil then
-  begin
-    Page.ScreenScale := FScale;
-    Page.Resize(FWidth, FHeight - kToolbarHeight);
-    Page.Invalidate;
-  end;
+  if FTabs <> nil then FindZoom(Page);
+  FIsPageNew := True;
   FToolbar.Widget.Invalidate;
 end;
 
 procedure TBrowser.AddTab(const Address: RawByteString);
-var
-  Tab: TTab;
 begin
-  Tab := TTab.Create;
-  Tab.Widget := TWebFrameWidget.Create(NewPage);
-  Insert(Tab, FTabs, Length(FTabs));
+  Insert_(TWebContents.Create(ViewWith(1)), Length(FTabs));
   SelectTab(High(FTabs));
   if Address <> '' then
     Open(Address)
@@ -951,27 +942,35 @@ end;
 procedure TBrowser.SelectTab(Index: LongInt);
 var
   I: LongInt;
-  Tabs: array of TTab;
+  Place: TRect;
 begin
   if (Index < 0) or (Index > High(FTabs)) then Exit;
-  { First the page that was seen hears that it is not any more, and then the new one. A listener could close a tab, so
-    this goes through a copy of the list. }
-  Tabs := Copy(FTabs);
-  for I := 0 to High(Tabs) do
-    if (I <> Index) and not Tabs[I].Widget.Frame.IsClosed then Tabs[I].Widget.Frame.SetHidden(True);
-  if not Tabs[Index].Widget.Frame.IsClosed then Tabs[Index].Widget.Frame.SetHidden(False);
-  if FTabs[FSelected].Widget.Frame.Window <> nil then SetFocusedWindow(FTabs[Index].Widget.Frame.Window);
+  if FPopup <> nil then ClosePopup;
+  if FPressed = kOnPage then FPressed := kNoPart;
+  { first the page that was seen hears that it is not any more, and then the new one }
+  for I := 0 to High(FTabs) do
+    if I <> Index then
+    begin
+      FTabs[I].Contents.SetFocus(False);
+      FTabs[I].Contents.SetShown(False);
+    end;
   if Index <> FSelected then FToolbar.ResetAddress;
   FSelected := Index;
   Inc(FSelections);
-  FTabs[Index].Shown := FSelections;
-  if FTabs[Index].IsDiscarded then
+  Page.Shown := FSelections;
+  FNotice := nil;
+  { the old page must not be seen under the name of the new one }
+  if FPixels.Pixmap.Pixels <> nil then
   begin
-    FTabs[Index].IsDiscarded := False;
-    FTabs[Index].Widget.Frame.Reload;
+    Place := OnScreen(PageArea);
+    for I := Place.Y to Place.Bottom - 1 do
+      FillChar((FPixels.Pixmap.Pixels + PtrInt(I) * PtrInt(FPixels.Pixmap.RowBytes) + Place.X * 4)^, Place.Width * 4,
+        255);
   end;
-  FIsInToolbar := False;
+  ToPage;
+  FHasNews := True;
   Layout;
+  Page.SetShown(True);
 end;
 
 { For computers with little memory, such as a Raspberry Pi with 1 GB, and for days with very many tabs. In three steps,
@@ -983,112 +982,101 @@ end;
   with all that is in it. Chromium does all of this too, see its "discards" and "Aw, Snap!". }
 procedure TBrowser.WatchMemory;
 
-  { without the space between things, which grows as well. So the limits above are lower than one could think }
+  { Of the browser and all pages, without the space between things, which grows as well. So the limits above are lower
+    than one could think. }
   function Share: Double;
+  var
+    Process: TPageProcess;
+    All: Int64;
   begin
-    Result := (Int64(GetFPCHeapStatus.CurrHeapUsed) + Int64(HeapMapped)) / MemoryOfMachine;
+    All := Int64(GetFPCHeapStatus.CurrHeapUsed) + Int64(HeapMapped);
+    for Process in PageProcesses do Inc(All, Process.Memory);
+    Result := All / MemoryOfMachine;
   end;
 
 const
   kHideAt = 0.25;
   kDiscardAt = 0.4;
   kGiveUpAt = 0.6;
-  { a page that has given way needs a moment to go }
-  kPause = 500 * 1000;
+  { microseconds: a page needs a moment to give something back, and to say so }
+  kPause = 2 * 1000 * 1000;
 var
-  Oldest: TTab;
-  Tab: TTab;
-  HasChanged: Boolean;
+  Process: TPageProcess;
+  Oldest, I: LongInt;
+  Now_: Double;
 begin
-  if MemoryOfMachine <= 0 then Exit;
-  if (CountOfCollections = FCollections) and ((FLooksAgainAt = 0) or (PlatformMicros < FLooksAgainAt)) then Exit;
-  if FLooksAgainAt <> 0 then CollectAllGarbage;
-  FLooksAgainAt := 0;
-  FCollections := CountOfCollections;
-  if Share < kHideAt then Exit;
-  HasChanged := False;
-  { scripts are compiled again when they are needed }
-  ClearCompilationCache;
-  for Tab in FTabs do
-  begin
-    if Tab.Widget.Frame.ForgetLayouts(Tab <> FTabs[FSelected]) then HasChanged := True;
-    if (Tab <> FTabs[FSelected]) and Tab.Widget.ForgetPictures then HasChanged := True;
-  end;
-  if HasChanged then CollectAllGarbage;
-  FCollections := CountOfCollections;
-  if Share < kDiscardAt then Exit;
-  HasChanged := False;
-  for Tab in FTabs do
-    if (Tab.Widget.Frame.History <> nil) and Tab.Widget.Frame.History.ForgetAllPages then HasChanged := True;
-  if HasChanged then CollectAllGarbage;
-  FCollections := CountOfCollections;
-  if Share < kDiscardAt then Exit;
-  Oldest := nil;
-  for Tab in FTabs do
-    if (Tab <> FTabs[FSelected]) and not Tab.IsDiscarded and Tab.Widget.Frame.CanComeBack and
-      ((Oldest = nil) or (Tab.Shown < Oldest.Shown)) then Oldest := Tab;
-  if Oldest <> nil then
-  begin
-    Oldest.OldTitle := Oldest.Title;
-    Oldest.IsDiscarded := True;
-    Oldest.Widget.Frame.GiveUp(ERR_OUT_OF_MEMORY);
-  end
-  else if (Share >= kGiveUpAt) and not Page.Frame.Window.IsOfError then Page.Frame.GiveUp(ERR_OUT_OF_MEMORY)
-  else Exit;
+  if (MemoryOfMachine <= 0) or (PlatformMicros < FLooksAgainAt) then Exit;
   FLooksAgainAt := PlatformMicros + kPause;
+  Now_ := Share;
+  if Now_ < kHideAt then
+  begin
+    FForgets := 0;
+    Exit;
+  end;
+  { each step only once, until there is enough again }
+  if FForgets < 1 then
+  begin
+    FForgets := 1;
+    for Process in PageProcesses do Process.Forget(1);
+    Exit;
+  end;
+  if Now_ < kDiscardAt then Exit;
+  if FForgets < 2 then
+  begin
+    FForgets := 2;
+    for Process in PageProcesses do Process.Forget(2);
+    Exit;
+  end;
+  { the one that was not looked at for longest and can be loaded again }
+  repeat
+    Oldest := -1;
+    for I := 0 to High(FTabs) do
+      if (I <> FSelected) and not FTabs[I].Contents.IsDiscarded and not FTabs[I].HasRefused and
+        ((Oldest < 0) or (FTabs[I].Contents.Shown < FTabs[Oldest].Contents.Shown)) then Oldest := I;
+    if Oldest < 0 then Break;
+    if FTabs[Oldest].Contents.Discard then
+    begin
+      FHasNews := True;
+      Exit;
+    end;
+    { it has something that would be lost. It is asked again the next time }
+    FTabs[Oldest].HasRefused := True;
+  until False;
+  for I := 0 to High(FTabs) do FTabs[I].HasRefused := False;
+  if (Now_ >= kGiveUpAt) and not Page.State.IsOfError then Page.Current.GiveUp(ERR_OUT_OF_MEMORY);
 end;
 
 procedure TBrowser.CloseTab(Index: LongInt);
-var
-  Frame: TFrame;
 begin
-  if (Index < 0) or (Index > High(FTabs)) then Exit;
-  Frame := FTabs[Index].Widget.Frame;
-  if not Frame.IsClosed then
-  begin
-    { the page may ask to stay }
-    if Frame.WarnOfEnd then Exit;
-    Frame.Detach;
-  end;
-  if FPressed = FTabs[Index].Widget then FPressed := nil;
-  Delete(FTabs, Index, 1);
-  if FTabs = nil then
-  begin
-    FIsClosed := True;
-    Exit;
-  end;
-  if (FSelected > Index) or (FSelected > High(FTabs)) then Dec(FSelected);
-  FToolbar.ResetAddress;
-  SelectTab(FSelected);
+  if (Index < 0) or (Index > High(FTabs)) or FTabs[Index].IsClosing then Exit;
+  { the page may ask to stay, and has to be seen for that }
+  if FTabs[Index].Contents.State.MayAskToStay and (Index <> FSelected) then SelectTab(Index);
+  FTabs[Index].Contents.Close;
 end;
 
 procedure TBrowser.Open(const Address: RawByteString);
 begin
   if Address = '' then Exit;
-  FTabs[FSelected].Asked := UTF8Decode(Address);
-  Page.Frame.Navigate(TGURL.Create(SV(Address)));
+  Page.Navigate(TGURL.Create(SV(Address)));
 end;
 
 { Gives the keyboard to the page. }
 procedure TBrowser.ToPage;
 begin
   FIsInToolbar := False;
+  { nothing here has the keyboard then. The page is told in Step }
   SetFocusedElement(FToolbar.Widget.Frame.Window.Document, nil);
-  SetFocusedWindow(Page.Frame.Window);
+  SetFocusedWindow(nil);
 end;
 
 { What somebody has done with the toolbar. }
 procedure TBrowser.Obey(Command: TToolbarCommand; Number: LongInt; const Text: UnicodeString);
 begin
   case Command of
-    kGoBack: Page.Frame.Traverse(-1);
-    kGoForward: Page.Frame.Traverse(1);
-    kGoReload: Page.Frame.Reload;
-    kGoStop:
-      begin
-        Page.Frame.StopLoading;
-        Page.Frame.Window.AbortLoads;
-      end;
+    kGoBack: Page.Traverse(-1);
+    kGoForward: Page.Traverse(1);
+    kGoReload: Page.Reload;
+    kGoStop: Page.Stop;
     kGoTo:
       begin
         ToPage;
@@ -1173,17 +1161,17 @@ begin
   else if HasMain and ((Key = '+') or (Key = '=')) then ChangeZoom(1)
   else if HasMain and (Key = '-') then ChangeZoom(-1)
   else if HasMain and (Key = '0') then ChangeZoom(0)
-  else if HasMain and (Key = 'r') or (Key = 'f5') then Page.Frame.Reload
-  else if IsAlt and (Key = 'arrowleft') then Page.Frame.Traverse(-1)
-  else if IsAlt and (Key = 'arrowright') then Page.Frame.Traverse(1)
+  else if HasMain and (Key = 'r') or (Key = 'f5') then Page.Reload
+  else if IsAlt and (Key = 'arrowleft') then Page.Traverse(-1)
+  else if IsAlt and (Key = 'arrowright') then Page.Traverse(1)
   {$ifdef DARWIN}
-  else if HasMain and (Key = '[') then Page.Frame.Traverse(-1)
-  else if HasMain and (Key = ']') then Page.Frame.Traverse(1)
+  else if HasMain and (Key = '[') then Page.Traverse(-1)
+  else if HasMain and (Key = ']') then Page.Traverse(1)
   {$endif}
   else if HasMain and (Length(Key) = 1) and (Key[1] >= '1') and (Key[1] <= '8') then
     SelectTab(Ord(Key[1]) - Ord('1'))
   else if HasMain and (Key = '9') then SelectTab(High(FTabs))
-  else if (Key = 'escape') and not FIsInToolbar and FTabs[FSelected].IsLoading then Obey(kGoStop, -1, '')
+  else if (Key = 'escape') and not FIsInToolbar and Page.IsLoading then Obey(kGoStop, -1, '')
   else Result := False;
 end;
 
@@ -1191,12 +1179,24 @@ end;
 procedure TBrowser.TakeMouse(const Event: TWindowEvent);
 var
   WasFor: TPopupPurpose;
-  Part, Other: TWebFrameWidget;
+  Part: TWindowPart;
   Leave: TWindowEvent;
 
-  procedure Give(Widget: TWebFrameWidget; const What: TWindowEvent);
+  procedure Give(To_: TWindowPart; const What: TWindowEvent);
+  var
+    Moved: TWindowEvent;
   begin
-    if Widget = FToolbar.Widget then Widget.Handle(What, 0, 0) else Widget.Handle(What, 0, kToolbarHeight);
+    case To_ of
+      kOnToolbar: FToolbar.Widget.Handle(What, 0, 0);
+      kOnPopup: if FPopup <> nil then FPopup.Handle(What);
+      kOnPage:
+        begin
+          { for the page, its own corner is the first place }
+          Moved := What;
+          Moved.Y := What.Y - kToolbarHeight;
+          Page.Current.SendEvent(Moved);
+        end;
+    end;
   end;
 
   function IsWithin(const Area: TRect): Boolean;
@@ -1205,50 +1205,63 @@ var
   end;
 
 begin
-  if (FPopup <> nil) and (FPressed = nil) then
-  begin
-    WasFor := FPurpose;
-    if IsWithin(FPopup.Area) then
-    begin
-      FPopup.Handle(Event);
-      FCursor := FPopup.Widget.Cursor;
-    end
-    { a press beside a list closes it and does nothing else }
-    else if (Event.Kind = kMouseDown) and not FPopup.IsModal then ClosePopup;
-    { while somebody looks for something the page can be used as always }
-    if (FPopup <> nil) and (FPurpose <> kForFind) or (FPopup <> nil) and IsWithin(FPopup.Area) then Exit;
-    if (FPopup = nil) and (WasFor <> kForFind) then Exit;
-  end;
   Part := FPressed;
-  if Part = nil then
-    if Event.Y < kToolbarHeight then Part := FToolbar.Widget else Part := Page;
+  if Part = kNoPart then
+  begin
+    if Event.Y < kToolbarHeight then Part := kOnToolbar else Part := kOnPage;
+    if FPopup <> nil then
+    begin
+      WasFor := FPurpose;
+      if IsWithin(FPopup.Area) then Part := kOnPopup
+      { a press beside a list closes it and does nothing else }
+      else if (Event.Kind = kMouseDown) and not FPopup.IsModal and (WasFor <> kForFind) then
+      begin
+        ClosePopup;
+        Exit;
+      end
+      { While somebody looks for something the page can be used as always. All else keeps the page from the mouse. The
+        toolbar stays free for whoever wants to go away from a page that asks again and again. }
+      else if (Part = kOnPage) and (WasFor <> kForFind) then Part := kNoPart;
+    end;
+  end;
+  if Part <> FMouseIn then
+  begin
+    Leave := Default(TWindowEvent);
+    Leave.Kind := kMouseLeave;
+    if FMouseIn <> kOnPopup then Give(FMouseIn, Leave);
+    FMouseIn := Part;
+  end;
+  if Part = kNoPart then
+  begin
+    FCursor := Default(TWindowCursor);
+    Exit;
+  end;
   { the wheel with Control makes the page larger or smaller }
-  if (Event.Kind = kMouseWheel) and (Part = Page) and (Event.Modifiers = [kWithControl]) then
+  if (Event.Kind = kMouseWheel) and (Part = kOnPage) and (Event.Modifiers = [kWithControl]) then
   begin
     if Event.DeltaY < 0 then ChangeZoom(1) else if Event.DeltaY > 0 then ChangeZoom(-1);
     Exit;
   end;
-  if Part = Page then Other := FToolbar.Widget else Other := Page;
   { buttons for going back and forward that some mice have }
   if (Event.Kind = kMouseDown) and (Event.Button in [3, 4]) then
   begin
-    if Event.Button = 3 then Page.Frame.Traverse(-1) else Page.Frame.Traverse(1);
+    if Event.Button = 3 then Page.Traverse(-1) else Page.Traverse(1);
     Exit;
   end;
-  Leave := Default(TWindowEvent);
-  Leave.Kind := kMouseLeave;
-  Give(Other, Leave);
   if Event.Kind = kMouseDown then
   begin
     FPressed := Part;
-    FIsInToolbar := Part = FToolbar.Widget;
+    if Part = kOnToolbar then FIsInToolbar := True
+    else if (Part = kOnPage) and FIsInToolbar then ToPage;
   end;
-  if Event.Kind = kMouseUp then FPressed := nil;
+  if Event.Kind = kMouseUp then FPressed := kNoPart;
   Give(Part, Event);
   { a press on the toolbar beside the line leaves the keyboard with the page }
   if FTabs = nil then Exit;
   if FIsInToolbar and (FToolbar.Widget.Frame.Window.Document.FocusedElement = nil) then ToPage;
-  if Event.Kind <> kMouseLeave then FCursor := Part.Cursor;
+  if Event.Kind = kMouseLeave then FMouseIn := kNoPart;
+  if Part = kOnToolbar then FCursor := FToolbar.Widget.Cursor
+  else if (Part = kOnPopup) and (FPopup <> nil) then FCursor := FPopup.Widget.Cursor;
 end;
 
 { A dead key writes nothing. The letter after it is changed. }
@@ -1296,63 +1309,71 @@ begin
       kWindowExposed:
         { if the size has changed since, all of it is about to be drawn anew }
         if (FPixels.Pixmap.Width = FWindow.Width) and (FPixels.Pixmap.Height = FWindow.Height) then
+        begin
           FWindow.Show(FPixels.Pixmap.Pixels, FWindow.Width * 4, Events[I].Area);
+          if (FPopup <> nil) or (FNote <> nil) then FIsPageNew := True;
+        end;
       kWindowFocus, kWindowBlur: ;
       kKeyDown, kKeyUp:
       begin
         ShowCaret;
         TakeAccent(Events[I]);
         if (FPopup <> nil) and (FPurpose = kForFind) then TakeFindKey(Events[I])
-        else if FPopup <> nil then FPopup.Handle(Events[I])
+        else if (FPopup <> nil) and not (FIsInToolbar and FPopup.IsModal) then FPopup.Handle(Events[I])
         else if not TakeShortcut(Events[I]) then
-          if FIsInToolbar then FToolbar.Widget.Handle(Events[I], 0, 0) else Page.Handle(Events[I], 0, kToolbarHeight);
+          if FIsInToolbar then FToolbar.Widget.Handle(Events[I], 0, 0) else Page.Current.SendEvent(Events[I]);
       end;
     else
       if Events[I].Kind = kMouseDown then ShowCaret;
       FromScreen(Events[I]);
       TakeMouse(Events[I]);
     end;
-    if (FPopup <> nil) and FPopup.IsDone and not FPopup.IsModal then FinishPopup;
+    if (FPopup <> nil) and FPopup.IsDone then FinishPopup;
   end;
 end;
 
-{ Pages open and close others. Those that are new get a tab, and those that are closed lose theirs. }
-procedure TBrowser.LookForPages;
+{ Those whose pages have gone. }
+procedure TBrowser.RemoveTabs;
 var
-  I, J: SizeInt;
-  Tab: TTab;
-  IsKnown: Boolean;
+  I: LongInt;
+  Contents: TWebContents;
 begin
   for I := High(FTabs) downto 0 do
-    if FTabs[I].Widget.Frame.IsClosed then CloseTab(I);
-  if FIsClosed then Exit;
-  for I := 0 to High(Pages.Obj.Frames) do
   begin
-    IsKnown := False;
-    for J := 0 to High(FTabs) do IsKnown := IsKnown or (FTabs[J].Widget.Frame = Pages.Obj.Frames[I]);
-    if IsKnown then Continue;
-    Tab := TTab.Create;
-    Tab.Widget := TWebFrameWidget.Create(Pages.Obj.Frames[I]);
-    { beside the one that has opened it }
-    Insert(Tab, FTabs, FSelected + 1);
-    if Pages.Obj.Frames[I].IsInBackground then
+    if not FTabs[I].IsClosing then Continue;
+    if (I = FSelected) and (FPopup <> nil) then ClosePopup;
+    Contents := FTabs[I].Contents;
+    Delete(FTabs, I, 1);
+    Contents.Free;
+    if FTabs = nil then
     begin
-      Tab.Widget.ScreenScale := FScale;
-      Tab.Widget.Resize(FWidth, FHeight - kToolbarHeight);
-    end
-    else
-      SelectTab(FSelected + 1);
+      FIsClosed := True;
+      Exit;
+    end;
+    if FSelected > I then Dec(FSelected)
+    else if FSelected = I then
+    begin
+      FSelected := Min(I, High(FTabs));
+      FToolbar.ResetAddress;
+      SelectTab(FSelected);
+    end;
   end;
 end;
 
-{ One bit for each tab, below a one that says how many there are. With more than 63 tabs the first ones fall out. }
-function TBrowser.LoadingState: QWord;
+{ The small picture of a page as an address. The page has only sent its pixels, so that nobody can bring anything to the
+  toolbar that would have to be read there. }
+function AddressOfIcon(const Icon: RawByteString): UnicodeString;
 var
-  Tab: TTab;
+  Pixels: TSkPixmap;
 begin
-  Result := 1;
-  for Tab in FTabs do
-    Result := Result shl 1 or QWord(Ord(Tab.IsLoading));
+  if Length(Icon) <> kIconSize * kIconSize * 4 then Exit('');
+  Pixels := Default(TSkPixmap);
+  Pixels.Pixels := PByte(PAnsiChar(Icon));
+  Pixels.Width := kIconSize;
+  Pixels.Height := kIconSize;
+  Pixels.RowBytes := kIconSize * 4;
+  Pixels.Format := kSkN32;
+  Result := UnicodeString('data:image/png;base64,' + Base64Encode(SV(EncodeImage(Pixels, kPngEncoding, 1))));
 end;
 
 { Tells the toolbar and the window how all is now. }
@@ -1360,40 +1381,50 @@ procedure TBrowser.ShowState;
 var
   Look: TToolbarLook;
   I: SizeInt;
-  History: TObject;
   Title: UnicodeString;
+  Contents: TWebContents;
 begin
-  FShownLoading := LoadingState;
+  FHasNews := False;
   Look := Default(TToolbarLook);
   SetLength(Look.Tabs, Length(FTabs));
   for I := 0 to High(FTabs) do
   begin
-    FTabs[I].FindIcon;
-    FindZoom(FTabs[I].Widget);
-    Look.Tabs[I].Title := FTabs[I].Title;
-    Look.Tabs[I].Icon := FTabs[I].Icon;
-    Look.Tabs[I].IsLoading := FTabs[I].IsLoading;
+    Contents := FTabs[I].Contents;
+    FindZoom(Contents);
+    if FTabs[I].Icon <> Contents.State.Icon then
+    begin
+      FTabs[I].Icon := Contents.State.Icon;
+      FTabs[I].IconUrl := AddressOfIcon(FTabs[I].Icon);
+    end;
+    Title := Contents.State.Title;
+    if Title = '' then Title := TitleForAddress(UTF8Encode(Contents.Address));
+    if Title = '' then Title := 'New tab';
+    Look.Tabs[I].Title := Title;
+    Look.Tabs[I].Icon := FTabs[I].IconUrl;
+    Look.Tabs[I].IsLoading := Contents.IsLoading;
   end;
   Look.Selected := FSelected;
-  Look.Address := FTabs[FSelected].Address;
-  History := Page.Frame.History;
-  if History <> nil then
-  begin
-    Look.CanGoBack := Page.Frame.History.Index > 0;
-    Look.CanGoForward := Page.Frame.History.Index < Page.Frame.History.Count - 1;
-  end;
+  Look.Address := Page.Address;
+  Look.CanGoBack := Page.CanGoBack;
+  Look.CanGoForward := Page.CanGoForward;
   FToolbar.Show(Look);
-  Title := FTabs[FSelected].Title;
+  Title := Look.Tabs[FSelected].Title;
   if Title <> FTitle then
   begin
     FTitle := Title;
     FWindow.SetTitle(Title + ' - BLAISE');
   end;
+  if Page.IsCrashed and (FNotice = nil) then
+  begin
+    FNotice := TPopup.CreateNotice('This page has ended', 'Something went wrong in it, so it was stopped. The other ' +
+      'pages are not concerned. To load it again, press the round arrow above.');
+    FIsPageNew := True;
+  end;
 end;
 
 function TBrowser.TimeToPaint: Int64;
 begin
-  if (FTabs = nil) or not Page.NeedsPaint and not FToolbar.Widget.NeedsPaint and
+  if (FTabs = nil) or not FIsPageNew and not FToolbar.Widget.NeedsPaint and
     ((FPopup = nil) or not FPopup.Widget.NeedsPaint) and ((FNote = nil) or not FNote.Widget.NeedsPaint) then Exit(-1);
   Result := FNextPaint - PlatformMicros;
   if Result < 0 then Result := 0;
@@ -1405,8 +1436,8 @@ var
 begin
   if FTabs = nil then Exit(nil);
   if (FPopup <> nil) and FPopup.HasField then Exit(FPopup.Widget);
-  if FIsInToolbar then Result := FToolbar.Widget else Result := Page;
-  { it may be in a frame within the page }
+  { the caret of a page is drawn by its process }
+  if FIsInToolbar then Result := FToolbar.Widget else Exit(nil);
   Window := FocusedWindow;
   if (Window = nil) or (Window.Document = nil) or (Window.Document.FocusedElement = nil) or
     not ShowsCaret(Window.Document.FocusedElement) then Result := nil;
@@ -1454,8 +1485,7 @@ function TBrowser.TimeToStep: Int64;
 begin
   Result := TimeToPaint;
   if Result = 0 then Exit;
-  { The end of loading often changes nothing in the page itself, but the toolbar shows it. }
-  if LoadingState <> FShownLoading then Exit(0);
+  if FHasNews then Exit(0);
   if FNextBlink <> 0 then WaitUntil(FNextBlink);
   { news that are seen go after a while, and those that are new have to be shown }
   if (FNews <> '') and (FNoteText = FNews) then WaitUntil(FNoteUntil)
@@ -1467,67 +1497,89 @@ const
   { microseconds: there are never more than 60 pictures in a second }
   kFrame = 16000;
 var
-  Start, Took: Int64;
-  IsNew: Boolean;
+  Start: Int64;
+  Place: TRect;
+  Row: PtrInt;
 
-  { True if it was drawn }
-  function PaintPart(Widget: TWebFrameWidget; const Area: TRect): Boolean;
+  procedure PaintPart(Widget: TWebFrameWidget; const Area: TRect; const Target: TSkBitmap);
   var
     Place: TRect;
   begin
-    Result := Widget.NeedsPaint and (Area.Height > 0) and (Area.Width > 0);
-    if not Result then Exit;
     Place := OnScreen(Area);
+    if (Place.Width <= 0) or (Place.Height <= 0) then Exit;
     { a list or a line of text may be new, and does not know yet what the screen is like }
     Widget.ScreenScale := FScale;
-    Widget.Paint(FPixels.Pixmap.Subset(TSkIRect.MakeXYWH(Place.X, Place.Y, Place.Width, Place.Height)));
+    Widget.Paint(Target.Pixmap.Subset(TSkIRect.MakeXYWH(Place.X, Place.Y, Place.Width, Place.Height)));
   end;
 
 begin
   Start := PlatformMicros;
-  if PaintPart(FToolbar.Widget, TRect.Create(0, 0, FWidth, kToolbarHeight)) then
-    ShowOnScreen(TRect.Create(0, 0, FWidth, kToolbarHeight));
-  { What lies on the page is drawn again after it, and both go to the window at once, so that nothing flickers. }
-  IsNew := PaintPart(Page, PageArea);
-  if IsNew then
+  if FToolbar.Widget.NeedsPaint then
   begin
-    if FPopup <> nil then FPopup.Widget.Invalidate;
-    if FNote <> nil then FNote.Widget.Invalidate;
+    PaintPart(FToolbar.Widget, TRect.Create(0, 0, FWidth, kToolbarHeight), FPixels);
+    ShowOnScreen(TRect.Create(0, 0, FWidth, kToolbarHeight));
   end;
-  if (FNote <> nil) and PaintPart(FNote.Widget, FNote.Area) and not IsNew then ShowOnScreen(FNote.Area);
-  if (FPopup <> nil) and PaintPart(FPopup.Widget, FPopup.Area) and not IsNew then ShowOnScreen(FPopup.Area);
-  if IsNew then ShowOnScreen(PageArea);
-  Took := PlatformMicros - Start;
-  FTook := Took;
+  { in place of a page that is not there any more }
+  if (FNotice <> nil) and FIsPageNew then
+  begin
+    FNotice.PlaceOver(PageArea);
+    FNotice.Widget.Invalidate;
+    PaintPart(FNotice.Widget, PageArea, FPixels);
+  end;
+  if (FPopup <> nil) or (FNote <> nil) then
+  begin
+    { What lies on the page is drawn onto a copy of it, and all goes to the window at once, so that nothing flickers. }
+    if (FOver.Pixmap.Width <> FWindow.Width) or (FOver.Pixmap.Height <> FWindow.Height) then
+    begin
+      FOver.Allocate(FWindow.Width, FWindow.Height);
+      FIsPageNew := True;
+    end;
+    if FIsPageNew then
+    begin
+      Place := OnScreen(PageArea);
+      Row := Place.Y * PtrInt(FPixels.Pixmap.RowBytes);
+      Move((FPixels.Pixmap.Pixels + Row)^, (FOver.Pixmap.Pixels + Row)^,
+        PtrInt(Place.Height) * PtrInt(FPixels.Pixmap.RowBytes));
+      if FNote <> nil then FNote.Widget.Invalidate;
+      if FPopup <> nil then FPopup.Widget.Invalidate;
+    end;
+    if (FNote <> nil) and FNote.Widget.NeedsPaint then
+    begin
+      PaintPart(FNote.Widget, FNote.Area, FOver);
+      if not FIsPageNew then ShowOnScreen(FNote.Area);
+    end;
+    if (FPopup <> nil) and FPopup.Widget.NeedsPaint then
+    begin
+      PaintPart(FPopup.Widget, FPopup.Area, FOver);
+      if not FIsPageNew then ShowOnScreen(FPopup.Area);
+    end;
+  end;
+  if FIsPageNew then ShowOnScreen(PageArea);
+  FIsPageNew := False;
+  FTook := PlatformMicros - Start;
   FNextPaint := Start + kFrame;
-  { what takes long is not done all the time while a page is still being read }
-  if Page.Frame.Window.Stage < TLoadStage.kLoaded then FNextPaint := FNextPaint + 3 * Took;
 end;
 
 procedure TBrowser.Step;
 begin
   TakeEvents;
   if FIsClosed then Exit;
-  LookForPages;
+  RemoveTabs;
   if FIsClosed then Exit;
+  ShowQuestion;
+  { a list goes with the page that has asked for it }
+  if (FPopup <> nil) and not (FPurpose in [kForFind, kForForget]) and (FAsker <> Page.Current) then ClosePopup;
+  Page.SetFocus(not FIsInToolbar and ((FPopup = nil) or not FPopup.HasField));
+  if FMouseIn = kOnPage then FCursor := Page.Current.Cursor;
   Blink;
   UpdateNote;
-  if (TimeToPaint = 0) or (LoadingState <> FShownLoading) then
-  begin
-    ShowState;
-    Paint;
-  end;
+  if FHasNews then ShowState;
+  if TimeToPaint = 0 then Paint;
   FWindow.SetCursor(FCursor);
 end;
 
 procedure TBrowser.Run;
-var
-  Poll: TPlatformPoll;
 begin
-  Poll := Default(TPlatformPoll);
-  Poll.Socket := FWindow.Socket;
-  Poll.WantRead := True;
-  NetworkContext.Session.Others := [Poll];
   WaitForPages := OnWaitForNetwork;
   OnWaitForNetwork := WaitForAll;
   FWindow.OnHeld := WhileHeld;
@@ -1538,7 +1590,14 @@ begin
     RunTask;
     WatchMemory;
   end;
+  while FTabs <> nil do
+  begin
+    FTabs[High(FTabs)].Contents.Free;
+    SetLength(FTabs, High(FTabs));
+  end;
   StopDownloads;
+  { what pages have stored in their last moment is there after this }
+  StopPageProcesses;
   SaveProfile(True);
 end;
 

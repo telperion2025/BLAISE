@@ -55,6 +55,9 @@ type
     { of a link with the attribute download: whatever comes is saved, and FileName is what the page calls it }
     IsForFile: Boolean;
     FileName: UnicodeString;
+    { For the page in the address line, when the browser is another process: the number of its frame, how it changes the
+      history, and what the page may not do. The answer may become a page in yet another process then. 0 for all else }
+    Frame, Kind, Sandbox: LongInt;
     class function Get(const AUrl: TGURL): TFetchRequest; static;
   end;
 
@@ -116,6 +119,9 @@ var
   OnFetch: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
   { The same without waiting, for the real network. If it is there, OnFetch is not asked }
   OnStartFetch: function(const Request: TFetchRequest): TFetchStep;
+  { In a page process, which reaches neither the network nor files: the browser does the whole of it, with redirects,
+    cookies and all checks, and gives the answer. nil in the browser itself }
+  OnFetchElsewhere: function(const Request: TFetchRequest): TFetchStep;
   { of a blob: address }
   OnFetchBlob: function(const Url: TGURL; out Answer: TFetched): Boolean;
 
@@ -131,6 +137,9 @@ function FetchLater(const Request: TFetchRequest; Task: TTask): Boolean;
 { lets all go on that are on their way, as far as they can }
 procedure AdvanceFetches;
 function HasRunningFetches: Boolean;
+{ Everything that Fetch does, as a step of somebody else: the browser's side of OnFetchElsewhere. IsDone has to be asked
+  again whenever something has come from the network. }
+function StartWholeFetch(const Request: TFetchRequest): TFetchStep;
 { forgets them }
 procedure DropFetches;
 function IsXMLMimeType(const S: RawByteString): Boolean;
@@ -479,7 +488,7 @@ type
   { One step after the other, until there is an answer that leads nowhere else. }
   TFetchJob = class
   private type
-    TState = (kBegin, kNextStep, kPreflight, kAnswer, kDone);
+    TState = (kBegin, kElsewhere, kNextStep, kPreflight, kAnswer, kDone);
   private
     { FAsked: what was asked for. FRequest changes with each step }
     FAsked, FRequest: TFetchRequest;
@@ -890,10 +899,10 @@ begin
   FState := TState.kNextStep;
 end;
 
-{ A file of this computer. Only pages that are files themselves get one, and only to show it: a picture, a script, a style
-  sheet, a frame. What a script asks for in order to read it does not come through, or a page that somebody has saved
-  could look at all that is on the computer, and send it away. Fonts are asked for as if they were to be read, but no
-  script sees anything of them. The same rules as in the original. }
+{ A file of this computer. Only pages that are files themselves get one, and only to show it: a picture, a script, a
+  style sheet, a frame. What a script asks for in order to read it does not come through, or a page that somebody has
+  saved could look at all that is on the computer, and send it away. Fonts are asked for as if they were to be read, but
+  no script sees anything of them. The same rules as in the original. }
 procedure TFetchJob.ReadFile;
 var
   Loaded: TLoadedFile;
@@ -939,10 +948,24 @@ begin
           Answer.Url := FRequest.Url;
           FState := TState.kDone;
         end
+        else if Assigned(OnFetchElsewhere) then
+        begin
+          FStep := OnFetchElsewhere(FRequest);
+          FState := TState.kElsewhere;
+        end
         else if FRequest.Url.SchemeIsFile then
           ReadFile
         else
           FState := TState.kNextStep;
+      TState.kElsewhere:
+        begin
+          if not FStep.IsDone then
+            Exit(False);
+          Answer := FStep.Answer;
+          IsThere := FStep.IsThere;
+          FState := TState.kDone;
+          FreeAndNil(FStep);
+        end;
       TState.kNextStep:
         NextStep;
       TState.kPreflight:
@@ -1077,7 +1100,7 @@ var
   I: SizeInt;
 begin
   { in a test everything is there at once }
-  if not Assigned(OnStartFetch) or not Request.Url.SchemeIsHTTPOrHTTPS then
+  if not Assigned(OnStartFetch) and not Assigned(OnFetchElsewhere) or not Request.Url.SchemeIsHTTPOrHTTPS then
     Exit;
   if Running.Obj = nil then
     Running.Obj := TRunningFetches.Create;
@@ -1151,6 +1174,42 @@ begin
   Answer := Job.Answer;
   Result := Job.IsThere;
   Job.Free;
+end;
+
+type
+  { a TFetchJob that belongs to nobody here }
+  TWholeStep = class(TFetchStep)
+  public
+    Job: TFetchJob;
+    destructor Destroy; override;
+    function IsDone: Boolean; override;
+  end;
+
+destructor TWholeStep.Destroy;
+begin
+  Job.Free;
+  inherited;
+end;
+
+function TWholeStep.IsDone: Boolean;
+begin
+  if Job = nil then
+    Exit(True);
+  Result := Job.Advance;
+  if not Result then
+    Exit;
+  Answer := Job.Answer;
+  IsThere := Job.IsThere;
+  FreeAndNil(Job);
+end;
+
+function StartWholeFetch(const Request: TFetchRequest): TFetchStep;
+var
+  Step: TWholeStep;
+begin
+  Step := TWholeStep.Create;
+  Step.Job := TFetchJob.Create(Request);
+  Result := Step;
 end;
 
 function Fetch(const Url: TGURL; out Answer: TFetched): Boolean;

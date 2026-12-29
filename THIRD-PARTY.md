@@ -785,6 +785,12 @@ These come from `net/` of Chromium and are under its own licence, a BSD one: see
 | `src/net/base/net.filename_util.pas` | `net/base/filename_util.cc` |
 | `src/net/base/net.directory_listing.pas` | `net/base/directory_listing.cc`, `dir_header.html` |
 | `src/content/browser/loader/content.file_url_loader_factory.pas` | `content/browser/loader/file_url_loader_factory.cc`, `net/base/mime_sniffer.cc` |
+| `src/content/browser/content.child_process_security_policy.pas` | `content/browser/child_process_security_policy_impl.*`, `site_info.*`, `renderer_host/ancestor_throttle.cc` |
+| `src/content/browser/content.page_host.pas` | in place of `content/browser/renderer_host/render_process_host_impl.*`, `render_frame_host_impl.*` and `loader/navigation_url_loader_impl.*` |
+| `src/content/browser/content.web_contents.pas` | in place of `content/browser/web_contents/web_contents_impl.*`, `renderer_host/navigation_controller_impl.*` and `render_frame_host_manager.*` |
+| `src/content/common/content.page_messages.pas` | in place of the interfaces in `content/common/*.mojom` |
+| `src/content/renderer/content.page_process.pas` | in place of `content/renderer/renderer_main.cc`, `render_thread_impl.*` and `render_frame_impl.*` |
+| `src/services/network/orb/network.orb.pas` | `services/network/orb/orb_impl.*`, `orb_mimetypes.*`, `orb_sniffers.*`, `net/base/mime_sniffer.cc` |
 | `src/net/base/net.ip_address.pas` | `net/base/ip_address.h`, `.cc` |
 | `src/net/base/net.url_util.pas` | parts of `net/base/url_util.h`, `.cc` |
 | `src/net/base/net.registry_controlled_domain.pas` | `net/base/registry_controlled_domains/registry_controlled_domain.cc` |

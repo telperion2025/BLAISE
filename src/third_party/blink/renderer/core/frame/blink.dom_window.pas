@@ -912,7 +912,7 @@ begin
   F := This_(C).Frame;
   { only what a script opened }
   if (F = nil) or (F.Parent <> nil) or F.IsClosing or (F.Opener = nil) and not F.IsOfScript and
-    (F.History.Count >= 2) then
+    (F.History.Count + F.PlacesBefore + F.PlacesAfter >= 2) then
     Exit;
   F.IsClosing := True;
   This_(C).Post(CloseTask);
@@ -1617,7 +1617,8 @@ end;
 procedure HistoryLength(C: TCall);
 begin
   if FrameOf(C) <> nil then
-    C.ReturnInt(FrameOf(C).Top.History.Count);
+    with FrameOf(C).Top do
+      C.ReturnInt(PlacesBefore + History.Count + PlacesAfter);
 end;
 
 { What pushState or replaceState have left with this entry. }

@@ -15,13 +15,13 @@ unit blink.dom_websocket;
 interface
 
 uses
-  url.gurl, net.http_util, net.websocket_channel;
+  url.gurl, net.http_util, net.websocket_channel, blink.cookie_jar;
 
 var
   { Opens a connection. Whoever has asked for it frees it, and that is also the way to end it at once. Without this
     there is no network }
   OnOpenWebSocket: function(const Url: TGURL; const Protocols: TStringArray; const Headers: TNameValues;
-    Listener: TWebSocketListener): TWebSocketChannel;
+    const Asker: TCookieAsker; Listener: TWebSocketListener): TWebSocketConnection;
 
 { Pages that are gone do not say goodbye to their sockets. This closes these }
 procedure ReleaseSocketsOfClosedPages;
@@ -31,7 +31,7 @@ implementation
 
 uses
   SysUtils, base.strings.string_view, net.websocket_frame, v8.objects, v8.builtins, v8.builtins_console, blink.blob,
-  blink.cookie_jar, blink.heap, blink.event, blink.event_loop, blink.idl, blink.local_frame, blink.reflection,
+  blink.heap, blink.event, blink.event_loop, blink.idl, blink.local_frame, blink.reflection,
   blink.script_controller, blink.script_wrappable, blink.v8_binding;
 
 const
@@ -73,7 +73,7 @@ type
     BufferedAmount, AmountAfterClose: Double;
     { both nil before and after }
     Listener: TSocketListener;
-    Channel: TWebSocketChannel;
+    Channel: TWebSocketConnection;
     destructor Destroy; override;
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
@@ -237,7 +237,7 @@ begin
     Add('Cookie', Cookies);
   Listener := TSocketListener.Create;
   Listener.Socket := Self;
-  Channel := OnOpenWebSocket(Url, Protocols, Headers, Listener);
+  Channel := OnOpenWebSocket(Url, Protocols, Headers, CookieAskerOf(Window), Listener);
   if OpenSockets.Obj = nil then
     OpenSockets.Obj := TOpenSockets.Create;
   SetLength(OpenSockets.Obj.Items, Length(OpenSockets.Obj.Items) + 1);

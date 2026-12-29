@@ -6,7 +6,8 @@ program unittests;
 
 uses
   blaise.testing, affine_transform_unittest, animation_unittest, scroll_animator_unittest, auto_reset_unittest,
-    base64_unittest, bits_unittest,
+    base64_unittest, bits_unittest, content.page_process, isolation_unittest, page_channel_unittest,
+    web_contents_unittest,
   block_layout_algorithm_unittest, boringssl_unittest, boringssl_pki_unittest, boringssl_ssl_unittest, net_unittest,
   net_websockets_unittest,
   net_dns_unittest, net_http_unittest, net_spdy_unittest, net_cookies_unittest, net_session_unittest,
@@ -45,6 +46,8 @@ uses
 begin
   { it was started by one of its own tests, as another process }
   if processes_unittest.RunAsChild then Exit;
+  RunIfPageProcess;
+  web_contents_unittest.RunIfHostile;
   { each unit says which tests it has, and then they run }
   platform_unittest.RegisterTests;
   processes_unittest.RegisterTests;
@@ -190,5 +193,8 @@ begin
   weak_ptr_unittest.RegisterTests;
   wtf_unittest.RegisterTests;
   xml_document_parser_unittest.RegisterTests;
+  isolation_unittest.RegisterTests;
+  page_channel_unittest.RegisterTests;
+  web_contents_unittest.RegisterTests;
   RUN_ALL_TESTS;
 end.

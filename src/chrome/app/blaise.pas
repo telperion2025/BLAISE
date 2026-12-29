@@ -12,10 +12,10 @@ program blaise;
 uses
   SysUtils, blaise.platform, blaise.window, ui.platform_window, blink.heap, blink.core_initializer, blink.dom_window,
   blink.page_layout, network.url_loader, components.autocomplete_input, chrome.browser, chrome.profile,
-  chrome.system_fonts, net.filename_util;
+  chrome.system_fonts, content.page_process, net.filename_util;
 
-{ What is to be opened first. A name that is there on this computer counts as that, also if it is written from the folder
-  in which the program is started. All else is what somebody could write into the line with the address. }
+{ What is to be opened first. A name that is there on this computer counts as that, also if it is written from the
+  folder in which the program is started. All else is what somebody could write into the line with the address. }
 function FirstAddress: RawByteString;
 var
   Asked, Name: RawByteString;
@@ -37,6 +37,8 @@ var
   Browser: TBrowser;
   Why, Roots, Profile: RawByteString;
 begin
+  { the same program is started once more for the pages of each site }
+  RunIfPageProcess;
   Window := OpenWindow('BLAISE', 1000, 700, Why);
   if Window = nil then
   begin

@@ -18,6 +18,14 @@ interface
 
 { Looks through the folders and makes what it finds the fonts of all pages. Needs the core of Blink to be ready. }
 procedure FindSystemFonts;
+{ Is it one of the files that FindSystemFonts has found? }
+function IsSystemFontFile(const Name: RawByteString): Boolean;
+{ Count bytes of a file from Offset on, or all of it if Count is negative }
+function ReadFontFile(const Name: RawByteString; Offset: Int64; Count: LongInt): RawByteString;
+
+var
+  { In a page process, which reads no files: it asks the browser, which calls ReadFontFile. nil in the browser itself }
+  OnReadFontFile: function(const Name: RawByteString; Offset: Int64; Count: LongInt): RawByteString;
 
 implementation
 
@@ -71,13 +79,34 @@ const
     (Name: 'Consolas'; Families: 'Inconsolata')
   );
 
+var
+  { all that were found }
+  FontFiles: array of RawByteString;
+
+function IsSystemFontFile(const Name: RawByteString): Boolean;
+var
+  I: SizeInt;
+begin
+  for I := 0 to High(FontFiles) do
+    if FontFiles[I] = Name then Exit(True);
+  Result := False;
+end;
+
+function ReadFontFile(const Name: RawByteString; Offset: Int64; Count: LongInt): RawByteString;
+begin
+  if Assigned(OnReadFontFile) then Exit(OnReadFontFile(Name, Offset, Count));
+  Result := '';
+  if Count >= 0 then PlatformFilePart(Name, Offset, Count, Result)
+  else PlatformFile(Name, kLargestFile, Result);
+end;
+
 { all of a file, for a font that is used }
 function ReadFile(const Name: RawByteString): TBytes;
 var
   Text: RawByteString;
 begin
   Result := nil;
-  if not PlatformFile(Name, kLargestFile, Text) then Exit;
+  Text := ReadFontFile(Name, 0, -1);
   SetLength(Result, Length(Text));
   if Text <> '' then Move(Text[1], Result[0], Length(Text));
 end;
@@ -88,7 +117,7 @@ var
   Text: RawByteString;
 begin
   Result := nil;
-  if not PlatformFilePart(Name, Offset, Count, Text) then Exit;
+  Text := ReadFontFile(Name, Offset, Count);
   SetLength(Result, Length(Text));
   if Text <> '' then Move(Text[1], Result[0], Length(Text));
 end;
@@ -107,27 +136,51 @@ end;
 procedure AddFolder(Manager: TSkFontManager; const Folder: RawByteString; Depth: LongInt);
 var
   Names: TPlatformNames;
-  Taken: TPlatformName;
-  I, J: LongInt;
+  I: LongInt;
+
+  { By the name, from First to Last. The one in the middle parts the smaller from the larger ones. A folder may have
+    thousands of files, so each must not be compared with all others. }
+  procedure Sort(First, Last: LongInt);
+  var
+    Middle: RawByteString;
+    Other: TPlatformName;
+    I, J: LongInt;
+  begin
+    while First < Last do
+    begin
+      I := First;
+      J := Last;
+      Middle := Names[First + (Last - First) div 2].Name;
+      repeat
+        while Names[I].Name < Middle do Inc(I);
+        while Names[J].Name > Middle do Dec(J);
+        if I <= J then
+        begin
+          Other := Names[I];
+          Names[I] := Names[J];
+          Names[J] := Other;
+          Inc(I);
+          Dec(J);
+        end;
+      until I > J;
+      Sort(First, J);
+      First := I;
+    end;
+  end;
+
 begin
   Names := PlatformFolder(Folder);
-  for I := 1 to High(Names) do
-  begin
-    Taken := Names[I];
-    J := I;
-    while (J > 0) and (Names[J - 1].Name > Taken.Name) do
-    begin
-      Names[J] := Names[J - 1];
-      Dec(J);
-    end;
-    Names[J] := Taken;
-  end;
+  Sort(0, High(Names));
   for I := 0 to High(Names) do
     if Names[I].IsFolder then
     begin
       if Depth < kDeepest then AddFolder(Manager, Folder + '/' + Names[I].Name, Depth + 1);
     end
-    else if IsFontFile(Names[I].Name) then Manager.AddFile(Folder + '/' + Names[I].Name);
+    else if IsFontFile(Names[I].Name) then
+    begin
+      Manager.AddFile(Folder + '/' + Names[I].Name);
+      Insert(Folder + '/' + Names[I].Name, FontFiles, Length(FontFiles));
+    end;
 end;
 
 { whether one of the families that were found has this name }

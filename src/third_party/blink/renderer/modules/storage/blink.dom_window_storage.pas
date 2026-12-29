@@ -53,15 +53,28 @@ procedure RegisterStorage;
 
 type
   TSaveLocalArea = procedure(const Origin: UnicodeString; const Keys, Values: TNameArray);
+  TSaveSessionArea = procedure(Page: TFrame; const Origin: UnicodeString; const Keys, Values: TNameArray);
 
 var
   { What is there of localStorage from the last time. Asked for once for each origin, when a page wants to know. }
   LoadLocalArea: procedure(const Origin: UnicodeString; out Keys, Values: TNameArray) = nil;
+  { The same for sessionStorage of a page. In a page process the browser has it, as the next page in the same tab may be
+    one of another process. nil in one that keeps all to itself }
+  LoadSessionArea: procedure(Page: TFrame; const Origin: UnicodeString; out Keys, Values: TNameArray) = nil;
 
 { There is something in localStorage that SaveLocalStorage has not handed out yet. }
 function HasLocalStorageChanges: Boolean;
 { Hands out what has changed since the last time. }
 procedure SaveLocalStorage(Save: TSaveLocalArea);
+{ the same for sessionStorage. Only if there is LoadSessionArea does it know what has changed }
+function HasSessionChanges: Boolean;
+procedure SaveSessions(Save: TSaveSessionArea);
+{ asks LoadSessionArea again for all areas of this page, as others may have changed them meanwhile }
+procedure RefreshSession(Page: TFrame);
+{ For the browser, whose pages are in other processes: what they get, and what they have changed. SaveLocalStorage then
+  hands out the latter as if it had been changed here }
+procedure GetLocalArea(const Origin: UnicodeString; out Keys, Values: TNameArray);
+procedure PutLocalArea(const Origin: UnicodeString; const Keys, Values: TNameArray);
 { Empties all of localStorage, also for the pages that are open. Pages are not told. }
 procedure ClearLocalStorage;
 
@@ -94,6 +107,7 @@ type
 var
   Areas: TPersistent<TAreas>;
   AreAnyChanged: Boolean;
+  AreSessionsChanged: Boolean;
 
 procedure TAreas.Trace(Visitor: TVisitor);
 var
@@ -163,6 +177,8 @@ begin
       Result.Origin := Origin;
       Result.Page := Page;
       if (Page = nil) and Assigned(LoadLocalArea) then LoadLocalArea(Origin, Result.Keys, Result.Values);
+      if (Page <> nil) and Assigned(LoadSessionArea) then
+        LoadSessionArea(Page, Origin, Result.Keys, Result.Values);
       Insert(Result, List, Count);
     end;
   end;
@@ -180,11 +196,59 @@ begin
   AreAnyChanged := False;
   if Areas.Obj = nil then Exit;
   for A in Areas.Obj.List do
-    if A.IsChanged then
+    if A.IsChanged and (A.Page = nil) then
     begin
       A.IsChanged := False;
       Save(A.Origin, A.Keys, A.Values);
     end;
+end;
+
+function HasSessionChanges: Boolean;
+begin
+  Result := AreSessionsChanged;
+end;
+
+procedure SaveSessions(Save: TSaveSessionArea);
+var
+  A: TStorageArea;
+begin
+  AreSessionsChanged := False;
+  if Areas.Obj = nil then Exit;
+  for A in Areas.Obj.List do
+    if A.IsChanged and (A.Page <> nil) then
+    begin
+      A.IsChanged := False;
+      if not A.Page.IsClosed then Save(A.Page, A.Origin, A.Keys, A.Values);
+    end;
+end;
+
+procedure RefreshSession(Page: TFrame);
+var
+  A: TStorageArea;
+begin
+  if (Areas.Obj = nil) or not Assigned(LoadSessionArea) then Exit;
+  for A in Areas.Obj.List do
+    if A.Page = Page then LoadSessionArea(Page, A.Origin, A.Keys, A.Values);
+end;
+
+procedure GetLocalArea(const Origin: UnicodeString; out Keys, Values: TNameArray);
+var
+  A: TStorageArea;
+begin
+  A := AreaOf(Origin, nil);
+  Keys := A.Keys;
+  Values := A.Values;
+end;
+
+procedure PutLocalArea(const Origin: UnicodeString; const Keys, Values: TNameArray);
+var
+  A: TStorageArea;
+begin
+  A := AreaOf(Origin, nil);
+  A.Keys := Keys;
+  A.Values := Values;
+  A.IsChanged := True;
+  AreAnyChanged := True;
 end;
 
 procedure ClearLocalStorage;
@@ -215,6 +279,8 @@ begin
       B := AreaOf(A.Origin, Target.Top);
       B.Keys := Copy(A.Keys);
       B.Values := Copy(A.Values);
+      B.IsChanged := True;
+      AreSessionsChanged := True;
     end;
 end;
 
@@ -306,11 +372,11 @@ var
 var
   F: TFrame;
 begin
+  Area.IsChanged := True;
   if Area.Page = nil then
-  begin
-    Area.IsChanged := True;
-    AreAnyChanged := True;
-  end;
+    AreAnyChanged := True
+  else
+    AreSessionsChanged := True;
   Url := Window.Document.Url;
   { All pages that are open. }
   for F in Pages.Obj.Frames do

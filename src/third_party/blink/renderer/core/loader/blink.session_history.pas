@@ -66,6 +66,8 @@ type
     Index: LongInt;
     { the one that is on its way, or -1 }
     Pending: LongInt;
+    { how often there was a new place. Those after it are gone then, also those that another process has }
+    Pushes: LongInt;
     { how many times somebody has said that he goes back or forward, and has not gone yet; and where he will be then }
     CountOfAsked: LongInt;
     Asked: THistoryNode;
@@ -232,6 +234,7 @@ procedure TSessionHistory.Push(const Path: THistoryPath; Item: THistoryItem);
 var
   Entry, Node: THistoryNode;
 begin
+  Inc(Pushes);
   Entry := Entries[Index].Copy;
   Pending := -1;
   SetLength(Entries, Index + 2);

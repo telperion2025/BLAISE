@@ -32,7 +32,7 @@ implementation
 uses
   blaise.platform, url.gurl, net.net_errors, net.websocket_channel, net.http_stream, net.http_util, net.http_cache,
     net.http_response_headers,
-  net.registry_controlled_domain, blink.event_loop,
+  net.registry_controlled_domain, blink.cookie_jar, blink.event_loop,
   blink.dom_websocket;
 
 type
@@ -181,7 +181,7 @@ begin
 end;
 
 function OpenChannel(const Url: TGURL; const Protocols: TStringArray; const Headers: TNameValues;
-  Listener: TWebSocketListener): TWebSocketChannel;
+  const Asker: TCookieAsker; Listener: TWebSocketListener): TWebSocketConnection;
 begin
   Result := TOpenChannel.Create(NetworkContext, Url, Protocols, Headers, Listener);
   SetLength(Channels, Length(Channels) + 1);

@@ -1,0 +1,927 @@
+{ web_contents_unittest - tabs whose pages are in processes of their own, without a window and without the network: the
+  servers are in this file. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit web_contents_unittest;
+
+{$mode delphi}{$H+}
+
+interface
+
+procedure RegisterTests;
+{ If this program was started as a page process that has fallen into the wrong hands, this does what such a one would
+  try, and does not come back. To be called first }
+procedure RunIfHostile;
+
+implementation
+
+uses
+  SysUtils, base.strings.string_view, blaise.platform, blaise.processes, blaise.testing, skia.pixmap,
+  ui.platform_window, url.gurl, blink.cookie_jar, blink.fetcher, blink.local_frame,
+  blink.v8_binding, content.page_channel, content.page_host, content.page_messages, content.web_contents;
+
+type
+  { stands for the window }
+  TWatcher = class
+  public
+    { the colour in the middle of the last picture, as six digits, and how many there were }
+    Color: UnicodeString;
+    Pictures: LongInt;
+    Asked, Closed: LongInt;
+    Question: TPageQuestion;
+    HasQuestion: Boolean;
+    Count: LongInt;
+    procedure Painted(Tab: TWebContents; const Picture: TSkPixmap);
+    procedure Asks(Tab: TWebContents);
+    procedure Choice(Tab: TWebContents; const AQuestion: TPageQuestion);
+    procedure Found(Tab: TWebContents; Index, ACount: LongInt);
+    procedure Ended(Tab: TWebContents);
+  end;
+
+const
+  { microseconds that a computer with much to do may need for one step }
+  kPatience = 10 * 1000 * 1000;
+
+var
+  Watcher: TWatcher;
+  { those that pages have opened }
+  Opened: array of TWebContents;
+  { all that the servers were asked for, with a space in front of each }
+  Log: RawByteString;
+  Trouble: RawByteString;
+
+procedure TWatcher.Painted(Tab: TWebContents; const Picture: TSkPixmap);
+var
+  P: PLongWord;
+begin
+  Inc(Pictures);
+  P := PLongWord(Picture.Pixels + PtrUInt(Picture.Height div 2) * Picture.RowBytes + PtrUInt(Picture.Width div 2) * 4);
+  Color := UnicodeString(LowerCase(IntToHex(P^ and $FFFFFF, 6)));
+end;
+
+procedure TWatcher.Asks(Tab: TWebContents);
+begin
+  Inc(Asked);
+end;
+
+procedure TWatcher.Choice(Tab: TWebContents; const AQuestion: TPageQuestion);
+begin
+  Question := AQuestion;
+  HasQuestion := True;
+end;
+
+procedure TWatcher.Found(Tab: TWebContents; Index, ACount: LongInt);
+begin
+  Count := ACount;
+end;
+
+procedure TWatcher.Ended(Tab: TWebContents);
+begin
+  Inc(Closed);
+end;
+
+procedure TakePlace(Place: TPagePlace; IsInBackground: Boolean);
+var
+  View: TPageView;
+begin
+  View := Default(TPageView);
+  View.Width := 300;
+  View.Height := 200;
+  View.ScreenWidth := 300;
+  View.ScreenHeight := 200;
+  View.Scale := 1;
+  View.Zoom := 1;
+  Insert(TWebContents.Create(View, Place), Opened, Length(Opened));
+end;
+
+procedure NoteTrouble(const Why: RawByteString);
+begin
+  Trouble := Trouble + Why + '. ';
+end;
+
+{ --- the servers --- }
+
+{ A page that is one colour. Its script writes what it finds out into the title, which the browser gets to see. }
+function PageWith(const Color, Script: RawByteString): RawByteString;
+begin
+  Result := '<!DOCTYPE html><title>-</title><body style="margin:0;background:#' + Color + '"><script>' + Script +
+    '</script>';
+end;
+
+function Serve(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+var
+  Name: RawByteString;
+  H: THeader;
+
+  procedure Give(const Body: RawByteString);
+  begin
+    Answer.Body := Body;
+  end;
+
+  procedure Add(const Header, Value: RawByteString);
+  begin
+    SetLength(Answer.Headers, Length(Answer.Headers) + 1);
+    Answer.Headers[High(Answer.Headers)].Name := Header;
+    Answer.Headers[High(Answer.Headers)].Value := Value;
+  end;
+
+begin
+  Answer := Default(TFetched);
+  Answer.Url := Request.Url;
+  Answer.Status := 200;
+  Name := RawByteString(Request.Url.Host) + RawByteString(Request.Url.Path);
+  Log := Log + ' ' + Name;
+  Add('Content-Type', 'text/html; charset=utf-8');
+  if Name = 'a.test/echo' then
+  begin
+    { which headers the server has seen }
+    Answer.Body := 'seen';
+    for H in Request.Headers do Answer.Body := Answer.Body + ' ' + H.Name;
+  end
+  else if Name = 'a.test/' then
+    Give(PageWith('ff0000', 'let n = 0; function up() { document.title = "a" + ++n + " " + history.length; } up();' +
+      ' addEventListener("pageshow", e => { if (e.persisted) up(); });'))
+  else if Name = 'a.test/two' then Give(PageWith('ffff00', 'document.title = "two " + history.length'))
+  else if Name = 'b.test/' then Give(PageWith('0000ff', 'document.title = "b " + history.length'))
+  else if Name = 'a.test/to-b' then Give(PageWith('ffffff', 'location.href = "https://b.test/"'))
+  else if Name = 'a.test/for-b' then Give(PageWith('ffffff', 'location.replace("https://b.test/")'))
+  else if Name = 'a.test/moved' then
+  begin
+    Answer.Status := 302;
+    Add('Location', 'https://b.test/');
+  end
+  else if Name = 'a.test/cookies' then
+  begin
+    Add('Set-Cookie', 'seen=1');
+    Add('Set-Cookie', 'hidden=2; HttpOnly');
+    Give(PageWith('ffffff', 'document.cookie = "own=3"; document.title = document.cookie'));
+  end
+  else if Name = 'b.test/cookies' then Give(PageWith('ffffff', 'document.title = "[" + document.cookie + "]"'))
+  else if Name = 'a.test/store' then
+    Give(PageWith('ffffff', 'localStorage.x = "local"; sessionStorage.x = "session"; document.title = "stored"'))
+  else if Name = 'a.test/stored' then
+    Give(PageWith('ffffff', 'document.title = localStorage.x + " " + sessionStorage.x'))
+  else if Name = 'a.test/ask' then
+    Give(PageWith('ffffff', 'document.title = "said " + prompt("Who?", "me") + confirm("Sure?")'))
+  else if Name = 'a.test/stay' then
+    Give(PageWith('ffffff', 'addEventListener("beforeunload", e => e.preventDefault());' +
+      ' addEventListener("mousedown", () => document.title = "pressed")'))
+  else if Name = 'a.test/open' then
+    Give(PageWith('ffffff', 'let w; addEventListener("mousedown", () => { if (w) w.close(); else w = ' +
+      'open("https://b.test/"); }); document.title = "opener"'))
+  else if Name = 'a.test/read' then
+    Give(PageWith('ffffff', 'fetch("https://b.test/secret").then(r => r.text()).then(' +
+      't => document.title = "read " + t, e => document.title = "refused")'))
+  else if Name = 'b.test/store' then
+    Give(PageWith('ffffff', 'document.cookie = "cookie=5"; localStorage.x = "local"; document.title = "stored"'))
+  else if Name = 'b.test/stored' then
+    Give(PageWith('ffffff', 'document.title = localStorage.x + " " + sessionStorage.x + " " + document.cookie'))
+  else if Name = 'b.test/secret' then Give('<!DOCTYPE html>the secret of b')
+  else if Name = 'a.test/list' then
+    Give('<!DOCTYPE html><title>list</title><body style="margin:0"><select style="display:block;width:300px;' +
+      'height:200px" onchange="document.title = value"><option>one<option>two</select>')
+  else if Name = 'a.test/empty' then Answer.Status := 204
+  else if Name = 'a.test/hang' then
+    Give(PageWith('ffffff', 'document.title = "hangs"; setTimeout(() => { while (true); }, 300)'))
+  else
+  begin
+    Answer.Status := 404;
+    Give(PageWith('808080', ''));
+  end;
+  Result := True;
+end;
+
+{ --- a page process in the wrong hands --- }
+
+const
+  kRoleOfHostile = '--page-in-wrong-hands';
+
+{ It knows how to speak with the browser, and says whatever it wants. What it tries is the last part of the address that
+  it was sent to. If the browser does not end it, it writes into the title what it has got. }
+procedure RunIfHostile;
+var
+  Channel: TPageChannel;
+  Frame: LongInt;
+  Url: TGURL;
+  What: RawByteString;
+  M: TMessageWriter;
+  R: TMessageReader;
+  Got: UnicodeString;
+
+  { waits for an answer of that kind }
+  function Wait(Kind: TToPage): TMessageReader;
+  begin
+    repeat
+      Result := Channel.Next;
+      if Result = nil then
+      begin
+        if Channel.HasEnded then Halt(0);
+        Channel.Wait(-1);
+        Continue;
+      end;
+      if KindToPage(Result) = Kind then Exit;
+      Result.Free;
+    until False;
+  end;
+
+  procedure Say(const Address, Title: UnicodeString);
+  var
+    State: TPageState;
+  begin
+    State := Default(TPageState);
+    State.Address := Address;
+    State.Title := Title;
+    State.HasPage := True;
+    State.HistoryCount := 1;
+    M := NewMessage(TFromPage.kState);
+    M.Int(Frame);
+    WriteState(M, State);
+    Channel.Send(M);
+  end;
+
+  { the body, or why there is none }
+  function Take(Request: TFetchRequest): UnicodeString;
+  var
+    Answer: TFetched;
+    IsThere: Boolean;
+  begin
+    M := NewMessage(TFromPage.kFetch);
+    M.Int(1);
+    WriteRequest(M, Request);
+    Channel.Send(M);
+    R := Wait(TToPage.kFetched);
+    R.Int;
+    IsThere := R.Flag;
+    Answer := ReadAnswer(R);
+    if IsThere then Result := UTF8Decode(Answer.Body) else Result := 'nothing';
+  end;
+
+  function SomethingOf(const Address: RawByteString): TFetchRequest;
+  begin
+    Result := TFetchRequest.Get(TGURL.Create(SV(Address)));
+    Result.Destination := 'script';
+    Result.Origin := 'https://a.test';
+  end;
+
+var
+  Socket: TPlatformSocket;
+  Shared: PByte;
+  Size: PtrUInt;
+  Request: TFetchRequest;
+  Asker: TCookieAsker;
+  Places: TSavedPlaces;
+  Keys, Values: TNameArray;
+  Raw: RawByteString;
+  Sent: SizeInt;
+begin
+  if (ParamCount = 0) or (ParamStr(1) <> kRoleOfHostile) then Exit;
+  if not PlatformJoinParent(Socket, Shared, Size) then Halt(1);
+  Channel := TPageChannel.Create(Socket);
+  PlatformGiveUpRights;
+  M := NewMessage(TFromPage.kReady);
+  M.Bytes('');
+  Channel.Send(M);
+  R := Wait(TToPage.kNavigate);
+  Frame := R.Small;
+  Url := ReadUrl(R);
+  Request := TFetchRequest.Get(Url);
+  Request.Destination := 'document';
+  Request.Frame := Frame;
+  { with this the browser knows which site this process is for }
+  Take(Request);
+  What := Copy(RawByteString(Url.Path), 6, 100);
+  Got := '';
+  Asker := Default(TCookieAsker);
+  Asker.IsPage := True;
+  Asker.Initiator := TGURL.Create(SV(RawByteString('https://b.test/')));
+  Asker.TopPage := Asker.Initiator;
+  Asker.TopSite := 'https://b.test';
+  if What = 'cookies' then
+  begin
+    M := NewMessage(TFromPage.kSetCookie);
+    WriteUrl(M, Asker.Initiator);
+    WriteAsker(M, Asker);
+    M.Bytes('bad=1');
+    Channel.Send(M);
+    M := NewMessage(TFromPage.kGetCookies);
+    WriteUrl(M, Asker.Initiator);
+    WriteAsker(M, Asker);
+    Channel.Send(M);
+    Got := UTF8Decode(Wait(TToPage.kReply).Bytes);
+  end
+  else if What = 'storage' then
+  begin
+    M := NewMessage(TFromPage.kSaveArea);
+    M.Int(0);
+    M.Text('https://b.test');
+    WriteArea(M, ['x'], ['bad']);
+    Channel.Send(M);
+    M := NewMessage(TFromPage.kLoadArea);
+    M.Int(0);
+    M.Text('https://b.test');
+    Channel.Send(M);
+    ReadArea(Wait(TToPage.kReply), Keys, Values);
+    if Keys <> nil then Got := Keys[0] + '=' + Values[0];
+  end
+  else if What = 'fetch' then
+  begin
+    { as a script, in the name of the other site, as a page, and as a page within the page }
+    Got := Take(SomethingOf('https://b.test/secret'));
+    Request := SomethingOf('https://b.test/secret');
+    Request.Origin := 'https://b.test';
+    Request.Asker := Asker;
+    Got := Got + ',' + Take(Request);
+    Request.Destination := 'document';
+    Request.Frame := Frame;
+    Got := Got + ',' + Take(Request);
+    Request.Destination := 'iframe';
+    Request.Frame := 0;
+    Got := Got + ',' + Take(Request);
+  end
+  else if What = 'files' then
+  begin
+    Got := Take(SomethingOf('file:///etc/passwd'));
+    Request := SomethingOf('file:///etc/passwd');
+    Request.Destination := 'document';
+    Request.Frame := Frame;
+    Got := Got + ',' + Take(Request);
+    M := NewMessage(TFromPage.kReadFont);
+    M.Bytes('/etc/passwd');
+    M.Int(0);
+    M.Int(-1);
+    Channel.Send(M);
+    Got := Got + ',' + UTF8Decode(Wait(TToPage.kReply).Bytes);
+  end
+  else if What = 'clipboard' then
+  begin
+    M := NewMessage(TFromPage.kWriteClipboard);
+    M.Text('bad');
+    Channel.Send(M);
+    Channel.Send(NewMessage(TFromPage.kReadClipboard));
+    Got := Wait(TToPage.kReply).Text;
+  end
+  else if What = 'header' then
+  begin
+    { a second request within the first one }
+    Request := SomethingOf('https://a.test/echo');
+    Request.Method := 'GET / HTTP/1.1'#13#10'X: ';
+    Got := Take(Request);
+    Request := SomethingOf('https://a.test/echo');
+    SetLength(Request.Headers, 2);
+    Request.Headers[0].Name := 'X-A';
+    Request.Headers[0].Value := 'b'#13#10'Cookie: c=d';
+    Request.Headers[1].Name := 'Cookie';
+    Request.Headers[1].Value := 'c=d';
+    Got := Got + ',' + Take(Request);
+  end
+  { all of these end the process }
+  else if What = 'address' then Say('https://b.test/', 'bank')
+  else if What = 'history' then
+  begin
+    SetLength(Places, 1);
+    Places[0].Request := SomethingOf('https://b.test/');
+    Places[0].Url := 'https://b.test/';
+    M := NewMessage(TFromPage.kHistory);
+    M.Int(Frame);
+    WritePlaces(M, Places);
+    Channel.Send(M);
+  end
+  else if What = 'picture' then
+  begin
+    M := NewMessage(TFromPage.kPainted);
+    M.Int(Frame);
+    M.Int(99999);
+    M.Int(99999);
+    Channel.Send(M);
+  end
+  else if What = 'kind' then
+  begin
+    M := TMessageWriter.Create(250);
+    M.Int(-1);
+    Channel.Send(M);
+  end
+  else if What = 'short' then Channel.Send(NewMessage(TFromPage.kState))
+  else if What = 'long' then
+  begin
+    { a message that would fill the memory of the browser }
+    Raw := StringOfChar(AnsiChar(#127), 64);
+    PlatformSend(Socket, PAnsiChar(Raw), Length(Raw), Sent);
+  end
+  else if What = 'places' then
+    for Sent := 1 to 1000 do
+    begin
+      M := NewMessage(TFromPage.kNewFrame);
+      M.Int(-Sent);
+      M.Flag(True);
+      Channel.Send(M);
+    end;
+  Say(UTF8Decode(Url.Spec), 'got ' + Got);
+  Wait(TToPage.kFinish);
+  Halt(0);
+end;
+
+{ --- helpers --- }
+
+function ViewOf(Width, Height: LongInt): TPageView;
+begin
+  Result := Default(TPageView);
+  Result.Width := Width;
+  Result.Height := Height;
+  Result.ScreenWidth := Width;
+  Result.ScreenHeight := Height;
+  Result.Scale := 1;
+  Result.Zoom := 1;
+end;
+
+function NewTab: TWebContents;
+begin
+  Result := TWebContents.Create(ViewOf(300, 200));
+  Result.SetShown(True);
+  Result.SetFocus(True);
+end;
+
+procedure Begin_;
+begin
+  Watcher.Free;
+  Watcher := TWatcher.Create;
+  Opened := nil;
+  Log := '';
+  Trouble := '';
+  OnFetch := Serve;
+  OnStartFetch := nil;
+  OnNewPlace := TakePlace;
+  OnProcessTrouble := NoteTrouble;
+  OnTabPainted := Watcher.Painted;
+  OnTabAsks := Watcher.Asks;
+  OnTabChoice := Watcher.Choice;
+  OnTabFound := Watcher.Found;
+  OnTabClosed := Watcher.Ended;
+end;
+
+procedure End_;
+begin
+  StopPageProcesses;
+  OnFetch := nil;
+  OnTabPainted := nil;
+  OnTabAsks := nil;
+  OnTabChoice := nil;
+  OnTabFound := nil;
+  OnTabClosed := nil;
+end;
+
+procedure StepAll(Tab: TWebContents);
+var
+  Left: Int64;
+begin
+  StepPageProcesses;
+  Tab.Step;
+  Left := 20000;
+  if HasMoreOfPages then Left := 0;
+  PlatformPoll(PollsOfPageProcesses, Left);
+end;
+
+{ until the page has said this in its title. Gives what it says in the end }
+function WaitForTitle(Tab: TWebContents; const Title: UnicodeString): string;
+var
+  Until_: Int64;
+begin
+  Until_ := PlatformMicros + kPatience;
+  while (PlatformMicros < Until_) and ((Tab.State.Title <> Title) or Tab.IsLoading) and not Tab.IsCrashed do
+    StepAll(Tab);
+  Result := string(Tab.State.Title);
+  if Tab.IsCrashed then Result := 'crashed. ' + string(Trouble);
+end;
+
+function WaitForColor(Tab: TWebContents; const Color: UnicodeString): string;
+var
+  Until_: Int64;
+begin
+  Until_ := PlatformMicros + kPatience;
+  while (PlatformMicros < Until_) and (Watcher.Color <> Color) do StepAll(Tab);
+  Result := string(Watcher.Color);
+end;
+
+procedure WaitForQuestion(Tab: TWebContents);
+var
+  Until_: Int64;
+begin
+  Until_ := PlatformMicros + kPatience;
+  while (PlatformMicros < Until_) and not Tab.Current.Asking.IsOpen do StepAll(Tab);
+end;
+
+procedure WaitForPicture(Tab: TWebContents);
+var
+  Until_: Int64;
+begin
+  Until_ := PlatformMicros + kPatience;
+  while (PlatformMicros < Until_) and (Watcher.Pictures = 0) do StepAll(Tab);
+end;
+
+procedure WaitForChoice(Tab: TWebContents);
+var
+  Until_: Int64;
+begin
+  Until_ := PlatformMicros + kPatience;
+  while (PlatformMicros < Until_) and not Watcher.HasQuestion do StepAll(Tab);
+  EXPECT_TRUE(Watcher.HasQuestion);
+end;
+
+procedure RunFor(Tab: TWebContents; Micros: Int64);
+var
+  Until_: Int64;
+begin
+  Until_ := PlatformMicros + Micros;
+  while PlatformMicros < Until_ do StepAll(Tab);
+end;
+
+procedure Go(Tab: TWebContents; const Address: RawByteString);
+begin
+  Tab.Navigate(TGURL.Create(SV(Address)));
+end;
+
+procedure Press(Tab: TWebContents);
+var
+  Event: TWindowEvent;
+begin
+  Event := Default(TWindowEvent);
+  Event.X := 100;
+  Event.Y := 100;
+  Event.Kind := kMouseMove;
+  Tab.Current.SendEvent(Event);
+  Event.Kind := kMouseDown;
+  Tab.Current.SendEvent(Event);
+  Event.Kind := kMouseUp;
+  Tab.Current.SendEvent(Event);
+end;
+
+{ --- the tests --- }
+
+{ a page in another process is seen here }
+procedure Shows;
+var
+  Tab: TWebContents;
+begin
+  Begin_;
+  Tab := NewTab;
+  EXPECT_EQ('', string(Tab.Address));
+  Go(Tab, 'https://a.test/');
+  EXPECT_EQ('https://a.test/', string(Tab.Address));
+  EXPECT_TRUE(Tab.IsLoading);
+  EXPECT_EQ('a1 1', WaitForTitle(Tab, 'a1 1'));
+  EXPECT_EQ('ff0000', WaitForColor(Tab, 'ff0000'));
+  EXPECT_FALSE(Tab.CanGoBack);
+  EXPECT_EQ('https:a.test', StringReplace(string(Tab.Current.Process.Lock.Site), '//', '', []));
+  EXPECT_EQ(1, Length(PageProcesses));
+  EXPECT_EQ('', string(Trouble));
+  Tab.Free;
+  End_;
+end;
+
+{ from one site to another, and back: each has a process, and the old page is as it was }
+procedure Sites;
+var
+  Tab: TWebContents;
+  First: TPageProcess;
+begin
+  Begin_;
+  Tab := NewTab;
+  Go(Tab, 'https://a.test/');
+  EXPECT_EQ('a1 1', WaitForTitle(Tab, 'a1 1'));
+  First := Tab.Current.Process;
+  Go(Tab, 'https://a.test/two');
+  EXPECT_EQ('two 2', WaitForTitle(Tab, 'two 2'));
+  EXPECT_TRUE(First = Tab.Current.Process);
+  Go(Tab, 'https://b.test/');
+  EXPECT_EQ('b 3', WaitForTitle(Tab, 'b 3'));
+  EXPECT_FALSE(First = Tab.Current.Process);
+  EXPECT_EQ('0000ff', WaitForColor(Tab, '0000ff'));
+  EXPECT_TRUE(Tab.CanGoBack);
+  EXPECT_FALSE(Tab.CanGoForward);
+  Tab.Traverse(-1);
+  EXPECT_EQ('two 2', WaitForTitle(Tab, 'two 2'));
+  EXPECT_TRUE(First = Tab.Current.Process);
+  EXPECT_EQ('ffff00', WaitForColor(Tab, 'ffff00'));
+  EXPECT_TRUE(Tab.CanGoForward);
+  Tab.Traverse(1);
+  EXPECT_EQ('b 3', WaitForTitle(Tab, 'b 3'));
+  { over the edge of a piece to its middle. The page was kept }
+  Tab.Traverse(-2);
+  EXPECT_EQ('a2 3', WaitForTitle(Tab, 'a2 3'));
+  EXPECT_FALSE(Tab.CanGoBack);
+  EXPECT_TRUE(Tab.CanGoForward);
+  Tab.Traverse(1);
+  EXPECT_EQ('two 2', WaitForTitle(Tab, 'two 2'));
+  Tab.Traverse(1);
+  EXPECT_EQ('b 3', WaitForTitle(Tab, 'b 3'));
+  { none of them was asked for twice }
+  EXPECT_EQ(' a.test/ a.test/two b.test/', StringReplace(string(Log), ' a.test/favicon.ico', '', [rfReplaceAll]));
+  { another way from the middle: what was behind it is gone }
+  Tab.Traverse(-1);
+  EXPECT_EQ('two 2', WaitForTitle(Tab, 'two 2'));
+  Go(Tab, 'https://a.test/stored');
+  WaitForTitle(Tab, 'undefined undefined');
+  EXPECT_FALSE(Tab.CanGoForward);
+  EXPECT_EQ('', string(Trouble));
+  Tab.Free;
+  End_;
+end;
+
+{ a page goes to another site by itself: by a link, instead of itself, and by its server }
+procedure Leads;
+var
+  Tab: TWebContents;
+begin
+  Begin_;
+  Tab := NewTab;
+  Go(Tab, 'https://a.test/');
+  EXPECT_EQ('a1 1', WaitForTitle(Tab, 'a1 1'));
+  Go(Tab, 'https://a.test/moved');
+  EXPECT_EQ('b 2', WaitForTitle(Tab, 'b 2'));
+  EXPECT_EQ('https://b.test/', string(Tab.Address));
+  EXPECT_EQ('https://b.test', string(Tab.Current.Process.Lock.Site));
+  Tab.Traverse(-1);
+  EXPECT_EQ('a2 2', WaitForTitle(Tab, 'a2 2'));
+  Go(Tab, 'https://a.test/for-b');
+  EXPECT_EQ('b 2', WaitForTitle(Tab, 'b 2'));
+  Tab.Traverse(-1);
+  WaitForTitle(Tab, 'a3 2');
+  EXPECT_EQ('https://a.test/', string(Tab.Address));
+  Tab.Free;
+  { the same without a page before it }
+  Tab := NewTab;
+  Go(Tab, 'https://a.test/to-b');
+  EXPECT_EQ('b 1', WaitForTitle(Tab, 'b 1'));
+  EXPECT_FALSE(Tab.CanGoBack);
+  Go(Tab, 'https://a.test/empty');
+  WaitForTitle(Tab, 'b 1');
+  EXPECT_FALSE(Tab.IsLoading);
+  EXPECT_EQ('https://b.test/', string(Tab.Address));
+  EXPECT_EQ('', string(Trouble));
+  Tab.Free;
+  End_;
+end;
+
+{ two tabs of one site are in one process, and a page that hangs or ends does not hold the others }
+procedure Crashes;
+var
+  Tab, Same, Other: TWebContents;
+begin
+  Begin_;
+  Tab := NewTab;
+  Same := NewTab;
+  Other := NewTab;
+  Go(Tab, 'https://a.test/');
+  EXPECT_EQ('a1 1', WaitForTitle(Tab, 'a1 1'));
+  Go(Same, 'https://a.test/two');
+  EXPECT_EQ('two 1', WaitForTitle(Same, 'two 1'));
+  EXPECT_TRUE(Tab.Current.Process = Same.Current.Process);
+  Go(Other, 'https://b.test/');
+  EXPECT_EQ('b 1', WaitForTitle(Other, 'b 1'));
+  EXPECT_FALSE(Tab.Current.Process = Other.Current.Process);
+  Tab.Current.Process.Distrust;
+  StepPageProcesses;
+  EXPECT_TRUE(Tab.IsCrashed);
+  EXPECT_TRUE(Same.IsCrashed);
+  EXPECT_FALSE(Other.IsCrashed);
+  EXPECT_EQ('https://a.test/', string(Tab.Address));
+  Other.Current.Navigate(TGURL.Create(SV(RawByteString('https://b.test/cookies'))), True);
+  EXPECT_EQ('[]', WaitForTitle(Other, '[]'));
+  { loaded again }
+  Tab.Reload;
+  EXPECT_EQ('a1 1', WaitForTitle(Tab, 'a1 1'));
+  EXPECT_FALSE(Tab.IsCrashed);
+  { a loop without an end }
+  Go(Tab, 'https://a.test/hang');
+  EXPECT_EQ('hangs', WaitForTitle(Tab, 'hangs'));
+  RunFor(Tab, 500000);
+  Go(Other, 'https://b.test/');
+  EXPECT_EQ('b 3', WaitForTitle(Other, 'b 3'));
+  Tab.Free;
+  Same.Free;
+  Other.Free;
+  End_;
+end;
+
+{ each site sees only what is its own }
+procedure Stores;
+var
+  Tab: TWebContents;
+begin
+  Begin_;
+  Tab := NewTab;
+  Go(Tab, 'https://a.test/cookies');
+  EXPECT_EQ('seen=1; own=3', WaitForTitle(Tab, 'seen=1; own=3'));
+  Go(Tab, 'https://b.test/cookies');
+  EXPECT_EQ('[]', WaitForTitle(Tab, '[]'));
+  Go(Tab, 'https://a.test/store');
+  EXPECT_EQ('stored', WaitForTitle(Tab, 'stored'));
+  { the process goes, and what it has stored stays. The other one has to be asked for again }
+  Tab.Navigate(TGURL.Create(SV(RawByteString('data:text/html,<title>nothing</title>'))));
+  EXPECT_EQ('nothing', WaitForTitle(Tab, 'nothing'));
+  RunFor(Tab, 300000);
+  ProcessForSite('https://a.test').Distrust;
+  StepPageProcesses;
+  Go(Tab, 'https://a.test/stored');
+  EXPECT_EQ('local session', WaitForTitle(Tab, 'local session'));
+  Go(Tab, 'https://a.test/read');
+  EXPECT_EQ('refused', WaitForTitle(Tab, 'refused'));
+  Tab.Free;
+  End_;
+end;
+
+procedure Questions;
+var
+  Tab: TWebContents;
+begin
+  Begin_;
+  Tab := NewTab;
+  Go(Tab, 'https://a.test/ask');
+  WaitForQuestion(Tab);
+  EXPECT_TRUE(Tab.Current.Asking.IsOpen);
+  EXPECT_EQ('Who?', string(Tab.Current.Asking.Text));
+  EXPECT_EQ('me', string(Tab.Current.Asking.Fallback));
+  Tab.Current.Answer(True, 'you ');
+  WaitForQuestion(Tab);
+  EXPECT_EQ('Sure?', string(Tab.Current.Asking.Text));
+  Tab.Current.Answer(True, '');
+  EXPECT_EQ('said you true', WaitForTitle(Tab, 'said you true'));
+  EXPECT_EQ(2, Watcher.Asked);
+  { a list }
+  Watcher.Pictures := 0;
+  Go(Tab, 'https://a.test/list');
+  EXPECT_EQ('list', WaitForTitle(Tab, 'list'));
+  WaitForPicture(Tab);
+  Press(Tab);
+  WaitForChoice(Tab);
+  if not Watcher.HasQuestion then Exit;
+  EXPECT_EQ(2, Length(Watcher.Question.Items));
+  EXPECT_EQ(300, Watcher.Question.Area.Width);
+  Tab.Current.Choose(Watcher.Question.Number, Watcher.Question.Items[1].Value);
+  EXPECT_EQ('two', WaitForTitle(Tab, 'two'));
+  { a page that wants to be asked before it is left }
+  Go(Tab, 'https://a.test/stay');
+  RunFor(Tab, 300000);
+  Press(Tab);
+  EXPECT_EQ('pressed', WaitForTitle(Tab, 'pressed'));
+  Tab.Close;
+  WaitForQuestion(Tab);
+  EXPECT_TRUE(Tab.Current.Asking.Kind = kAskToStay);
+  Tab.Current.Answer(True, '');
+  RunFor(Tab, 200000);
+  EXPECT_EQ(0, Watcher.Closed);
+  Go(Tab, 'https://b.test/');
+  WaitForQuestion(Tab);
+  Tab.Current.Answer(False, '');
+  EXPECT_EQ('b 4', WaitForTitle(Tab, 'b 4'));
+  EXPECT_EQ('', string(Trouble));
+  Tab.Free;
+  End_;
+end;
+
+{ a page opens another one, of another site, and closes it }
+procedure Opens;
+var
+  Tab: TWebContents;
+  Until_: Int64;
+begin
+  Begin_;
+  Tab := NewTab;
+  Go(Tab, 'https://a.test/open');
+  EXPECT_EQ('opener', WaitForTitle(Tab, 'opener'));
+  Press(Tab);
+  Until_ := PlatformMicros + kPatience;
+  while (Opened = nil) and (PlatformMicros < Until_) do StepAll(Tab);
+  EXPECT_EQ(1, Length(Opened));
+  if Opened = nil then Exit;
+  EXPECT_EQ('b 1', WaitForTitle(Opened[0], 'b 1'));
+  EXPECT_FALSE(Opened[0].Current.Process = Tab.Current.Process);
+  EXPECT_FALSE(Opened[0].CanGoBack);
+  EXPECT_EQ(0, Watcher.Closed);
+  Press(Tab);
+  while (Watcher.Closed = 0) and (PlatformMicros < Until_) do StepAll(Tab);
+  EXPECT_EQ(1, Watcher.Closed);
+  Opened[0].Free;
+  Opened := nil;
+  Tab.Free;
+  EXPECT_EQ('', string(Trouble));
+  End_;
+end;
+
+{ a tab whose page was thrown away comes back when it is looked at }
+procedure Discards;
+var
+  Tab, Other: TWebContents;
+begin
+  Begin_;
+  Tab := NewTab;
+  Go(Tab, 'https://a.test/');
+  EXPECT_EQ('a1 1', WaitForTitle(Tab, 'a1 1'));
+  EXPECT_FALSE(Tab.Discard);
+  Tab.SetShown(False);
+  Other := NewTab;
+  RunFor(Tab, 200000);
+  EXPECT_TRUE(Tab.Discard);
+  EXPECT_EQ('https://a.test/', string(Tab.Address));
+  EXPECT_FALSE(Tab.IsLoading);
+  RunFor(Tab, 200000);
+  EXPECT_EQ(1, Length(PageProcesses));
+  Other.SetShown(False);
+  Tab.SetShown(True);
+  EXPECT_EQ('a1 1', WaitForTitle(Tab, 'a1 1'));
+  EXPECT_EQ('ff0000', WaitForColor(Tab, 'ff0000'));
+  Tab.Free;
+  Other.Free;
+  EXPECT_EQ('', string(Trouble));
+  End_;
+end;
+
+function NoClipboard: UnicodeString;
+begin
+  Result := 'what somebody has copied';
+end;
+
+var
+  Written: UnicodeString;
+
+procedure NoteWritten(const Text: UnicodeString);
+begin
+  Written := Text;
+end;
+
+{ What a page process gets that says whatever it wants: only what is of its own site, and with other things it is ended
+  }
+procedure BreaksOut;
+
+  function Try_(const What: RawByteString): string;
+  var
+    Tab: TWebContents;
+    Until_: Int64;
+  begin
+    Tab := NewTab;
+    Go(Tab, 'https://a.test/bad/' + What);
+    Until_ := PlatformMicros + kPatience;
+    while (PlatformMicros < Until_) and (Tab.State.Title = '') and not Tab.IsCrashed do StepAll(Tab);
+    Result := string(Tab.State.Title);
+    if Tab.IsCrashed then Result := 'ended';
+    { nothing of the other site may stand above the page }
+    EXPECT_FALSE(Pos('b.test', string(Tab.Address)) > 0);
+    Tab.Free;
+    StopPageProcesses;
+  end;
+
+var
+  Tab: TWebContents;
+  I: SizeInt;
+begin
+  Begin_;
+  OnReadText := NoClipboard;
+  OnWriteText := NoteWritten;
+  Written := '';
+  { something that is worth having }
+  Tab := NewTab;
+  Go(Tab, 'https://b.test/store');
+  EXPECT_EQ('stored', WaitForTitle(Tab, 'stored'));
+  Tab.Free;
+  StopPageProcesses;
+  RoleOfPages := kRoleOfHostile;
+  EXPECT_EQ('got ', Try_('cookies'));
+  EXPECT_EQ('got ', Try_('storage'));
+  { A page within the page is still in the same process. It is a known gap, and gets no cookies that are only for its
+    own site. }
+  EXPECT_EQ('got nothing,nothing,,<!DOCTYPE html>the secret of b', Try_('fetch'));
+  EXPECT_EQ('got nothing,nothing,', Try_('files'));
+  EXPECT_EQ('got ', Try_('clipboard'));
+  EXPECT_EQ('', string(Written));
+  EXPECT_EQ('got nothing,seen Accept Sec-Fetch-Site Sec-Fetch-Mode Sec-Fetch-Dest', Try_('header'));
+  EXPECT_EQ('ended', Try_('address'));
+  EXPECT_EQ('ended', Try_('history'));
+  EXPECT_EQ('ended', Try_('picture'));
+  EXPECT_EQ('ended', Try_('kind'));
+  EXPECT_EQ('ended', Try_('short'));
+  EXPECT_EQ('ended', Try_('long'));
+  EXPECT_EQ('ended', Try_('places'));
+  for I := 0 to High(Opened) do Opened[I].Free;
+  Opened := nil;
+  RoleOfPages := '--page';
+  { and the other site has kept what it had }
+  Tab := NewTab;
+  Go(Tab, 'https://b.test/stored');
+  EXPECT_EQ('local undefined cookie=5', WaitForTitle(Tab, 'local undefined cookie=5'));
+  Tab.Free;
+  End_;
+  OnReadText := nil;
+  OnWriteText := nil;
+end;
+
+procedure RegisterTests;
+begin
+  TEST('WebContentsTest', 'Shows', Shows);
+  TEST('WebContentsTest', 'Sites', Sites);
+  TEST('WebContentsTest', 'Leads', Leads);
+  TEST('WebContentsTest', 'Crashes', Crashes);
+  TEST('WebContentsTest', 'Stores', Stores);
+  TEST('WebContentsTest', 'Questions', Questions);
+  TEST('WebContentsTest', 'Opens', Opens);
+  TEST('WebContentsTest', 'Discards', Discards);
+  TEST('WebContentsTest', 'BreaksOut', BreaksOut);
+end;
+
+end.

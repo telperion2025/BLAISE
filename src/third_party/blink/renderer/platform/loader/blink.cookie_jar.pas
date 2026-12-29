@@ -40,6 +40,9 @@ function CookiesForScript(const Page: TGURL; const Asker: TCookieAsker): RawByte
 procedure TakeCookieOfScript(const Page: TGURL; const Line: RawByteString; const Asker: TCookieAsker);
 
 var
+  { In a page process, which has no cookies: these ask the browser. nil in the browser itself }
+  OnCookiesForScript: function(const Page: TGURL; const Asker: TCookieAsker): RawByteString;
+  OnTakeCookieOfScript: procedure(const Page: TGURL; const Line: RawByteString; const Asker: TCookieAsker);
   { all of them }
   CookieMonster: TCookieMonster;
 
@@ -83,6 +86,7 @@ function CookiesForScript(const Page: TGURL; const Asker: TCookieAsker): RawByte
 var
   Options: TCookieOptions;
 begin
+  if Assigned(OnCookiesForScript) then Exit(OnCookiesForScript(Page, Asker));
   Options.ExcludeHttpOnly := True;
   Options.PartitionKey := Asker.TopSite;
   { Even if somebody has come to the page by a link, its scripts are its own. }
@@ -94,6 +98,11 @@ procedure TakeCookieOfScript(const Page: TGURL; const Line: RawByteString; const
 var
   Options: TCookieOptions;
 begin
+  if Assigned(OnTakeCookieOfScript) then
+  begin
+    OnTakeCookieOfScript(Page, Line, Asker);
+    Exit;
+  end;
   Options.ExcludeHttpOnly := True;
   Options.PartitionKey := Asker.TopSite;
   Options.Context := ComputeSameSiteContextForScriptSet(Page, Asker.TopPage);

@@ -54,7 +54,17 @@ type
     wsCloseWait,
     wsClosed);
 
-  TWebSocketChannel = class
+  { What whoever uses a WebSocket has to do with it. A page process has another one than the browser: there the browser is
+    between it and the network }
+  TWebSocketConnection = class
+  public
+    { a whole message }
+    procedure Send(IsText: Boolean; const Data: RawByteString); virtual; abstract;
+    { Code is kWebSocketErrorNoStatusReceived to say nothing more }
+    procedure Close(Code: LongInt; const Reason: RawByteString); virtual; abstract;
+  end;
+
+  TWebSocketChannel = class(TWebSocketConnection)
   private
     FContext: TURLRequestContext;
     FListener: TWebSocketListener;
@@ -109,10 +119,8 @@ type
     destructor Destroy; override;
     { Goes as far as it can without waiting }
     procedure Step;
-    { a whole message }
-    procedure Send(IsText: Boolean; const Data: RawByteString);
-    { Code is kWebSocketErrorNoStatusReceived to say nothing more }
-    procedure Close(Code: LongInt; const Reason: RawByteString);
+    procedure Send(IsText: Boolean; const Data: RawByteString); override;
+    procedure Close(Code: LongInt; const Reason: RawByteString); override;
     { when Step must be called even if nothing comes }
     function Deadline: Int64;
     property State: TWebSocketState read FState;
