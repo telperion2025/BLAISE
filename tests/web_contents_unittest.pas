@@ -37,8 +37,8 @@ type
   end;
 
 const
-  { microseconds that a computer with much to do may need for one step. GIOCONDA for PCs takes nine seconds in QEMU to start
-    three page processes at once }
+  { microseconds that a computer with much to do may need for one step. GIOCONDA for PCs takes nine seconds in QEMU to
+    start three page processes at once }
   kPatience = {$ifdef GIOCONDA} 60 {$else} 10 {$endif} * 1000 * 1000;
 
 var

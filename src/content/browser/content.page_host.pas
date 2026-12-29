@@ -257,8 +257,8 @@ const
   {$endif}
   { microseconds: after so long without an answer something is wrong }
   kHungAfter = 8 * 1000000;
-  { The same for one that has only just been started. The system has to load the whole program first, and that takes long
-    from a slow memory card, or if several are started at once. }
+  { The same for one that has only just been started. The system has to load the whole program first, and that takes
+    long from a slow memory card, or if several are started at once. }
   kHungAtStart = 60 * 1000000;
   { so long a process has to end by itself }
   kEndAfter = 2 * 1000000;

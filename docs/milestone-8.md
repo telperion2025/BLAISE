@@ -68,7 +68,7 @@ For GIOCONDA one new call would close that gap: one with which a program gives u
 - `WebContentsTest.BreaksOut` puts a program in the place of the page process that says whatever it wants. It asks for the cookies, storage and pages of another site, for `/etc/passwd`, for the clipboard, tries to smuggle headers, and lies about its address. It gets nothing, or is ended.
 - About 177,000 messages with random contents were sent to the browser, in 1,124 rounds. None of them ended it.
 
-All unit tests, with these, pass on Linux, on Windows Server 2025, on an Intel Mac and on an ARM Mac. On GIOCONDA the tests of processes and tabs pass on both processors, in QEMU. The browser itself was used by hand on Linux, in Wine and on GIOCONDA's desktop.
+All unit tests, with these, pass on Linux, on Windows Server 2025, on an Intel Mac and on an ARM Mac. On GIOCONDA the tests of processes and tabs pass on both processors, in QEMU. Each of 1,439 files of the web platform tests ends as in milestone 7, and all 13 pictures are still as in Chromium. The browser itself was used by hand on Linux, in Wine and on GIOCONDA's desktop.
 
 ## What it costs
 
