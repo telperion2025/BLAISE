@@ -581,7 +581,8 @@ end;
 
 function TWebContents.Address: UnicodeString;
 begin
-  if (FAsked <> '') and IsLoading then Exit(FAsked);
+  { also if the process ended before the first page was there: then this is what Reload asks for again }
+  if (FAsked <> '') and (IsLoading or FIsCrashed and not Current.State.HasPage) then Exit(FAsked);
   Result := Current.State.Address;
 end;
 

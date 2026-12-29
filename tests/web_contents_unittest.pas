@@ -37,8 +37,9 @@ type
   end;
 
 const
-  { microseconds that a computer with much to do may need for one step }
-  kPatience = 10 * 1000 * 1000;
+  { microseconds that a computer with much to do may need for one step. GIOCONDA for PCs takes nine seconds in QEMU to start
+    three page processes at once }
+  kPatience = {$ifdef GIOCONDA} 60 {$else} 10 {$endif} * 1000 * 1000;
 
 var
   Watcher: TWatcher;
@@ -496,7 +497,9 @@ var
   Until_: Int64;
 begin
   Until_ := PlatformMicros + kPatience;
-  while (PlatformMicros < Until_) and ((Tab.State.Title <> Title) or Tab.IsLoading) and not Tab.IsCrashed do
+  { a tab whose process has ended keeps saying so while the next page is on its way }
+  while (PlatformMicros < Until_) and ((Tab.State.Title <> Title) or Tab.IsLoading) and
+    (Tab.IsLoading or not Tab.IsCrashed) do
     StepAll(Tab);
   Result := string(Tab.State.Title);
   if Tab.IsCrashed then Result := 'crashed. ' + string(Trouble);
@@ -674,7 +677,7 @@ end;
 { two tabs of one site are in one process, and a page that hangs or ends does not hold the others }
 procedure Crashes;
 var
-  Tab, Same, Other: TWebContents;
+  Tab, Same, Other, Fresh: TWebContents;
 begin
   Begin_;
   Tab := NewTab;
@@ -700,6 +703,17 @@ begin
   Tab.Reload;
   EXPECT_EQ('a1 1', WaitForTitle(Tab, 'a1 1'));
   EXPECT_FALSE(Tab.IsCrashed);
+  { the end comes before the first page does: the address is still known, and can be asked for again }
+  Fresh := NewTab;
+  Go(Fresh, 'https://b.test/');
+  if Fresh.Current.Process.Lock.Site = '' then Fresh.Current.Process.Distrust;
+  Other.Current.Process.Distrust;
+  StepPageProcesses;
+  EXPECT_TRUE(Fresh.IsCrashed);
+  EXPECT_EQ('https://b.test/', string(Fresh.Address));
+  Fresh.Reload;
+  EXPECT_EQ('b 1', WaitForTitle(Fresh, 'b 1'));
+  Fresh.Free;
   { a loop without an end }
   Go(Tab, 'https://a.test/hang');
   EXPECT_EQ('hangs', WaitForTitle(Tab, 'hangs'));

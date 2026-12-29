@@ -72,7 +72,7 @@ All unit tests, with these, pass on Linux, on Windows Server 2025, on an Intel M
 
 ## What it costs
 
-Speedometer 3.1 gives 5.1 and 5.3 now, and 5.5 and 5.6 for milestone 7, on the same computer within the same quarter of an hour. A page process takes 25 MB for a small page and 90 MB for nodejs.org. It is there after 60 ms on Linux and 0.1 seconds on GIOCONDA for ARM in QEMU. On GIOCONDA for PCs it takes two to five seconds in QEMU, because there the system itself needs that long to start a large program.
+Speedometer 3.1 gives 5.1 and 5.3 now, and 5.5 and 5.6 for milestone 7, on the same computer within the same quarter of an hour. A page process takes 25 MB for a small page and 90 MB for nodejs.org. It is there after 60 ms on Linux and 0.1 seconds on GIOCONDA for ARM in QEMU. On GIOCONDA for PCs it takes two to five seconds in QEMU, and nine if three are started at once, because there the system itself needs that long to start a large program.
 
 ## Known gaps
 

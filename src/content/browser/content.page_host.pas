@@ -197,6 +197,8 @@ type
     function NewPlace(Client: TPageClient; const View: TPageView; IsShown, IsOfScript: Boolean): TPagePlace;
     function Find(Id: LongInt): TPagePlace;
     { it has not answered for a while }
+    { how long it may take to answer }
+    function Patience: Int64;
     function IsHung: Boolean;
     { of the system, for a list or a test }
     function SystemId: PtrInt;
@@ -255,6 +257,9 @@ const
   {$endif}
   { microseconds: after so long without an answer something is wrong }
   kHungAfter = 8 * 1000000;
+  { The same for one that has only just been started. The system has to load the whole program first, and that takes long
+    from a slow memory card, or if several are started at once. }
+  kHungAtStart = 60 * 1000000;
   { so long a process has to end by itself }
   kEndAfter = 2 * 1000000;
   { how long something counts that the person has done }
@@ -709,9 +714,14 @@ begin
   Result := nil;
 end;
 
+function TPageProcess.Patience: Int64;
+begin
+  if FIsReady then Result := kHungAfter else Result := kHungAtStart;
+end;
+
 function TPageProcess.IsHung: Boolean;
 begin
-  Result := (FPingSince <> 0) and (PlatformMicros - FPingSince > kHungAfter);
+  Result := (FPingSince <> 0) and (PlatformMicros - FPingSince > Patience);
 end;
 
 function TPageProcess.SystemId: PtrInt;
@@ -987,6 +997,8 @@ begin
       begin
         Name := M.Bytes;
         FIsReady := Name = '';
+        { from here on it has the usual time for its first answer }
+        if FPingSince <> 0 then FPingSince := PlatformMicros;
         if not FIsReady then
         begin
           FIsBad := True;
@@ -1393,7 +1405,7 @@ begin
   for Process in PageProcesses do
     if Process.FIsEnding and (Process.Places = nil) then WaitUntil(Process.FFinishSince + kEndAfter)
     { afterwards it is known already that it hangs }
-    else if (Process.FPingSince <> 0) and not Process.IsHung then WaitUntil(Process.FPingSince + kHungAfter);
+    else if (Process.FPingSince <> 0) and not Process.IsHung then WaitUntil(Process.FPingSince + Process.Patience);
 end;
 
 procedure ForgetPageStorage;
