@@ -7,7 +7,7 @@
 - The top of a ported file names the original files, their version and copyright, and **what is different here** or not there yet.
 - Every unit begins with `{$mode delphi}{$H+}`: generics are written there as in C++.
 - A word of Pascal's that the original uses as a name gets another one, or a `_` behind it: `begin` and `end()` of a `Component` are `Start` and `EndPos`.
-- Only `blaise.platform` calls the system.
+- Only `blaise.platform`, `blaise.window`, `blaise.threads` and `blaise.processes` call the system.
 
 ## Classes
 
@@ -86,6 +86,15 @@ Other processor cores help in one way only: `ForAll` of `base.threading.worker_p
 - `IsMultiThread` is only set while there are pieces. The counts of texts, arrays, interfaces and `TRefCounted` are safe then, and faster at all other times.
 
 `BLAISE_CORES=1` turns this off, and a picture must be the same to the pixel either way. On Linux threads come from `blaise.threads`, as Free Pascal's own need the C library. On macOS it is `cthreads`, and Windows and GIOCONDA bring theirs.
+
+## Processes
+
+The browser and the pages are in different processes, see [milestone-8.md](milestone-8.md). For whatever goes from one to the other:
+
+- A page process may be in the wrong hands. The browser believes nothing that it says: each number is read with its highest value, each address is compared with the site of the process, and what comes from a page never goes into HTML or a style sheet of the browser as it is.
+- The browser never waits for a page process.
+- What needs a file, the network or the system goes through a hook that `content.page_process` sets. A unit of Blink that called `blaise.platform` for that would find that it may not.
+- A program that shows pages, and also the unit tests, calls `RunIfPageProcess` before anything else.
 
 ## Traps
 

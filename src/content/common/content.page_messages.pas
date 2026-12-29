@@ -241,7 +241,13 @@ procedure ReadArea(M: TMessageReader; out Keys, Values: TNameArray);
 implementation
 
 uses
-  base.strings.string_view;
+  Math, base.strings.string_view;
+
+const
+  { A list takes more memory than the message that it comes in. So there are bounds, far above what a page needs }
+  kMostHeaders = 10000;
+  kMostItems = 100000;
+  kMostKeys = 4000000;
 
 function NewMessage(Kind: TToPage): TMessageWriter;
 begin
@@ -346,7 +352,7 @@ var
 begin
   Result := nil;
   { with the check a wrong number cannot take all of the memory }
-  SetLength(Result, M.Number(M.Left));
+  SetLength(Result, M.Number(Min(M.Left, kMostHeaders)));
   for I := 0 to High(Result) do
   begin
     Result[I].Name := M.Bytes;
@@ -530,8 +536,8 @@ procedure WriteItems(M: TMessageWriter; const Items: TPopupItems);
 var
   Item: TPopupItem;
 begin
-  M.Int(Length(Items));
-  for Item in Items do
+  M.Int(Min(Length(Items), kMostItems));
+  for Item in Copy(Items, 0, kMostItems) do
   begin
     M.Int(Ord(Item.Kind));
     M.Text(Item.Text);
@@ -548,7 +554,7 @@ var
   I: LongInt;
 begin
   Result := nil;
-  SetLength(Result, M.Number(M.Left));
+  SetLength(Result, M.Number(Min(M.Left, kMostItems)));
   for I := 0 to High(Result) do
   begin
     Result[I].Kind := TPopupItemKind(M.Number(Ord(High(TPopupItemKind))));
@@ -645,7 +651,7 @@ var
 begin
   Keys := nil;
   Values := nil;
-  SetLength(Keys, M.Number(M.Left));
+  SetLength(Keys, M.Number(Min(M.Left, kMostKeys)));
   SetLength(Values, Length(Keys));
   for I := 0 to High(Keys) do
   begin

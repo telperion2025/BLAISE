@@ -1167,6 +1167,9 @@ begin
       begin
         RefreshSession(Frame);
         Frame.Unpark(M.Small);
+        { The browser waits to hear that the page is there. If it has rested only for a moment, nothing about it is new, but
+          that has to be said all the same. }
+        Place.WasSent := False;
       end;
     TToPage.kSetAround:
       begin

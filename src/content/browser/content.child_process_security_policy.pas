@@ -59,8 +59,6 @@ type
     function AllowsArea(const Key: UnicodeString): Boolean;
     { of a WebSocket }
     function CheckSocket(const Url: TGURL; const Origin: RawByteString; var Asker: TCookieAsker): Boolean;
-    { the guests go with the page that they were in }
-    procedure ForgetGuests;
   end;
 
 { To which process a page of this address belongs. '' for one that has no site, such as about:blank }
@@ -282,11 +280,6 @@ begin
   Result := (Site <> '') and Url.IsValid and (Url.SchemeIs('ws') or Url.SchemeIs('wss')) and AllowsOrigin(Origin);
   CleanAsker(Asker);
   Asker.IsMainFrame := False;
-end;
-
-procedure TSiteLock.ForgetGuests;
-begin
-  FGuests := nil;
 end;
 
 { --- may it be shown within another page? --- }

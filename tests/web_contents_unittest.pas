@@ -335,6 +335,18 @@ begin
     Request.Destination := 'iframe';
     Request.Frame := 0;
     Got := Got + ',' + Take(Request);
+    { with that the other site is a guest here, but its cookies are still only for its own pages }
+    M := NewMessage(TFromPage.kGetCookies);
+    WriteUrl(M, Asker.Initiator);
+    WriteAsker(M, Asker);
+    Channel.Send(M);
+    Got := Got + ',' + UTF8Decode(Wait(TToPage.kReply).Bytes);
+    M := NewMessage(TFromPage.kLoadArea);
+    M.Int(0);
+    M.Text('https://b.test');
+    Channel.Send(M);
+    ReadArea(Wait(TToPage.kReply), Keys, Values);
+    Got := Got + ',' + UnicodeString(IntToStr(Length(Keys)));
   end
   else if What = 'files' then
   begin
@@ -886,7 +898,7 @@ begin
   EXPECT_EQ('got ', Try_('storage'));
   { A page within the page is still in the same process. It is a known gap, and gets no cookies that are only for its
     own site. }
-  EXPECT_EQ('got nothing,nothing,,<!DOCTYPE html>the secret of b', Try_('fetch'));
+  EXPECT_EQ('got nothing,nothing,,<!DOCTYPE html>the secret of b,,0', Try_('fetch'));
   EXPECT_EQ('got nothing,nothing,', Try_('files'));
   EXPECT_EQ('got ', Try_('clipboard'));
   EXPECT_EQ('', string(Written));

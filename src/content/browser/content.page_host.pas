@@ -267,6 +267,9 @@ const
   kMostResting = 3;
   { if so much waits for a process that does not read, it is not worth going on }
   kMostWaiting = Int64(2) * 1024 * 1024 * 1024;
+  { characters that are shown at most, in a line and in a question }
+  kLongestTitle = 2000;
+  kLongestQuestion = 20000;
   { characters of a storage area: a bit more than blink.dom_window_storage allows }
   kMostStorage = 6 * 1024 * 1024;
 
@@ -1135,6 +1138,8 @@ begin
         begin
           Before := Place.State;
           Place.State := ReadState(M);
+          { the toolbar has to lay it out }
+          SetLength(Place.State.Title, Min(Length(Place.State.Title), kLongestTitle));
           { The person trusts this line. No process may write the address of another site into it. }
           if not Lock.AllowsAddress(Place.State.Address) then M.IsBad := True;
           if M.IsBad then Place.State := Before else Place.FClient.StateChanged(Place, Before);
@@ -1168,7 +1173,7 @@ begin
       TFromPage.kLook:
         begin
           Place.Cursor := TWindowCursor(M.Number(Ord(High(TWindowCursor))));
-          Place.Link := M.Text;
+          Place.Link := Copy(M.Text, 1, kLongestTitle);
         end;
       TFromPage.kAskToChoose:
         begin
@@ -1195,8 +1200,8 @@ begin
         begin
           Place.Asking.Kind := TAsking(M.Number(Ord(High(TAsking))));
           Place.Asking.IsPart := M.Flag;
-          Place.Asking.Text := M.Text;
-          Place.Asking.Fallback := M.Text;
+          Place.Asking.Text := Copy(M.Text, 1, kLongestQuestion);
+          Place.Asking.Fallback := Copy(M.Text, 1, kLongestQuestion);
           if not M.IsBad then
           begin
             Place.Asking.IsOpen := True;

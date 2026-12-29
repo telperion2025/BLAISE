@@ -4,7 +4,7 @@ A port of Chromium's browser engine to Pascal, to be compiled with Free Pascal. 
 
 There is no C or C++ in it, and it links to no library in those languages, except for the systems' own on macOS and Windows. Where the processor demands it there is a little assembly language.
 
-**There is no browser yet**, but pages load. What there is speaks HTTP and TLS, reads HTML, CSS and pictures, and lays out and draws the page: 50 public sites load and can be read, on Linux and on GIOCONDA, and of 105 saved pages of open projects 101 look as in Chromium, to the pixel. Under that are the foundations: text in any language, numbers and time, web addresses, compression, and the queue of tasks that everything will run in. It runs JavaScript in V8's bytecode: 97% of the Test262 cases that V8 passes with its compilers switched off pass here. Scripts change the page: 84% of the web platform tests for HTML and 85% of those for DOM that Chromium passes pass here.
+There is a browser with tabs, history, downloads and a menu. **It is not safe enough for passwords or money yet**: each site has a process of its own without rights, but nobody from outside has looked at that, see `docs/milestone-8.md`. It speaks HTTP and TLS, reads HTML, CSS and pictures, and lays out and draws the page: 50 public sites load and can be read, on Linux and on GIOCONDA, and of 105 saved pages of open projects 101 look as in Chromium, to the pixel. Under that are the foundations: text in any language, numbers and time, web addresses, compression, and the queue of tasks that everything will run in. It runs JavaScript in V8's bytecode: 97% of the Test262 cases that V8 passes with its compilers switched off pass here. Scripts change the page: 84% of the web platform tests for HTML and 85% of those for DOM that Chromium passes pass here.
 
 ## What it is pinned to
 
@@ -65,13 +65,13 @@ To look at the original, or at what it does:
 | Folder | What is there |
 | --- | --- |
 | `src/` | The port, in folders named as Chromium's are |
-| `src/platform/` | All that depends on the system: the units `blaise.platform` and `blaise.window`, once for each |
+| `src/platform/` | All that depends on the system: the units `blaise.platform`, `blaise.window` and `blaise.processes`, once for each |
 | `src/chrome/` | The browser around the pages: tabs, toolbar, menus |
 | `tests/` | Unit tests, ported from Chromium's where it has them |
 | `tests/pages`, `tests/expected` | Pages, and what Chromium 150 makes of them: a picture, and the place of every box |
 | `tools/` | Fetching and building what is needed |
 | `docs/conventions.md` | How C++ becomes Pascal here |
-| `docs/milestone-2.md`, `docs/milestone-3.md`, `docs/milestone-4.md`, `docs/milestone-5.md`, `docs/milestone-6.md`, `docs/milestone-7.md` | What a milestone is made of, and how far it is |
+| `docs/milestone-2.md`, `docs/milestone-3.md`, `docs/milestone-4.md`, `docs/milestone-5.md`, `docs/milestone-6.md`, `docs/milestone-7.md`, `docs/milestone-8.md` | What a milestone is made of, and how far it is |
 | `licences/` | Those of other people's work, where it is not the same as ours |
 
 ## Milestones

@@ -258,8 +258,6 @@ begin
   EXPECT_FALSE(Lock.AllowsArea('https://c.test^https://a.test'));
   EXPECT_FALSE(Lock.AllowsArea('file://'));
   EXPECT_FALSE(Lock.AllowsArea('null'));
-  Lock.ForgetGuests;
-  EXPECT_FALSE(Lock.AllowsOrigin('https://b.test'));
   Lock.Free;
 end;
 
