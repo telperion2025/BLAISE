@@ -999,6 +999,8 @@ type
       Job: TFetchJob;
       { runs when the answer is there; nil if nobody has asked for it yet }
       Task: TTask;
+      { the same one once it has been told that the answer is there }
+      Told: TTask;
       IsDone: Boolean;
       Since: Int64;
     end;
@@ -1021,7 +1023,10 @@ var
 begin
   inherited Trace(Visitor);
   for I := 0 to High(Items) do
+  begin
     Visitor.Trace(Items[I].Task);
+    Visitor.Trace(Items[I].Told);
+  end;
 end;
 
 procedure TRunningFetches.Remove(Index: SizeInt);
@@ -1030,13 +1035,14 @@ begin
   Delete(Items, Index, 1);
 end;
 
-{ Would the two get the same answer? }
+{ Would the two get the same answer? What a frame gets when it is sent elsewhere is only for that frame: if the page is
+  shown by another process, the answer says no more than that nothing comes here. }
 function IsSameRequest(const A, B: TFetchRequest): Boolean;
 var
   I: SizeInt;
 begin
   Result := (A.Method = B.Method) and (A.Destination = B.Destination) and (A.Cache = B.Cache) and
-    (A.Url.Spec = B.Url.Spec) and (A.Mode = B.Mode) and (A.IsForFile = B.IsForFile) and
+    (A.Url.Spec = B.Url.Spec) and (A.Mode = B.Mode) and (A.IsForFile = B.IsForFile) and (A.Frame = B.Frame) and
     (A.Credentials = B.Credentials) and (A.Redirect = B.Redirect) and (A.Origin = B.Origin) and
     (A.ReferrerPolicy = B.ReferrerPolicy) and (A.Referrer.Spec = B.Referrer.Spec) and (A.Body = B.Body) and
     (Length(A.Headers) = Length(B.Headers));
@@ -1046,10 +1052,13 @@ begin
         Exit(False);
 end;
 
+{ An answer whose task was canceled before it came to take it is passed over. It would be old by now, and a frame that is
+  sent to the same address once more would get the one of the first time. }
 function TRunningFetches.Find(const Request: TFetchRequest): SizeInt;
 begin
   for Result := 0 to High(Items) do
-    if IsSameRequest(Items[Result].Job.FAsked, Request) then
+    if ((Items[Result].Told = nil) or not Items[Result].Told.IsCanceled) and
+      IsSameRequest(Items[Result].Job.FAsked, Request) then
       Exit;
   Result := -1;
 end;
@@ -1067,6 +1076,7 @@ begin
   begin
     { nobody wants it any more }
     if (R.Items[I].Task <> nil) and R.Items[I].Task.IsCanceled or
+      (R.Items[I].Told <> nil) and R.Items[I].Told.IsCanceled or
       R.Items[I].IsDone and (PlatformMicros - R.Items[I].Since > kUnusedPreloadTimeout) then
     begin
       R.Remove(I);
@@ -1078,7 +1088,8 @@ begin
       R.Items[I].Since := PlatformMicros;
       if R.Items[I].Task <> nil then
         PostTask(R.Items[I].Task, R.Items[I].Job.Answer.Delay);
-      { it is told only once, and may be canceled later without harm }
+      { it is told only once }
+      R.Items[I].Told := R.Items[I].Task;
       R.Items[I].Task := nil;
     end;
     Inc(I);

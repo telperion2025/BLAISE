@@ -177,6 +177,54 @@ begin
   EXPECT_EQ(Expected, Answered);
 end;
 
+type
+  TIdleTask = class(TTask)
+  public
+    procedure Run; override;
+  end;
+
+procedure TIdleTask.Run;
+begin
+end;
+
+{ An answer that is there but that nobody wants any more, because the navigation was canceled, is not given to the next
+  one who asks for the same address. Neither is that of another frame. }
+procedure PageScriptTest_AnswerNobodyWants;
+var
+  Request, Other: TFetchRequest;
+  First, Second, Third: TPersistent<TIdleTask>;
+
+  procedure LetCome;
+  var
+    I: LongInt;
+  begin
+    for I := 1 to 10 do
+      AdvanceFetches;
+  end;
+
+begin
+  OnStartFetch := StartSlowly;
+  First.Obj := TIdleTask.Create;
+  Second.Obj := TIdleTask.Create;
+  Third.Obj := TIdleTask.Create;
+  Request := TFetchRequest.Get(TGURL.Create(SV('http://blaise.test/one.js')));
+  Request.Destination := 'iframe';
+  Request.Frame := 7;
+  EXPECT_TRUE(FetchLater(Request, First.Obj));
+  LetCome;
+  { its answer is there, and it could take that }
+  EXPECT_FALSE(FetchLater(Request, First.Obj));
+  Other := Request;
+  Other.Frame := 8;
+  EXPECT_TRUE(FetchLater(Other, Third.Obj));
+  First.Obj.Cancel;
+  EXPECT_TRUE(FetchLater(Request, Second.Obj));
+  LetCome;
+  EXPECT_FALSE(FetchLater(Request, Second.Obj));
+  OnStartFetch := nil;
+  DropFetches;
+end;
+
 { --- streams --- }
 
 procedure PageScriptTest_ReadableStream;
@@ -1140,6 +1188,7 @@ procedure RegisterTests;
 begin
   TEST('PageTilesTest', 'AnyNumberOfCores', PageTilesTest_AnyNumberOfCores);
   TEST('PageScriptTest', 'SameScriptTwice', PageScriptTest_SameScriptTwice);
+  TEST('PageScriptTest', 'AnswerNobodyWants', PageScriptTest_AnswerNobodyWants);
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
   TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);
   TEST('PageScriptTest', 'KeptPages', PageScriptTest_KeptPages);
