@@ -84,8 +84,14 @@ jobs:
             screencapture -x browser.png
           fi
           tail -20 blaise.txt
-          # it must still be there
-          kill -0 $!
+          # it must still be there. If not, what it said, and where it ended, is shown with the result of the run
+          if ! kill -0 $!; then
+            if [ "$RUNNER_OS" = macOS ]; then
+              lldb -b -o run -k "bt 25" -k "register read rip rax rdi" -k "disassemble -c 4" -- ./blaise https://nodejs.org >> blaise.txt 2>&1 & sleep 60; kill $! || true
+            fi
+            echo "::error::$(tail -45 blaise.txt | cut -c1-150 | awk '{ printf "%s%%0A", $0 }')"
+            exit 1
+          fi
           kill $!
       - name: The program for the Finder
         if: always() && runner.os == 'macOS'
