@@ -120,12 +120,18 @@ begin
   end;
 end;
 
+{ Where a processor may change the order of what it reads and writes, as on ARM, a lock that does not see to that loses
+  an addition only now and then. So there are many. }
 procedure WorkerPoolTest_Lock;
+const
+  kRounds = 10;
+var
+  Round: LongInt;
 begin
   InitCriticalSection(Lock);
   Sum := 0;
-  ForAll(AddWithLock, nil, kPieces);
-  EXPECT_EQ(Int64(200 * kPieces), Sum);
+  for Round := 1 to kRounds do ForAll(AddWithLock, nil, kPieces);
+  EXPECT_EQ(Int64(200 * kPieces) * kRounds, Sum);
   DoneCriticalSection(Lock);
 end;
 

@@ -78,3 +78,4 @@ Ideas came from what Chromium, WebKit and Firefox have written about Speedometer
 
 - A name of an attribute with more than about a dozen letters ended the page in the new short parser. The random pieces had no such names; now they have.
 - A frame of another site sometimes stayed empty when its page was loaded again within a minute: it got the answer to an earlier navigation that had been canceled. Now such an answer is thrown away (`PageScriptTest.AnswerNobodyWants`).
+- On real ARM processors a lock between threads did not always hold: a test that counts under a lock lost one of 200,000 now and then, and some runs hung at their end. Free Pascal's library did not tell the processor to keep the order of reading and writing. This concerns the Raspberry Pi and Macs with Apple's processors, and is older than this milestone. QEMU never showed it. `tools/fpc.patch` corrects it (`WorkerPoolTest.Lock`), see [reports/fpc-arm-order.md](reports/fpc-arm-order.md).

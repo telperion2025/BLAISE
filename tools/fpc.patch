@@ -29,6 +29,14 @@ the second. Then it made one instruction of the first test and its jump, which
 sets no flags, so that the second jump went by those of something else. Free
 Pascal 3.2.4 does not do so. The test is CompilerTest.TwoTestsOfABit.
 
+On 64-bit ARM the locked operations of the library said nothing about the order
+of what is read and written around them. So what two threads did under the same
+lock could still overlap: of 200,000 additions one or two were lost, and now and
+then the lists of the memory manager were damaged, so that a program hung when
+it ended. This only shows on a real processor. Free Pascal's main has corrected
+the decrements since (0f6ef22131), but not the exchanges, of which locks are
+made. The test is WorkerPoolTest.Lock in tests/worker_pool_unittest.pas.
+
 The rest is no correction: it makes programs faster, in which many small records
 have a string, an interface or a dynamic array among their fields. To clear,
 copy or finish such a record, the compiler called a general routine that reads a
@@ -759,3 +767,220 @@ classes all the time, and that took 6 % of Speedometer.
             begin
             CastError.From.Mode:=CastErrorFromClass;
             CastError.From._Class:=aObject.ClassType;
+--- a/rtl/aarch64/aarch64.inc
++++ b/rtl/aarch64/aarch64.inc
+@@ -266,7 +266,13 @@
+                              Multithreading
+ ****************************************************************************}
+ 
+-{ perform a thread-safe inc/dec }
++{ perform a thread-safe inc/dec
++
++  All of these but the increments acquire and release, as on x86: the processors
++  see what stands before one of them in the program done before it, and what
++  stands behind it done after it. Locks are made of them, and rely on that. And
++  the thread that gives up the last reference to an object sees everything that
++  the others have written to it. An increment needs no order. }
+ 
+ {$define FPC_SYSTEM_HAS_DECLOCKED_LONGINT}
+ function declocked(var l : longint) : boolean;assembler;nostackframe;
+@@ -275,14 +281,14 @@
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+     mov    w1,#-1
+-    ldadd  w1,w2,[x0]
++    ldaddal w1,w2,[x0]
+     adds   w2,w2,w1
+     cset   w0,eq
+   {$else CPUAARCH64_HAS_LSE}
+   .LDecLockedLoop:
+-    ldxr   w1,[x0]
++    ldaxr  w1,[x0]
+     subs   w1,w1,#1
+-    stxr   w2,w1,[x0]
++    stlxr  w2,w1,[x0]
+     cbnz   w2,.LDecLockedLoop
+     cset   w0, eq
+   {$endif CPUAARCH64_HAS_LSE}
+@@ -293,12 +299,12 @@
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+     mov    w1,#1
+-    ldadd  w1,w2,[x0]
++    ldaddal w1,w2,[x0]
+   {$else CPUAARCH64_HAS_LSE}
+   .LIncLockedLoop:
+-    ldxr   w1,[x0]
++    ldaxr  w1,[x0]
+     add    w1,w1,#1
+-    stxr   w2,w1,[x0]
++    stlxr  w2,w1,[x0]
+     cbnz   w2,.LIncLockedLoop
+   {$endif CPUAARCH64_HAS_LSE}
+   end;
+@@ -311,14 +317,14 @@
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+     mov    x1,#-1
+-    ldadd  x1,x2,[x0]
++    ldaddal x1,x2,[x0]
+     adds   x2,x2,x1
+     cset   w0,eq
+    {$else CPUAARCH64_HAS_LSE}
+   .LDecLockedLoop:
+-    ldxr   x1,[x0]
++    ldaxr  x1,[x0]
+     subs   x1,x1,#1
+-    stxr   w2,x1,[x0]
++    stlxr  w2,x1,[x0]
+     cbnz   w2,.LDecLockedLoop
+     cset   w0, eq
+   {$endif CPUAARCH64_HAS_LSE}
+@@ -330,12 +336,12 @@
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+     mov    x1,#1
+-    ldadd  x1,x2,[x0]
++    ldaddal x1,x2,[x0]
+   {$else CPUAARCH64_HAS_LSE}
+   .LIncLockedLoop:
+-    ldxr   x1,[x0]
++    ldaxr  x1,[x0]
+     add    x1,x1,#1
+-    stxr   w2,x1,[x0]
++    stlxr  w2,x1,[x0]
+     cbnz   w2,.LIncLockedLoop
+   {$endif CPUAARCH64_HAS_LSE}
+   end;
+@@ -353,13 +359,13 @@
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+     mov    w1,#-1
+-    ldadd  w1,w2,[x0]
++    ldaddal w1,w2,[x0]
+     add    w0,w2,w1
+   {$else CPUAARCH64_HAS_LSE}
+   .LInterDecLockedLoop:
+-    ldxr   w1,[x0]
++    ldaxr  w1,[x0]
+     subs   w1,w1,#1
+-    stxr   w2,w1,[x0]
++    stlxr  w2,w1,[x0]
+     cbnz   w2,.LInterDecLockedLoop
+     mov    w0,w1
+   {$endif CPUAARCH64_HAS_LSE}
+@@ -402,11 +408,11 @@
+   { side-effect: target := source                 }
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+-    swp    w1,w0,[x0]
++    swpal  w1,w0,[x0]
+   {$else CPUAARCH64_HAS_LSE}
+   .LInterLockedXchgLoop:
+-    ldxr   w2,[x0]
+-    stxr   w3,w1,[x0]
++    ldaxr  w2,[x0]
++    stlxr  w3,w1,[x0]
+     cbnz   w3,.LInterLockedXchgLoop
+     mov    w0,w2
+   {$endif CPUAARCH64_HAS_LSE}
+@@ -421,12 +427,12 @@
+ {$endif VER3_2}
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+-    ldadd    w1,w0,[x0]
++    ldaddal  w1,w0,[x0]
+   {$else CPUAARCH64_HAS_LSE}
+   .LInterLockedXchgAddLoop:
+-    ldxr   w2,[x0]
++    ldaxr  w2,[x0]
+     add    w4,w2,w1
+-    stxr   w3,w4,[x0]
++    stlxr  w3,w4,[x0]
+     cbnz   w3,.LInterLockedXchgAddLoop
+     mov    w0,w2
+   {$endif CPUAARCH64_HAS_LSE}
+@@ -444,14 +450,14 @@
+   { side-effect: NewValue stored in target if (target = comparand)   }
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+-    cas    w2,w1,[x0]
++    casal  w2,w1,[x0]
+     mov    w0,w2
+   {$else CPUAARCH64_HAS_LSE}
+   .LInterlockedCompareExchangeLoop:
+-    ldxr   w3,[x0]
++    ldaxr  w3,[x0]
+     cmp    w3,w2
+     csel   w4,w1,w3,eq
+-    stxr   w5,w4,[x0]
++    stlxr  w5,w4,[x0]
+     cbnz   w5,.LInterlockedCompareExchangeLoop
+     mov    w0,w3
+   {$endif CPUAARCH64_HAS_LSE}
+@@ -467,13 +473,13 @@
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+     mov    x1,#-1
+-    ldadd  x1,x2,[x0]
++    ldaddal x1,x2,[x0]
+     add    x0,x2,x1
+   {$else CPUAARCH64_HAS_LSE}
+   .LInterDecLockedLoop:
+-    ldxr   x1,[x0]
++    ldaxr  x1,[x0]
+     sub    x1,x1,#1
+-    stxr   w2,x1,[x0]
++    stlxr  w2,x1,[x0]
+     cbnz   w2,.LInterDecLockedLoop
+     mov    x0,x1
+   {$endif CPUAARCH64_HAS_LSE}
+@@ -510,11 +516,11 @@
+ {$endif VER3_2}
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+-    swp    x1,x0,[x0]
++    swpal  x1,x0,[x0]
+   {$else CPUAARCH64_HAS_LSE}
+   .LInterLockedXchgLoop:
+-    ldxr   x2,[x0]
+-    stxr   w3,x1,[x0]
++    ldaxr  x2,[x0]
++    stlxr  w3,x1,[x0]
+     cbnz   w3,.LInterLockedXchgLoop
+     mov    x0,x2
+   {$endif CPUAARCH64_HAS_LSE}
+@@ -529,12 +535,12 @@
+ {$endif VER3_2}
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+-    ldadd    x1,x0,[x0]
++    ldaddal  x1,x0,[x0]
+   {$else CPUAARCH64_HAS_LSE}
+   .LInterLockedXchgAddLoop:
+-    ldxr   x2,[x0]
++    ldaxr  x2,[x0]
+     add    x4,x2,x1
+-    stxr   w3,x4,[x0]
++    stlxr  w3,x4,[x0]
+     cbnz   w3,.LInterLockedXchgAddLoop
+     mov    x0,x2
+   {$endif CPUAARCH64_HAS_LSE}
+@@ -549,14 +555,14 @@
+ {$endif VER3_2}
+   asm
+   {$ifdef CPUAARCH64_HAS_LSE}
+-    cas    x2,x1,[x0]
++    casal  x2,x1,[x0]
+     mov    x0,x2
+   {$else CPUAARCH64_HAS_LSE}
+   .LInterlockedCompareExchangeLoop:
+-    ldxr   x3,[x0]
++    ldaxr  x3,[x0]
+     cmp    x3,x2
+     csel   x4,x1,x3,eq
+-    stxr   w5,x4,[x0]
++    stlxr  w5,x4,[x0]
+     cbnz   w5,.LInterlockedCompareExchangeLoop
+     mov    x0,x3
+   {$endif CPUAARCH64_HAS_LSE}
