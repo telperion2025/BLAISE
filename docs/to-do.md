@@ -14,5 +14,5 @@
   way: [reports/fpc-tail-call.md](reports/fpc-tail-call.md).
 - [ ] Report the fifth one, in tests of a bit on ARM, in the same way:
   [reports/fpc-arm-flags.md](reports/fpc-arm-flags.md).
-- On ARM, locks made of the locked operations do not hold, which is put right here in the same way:
+- [ ] Report the sixth one, in locks on ARM, in the same way:
   [reports/fpc-arm-order.md](reports/fpc-arm-order.md).
