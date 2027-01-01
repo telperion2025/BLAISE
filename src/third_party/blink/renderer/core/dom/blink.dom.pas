@@ -708,6 +708,11 @@ procedure NoteSharedChange;
 { goes up when something in that document has changed, or something that any page may show }
 function VersionOf(Document: TDocument): QWord;
 
+var
+  { Has there been an <audio> or <video> in any page? Their controls are looked after with each layout, and most pages
+    have none. }
+  HasSeenMedia: Boolean;
+
 implementation
 
 uses v8.roots, blink.string_functions, blink.names;
@@ -2230,7 +2235,10 @@ constructor TElement.Create(const Name: TQualifiedName; ADocument: TDocument);
 begin
   inherited Create(ADocument);
   FTagName := Name;
-  if Name.Impl^.HTMLTag = kBaseTag then HasSeenBase := True;
+  case Name.Impl^.HTMLTag of
+    kBaseTag: HasSeenBase := True;
+    kAudioTag, kVideoTag: HasSeenMedia := True;
+  end;
   SetFlag(kIsElementFlag);
   SetFlag(kIsHTMLElementFlag, Self is THTMLElement);
   SetFlag(kIsFinishedParsingChildrenFlag);

@@ -93,6 +93,15 @@ type
   private
     { by address }
     FKnown: THashMap<RawByteString, TImageResource>;
+    { The last ones that style sheets have asked for, by the text of the address as it stands there. Elements that share
+      a rule share the text as well, so looking whether it is the same memory is enough. This matters for pictures that
+      are written into the style sheet: reading such an address takes as long as it is. FNextRecent is the place that is
+      taken next. All of the pictures are in FKnown too, which keeps them. }
+    FRecent: array[0..15] of record
+      Text: UnicodeString;
+      Image: TImageResource;
+    end;
+    FNextRecent: LongInt;
     FOnLoadImage: TLoadImage;
     FOnComesLater: TComesLater;
     { stands in for all that are on their way }
@@ -509,6 +518,8 @@ end;
 function TImageLoader.ImageOf(Value: TCSSValue; out Scale: Double): TImageResource;
 var
   Option: TCSSImageSetOptionValue;
+  Text: UnicodeString;
+  I: LongInt;
 begin
   Scale := 1;
   Result := nil;
@@ -520,8 +531,19 @@ begin
     Scale := Option.Resolution.ComputeDotsPerPixel(nil);
     Value := Option.Image;
   end;
-  if Value is TCSSImageValue then
-    Result := Load(TGURL.Create(SV(TCSSImageValue(Value).UrlData.ResolvedUrl.Text)));
+  if not (Value is TCSSImageValue) then
+    Exit;
+  Text := TCSSImageValue(Value).UrlData.ResolvedUrl.Text;
+  for I := 0 to High(FRecent) do
+    if (Pointer(FRecent[I].Text) = Pointer(Text)) and (FRecent[I].Image <> nil) then
+      Exit(FRecent[I].Image);
+  Result := Load(TGURL.Create(SV(Text)));
+  { one that is still on its way is asked for again next time }
+  if (Result = nil) or (Result = FNotYet) then
+    Exit;
+  FRecent[FNextRecent].Text := Text;
+  FRecent[FNextRecent].Image := Result;
+  FNextRecent := (FNextRecent + 1) mod Length(FRecent);
 end;
 
 end.

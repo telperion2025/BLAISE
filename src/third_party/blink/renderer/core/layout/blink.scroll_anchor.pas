@@ -359,6 +359,7 @@ begin
       begin
         Position.ForgetAnchor;
         Position.IsListed := False;
+        if (Position.X <> 0) or (Position.Y <> 0) then Page.HasLostScrolled := True;
       end;
       Delete(Page.Scrolled, I, 1);
       Continue;

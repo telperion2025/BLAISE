@@ -506,6 +506,8 @@ var
   Element: TElement;
 begin
   Result := False;
+  { most pages have none, and looking for them takes as long as the page is }
+  if not HasSeenMedia then Exit;
   Element := NextElement(Document);
   while Element <> nil do
   begin

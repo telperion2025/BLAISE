@@ -135,6 +135,8 @@ type
     ImageAsker: TElement;
     { elements that are scrolled, and the document if it is }
     Scrolled: array of TNode;
+    { One that was scrolled has left the page, and with it the list. It may come back, and is scrolled then. }
+    HasLostScrolled: Boolean;
     constructor Create(AWindow: TDOMWindow);
     destructor Destroy; override;
     procedure Trace(Visitor: TVisitor); override;
@@ -1023,10 +1025,9 @@ end;
 { Nothing stays scrolled farther than there is something to see. }
 procedure TPageLayout.ClampScrolling;
 
-  { For one box and all that is in it, also what is in its lines. }
-  procedure Clamp(Fragment: TPhysicalBoxFragment);
+  { For one box alone. }
+  procedure ClampOne(Fragment: TPhysicalBoxFragment);
   var
-    I: SizeInt;
     Node: TNode;
     Position: TScrollPosition;
     Least, Most: TPointF;
@@ -1039,6 +1040,14 @@ procedure TPageLayout.ClampScrolling;
       Position.X := Max(Least.X, Min(Most.X, Position.X));
       Position.Y := Max(Least.Y, Min(Most.Y, Position.Y));
     end;
+  end;
+
+  { For one box and all that is in it, also what is in its lines. }
+  procedure Clamp(Fragment: TPhysicalBoxFragment);
+  var
+    I: SizeInt;
+  begin
+    ClampOne(Fragment);
     for I := 0 to High(Fragment.Children) do
       if Fragment.Children[I].Fragment.IsBox then Clamp(TPhysicalBoxFragment(Fragment.Children[I].Fragment));
     if Fragment.Items <> nil then
@@ -1046,8 +1055,17 @@ procedure TPageLayout.ClampScrolling;
         if Fragment.Items.Items[I].Box <> nil then Clamp(Fragment.Items.Items[I].Box);
   end;
 
+var
+  Node: TNode;
+  IsOnlyPage: Boolean;
 begin
-  Clamp(FResult.Box);
+  { This is done after each layout, and there may be thousands of boxes. Scrolled knows all that were ever scrolled: most
+    pages have nothing there, or just the page itself. }
+  IsOnlyPage := not HasLostScrolled;
+  for Node in Scrolled do
+    if not (Node is TDocument) then IsOnlyPage := False;
+  if IsOnlyPage and (Scrolled = nil) then Exit;
+  if IsOnlyPage then ClampOne(FResult.Box) else Clamp(FResult.Box);
 end;
 
 { Find gives nothing for boxes that are not shown at all. }

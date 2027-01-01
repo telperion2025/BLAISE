@@ -312,6 +312,8 @@ var
 begin
   { there may be a rule with [class*="..."] }
   Result := ReachOfAttribute(TAtomicString.Create('class'), InHas);
+  { If no selector names a class there is no need to take the words apart. This is so for :has() in most pages. }
+  if FNames[InHas].Classes.IsEmpty then Exit;
   Before := WordsOf(Old);
   After := WordsOf(New);
   LookAt(Before, After);
@@ -340,6 +342,9 @@ var
   I: SizeInt;
   Name: TAtomicString;
 begin
+  { Each element that comes or goes is looked at here, and most pages have no :has() at all. }
+  if FTagsInHas.IsEmpty and FNames[True].Classes.IsEmpty and FNames[True].Ids.IsEmpty and
+    FNames[True].Attributes.IsEmpty then Exit(False);
   if FTagsInHas.Contains(Small(Element.LocalName)) then Exit(True);
   Result := False;
   for I := 0 to Element.AttributeList^.Size - 1 do
