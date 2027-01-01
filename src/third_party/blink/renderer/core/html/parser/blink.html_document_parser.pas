@@ -89,7 +89,7 @@ procedure ParseHTMLFragment(const Text: UnicodeString; Target: TDocumentFragment
 
 implementation
 
-uses blaise.platform, blink.event_loop, blink.qualified_name;
+uses blaise.platform, blink.event_loop, blink.qualified_name, blink.html_document_parser_fastpath;
 
 const
   { asking for the time takes some, too }
@@ -274,13 +274,15 @@ begin
   ParseHTMLInto(Text, Result, Scripting);
 end;
 
-{ For innerHTML, outerHTML, insertAdjacentHTML() and createContextualFragment(). }
+{ For innerHTML, outerHTML, insertAdjacentHTML() and createContextualFragment(). Most of what is set that way is small
+  and simple, and is read by a parser for just that. What it does not know it leaves to the whole one. }
 procedure ParseHTMLFragment(const Text: UnicodeString; Target: TDocumentFragment; ContextElement: TElement;
   Scripting, ReadsShadowRoots: Boolean);
 var Parser: THTMLDocumentParser; Options: THTMLParserOptions;
 begin
   Options.ScriptingFlag := Scripting;
   Options.ReadsShadowRoots := ReadsShadowRoots;
+  if not ReadsShadowRoots and TryParsingHTMLFragment(Text, Target, ContextElement) then Exit;
   Parser := THTMLDocumentParser.CreateForFragment(Target, ContextElement, Options);
   Parser.Append(Text);
   Parser.Finish;

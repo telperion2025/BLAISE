@@ -31,6 +31,8 @@ function ConsumeHTMLEntity(var Source: TSegmentedString; out Decoded: TDecodedHT
 
 { the entity with that name, without & and ; }
 function DecodeNamedEntity(const Name: UnicodeString; out Decoded: TDecodedHTMLEntity): Boolean;
+{ the character with that number, as &#8364; gives it }
+procedure AppendLegalEntityFor(C: LongInt; var Decoded: TDecodedHTMLEntity);
 
 implementation
 

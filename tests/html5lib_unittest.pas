@@ -24,6 +24,7 @@ procedure RegisterTests;
 implementation
 
 uses blaise.testing, blink.heap, blink.vector, blink.qualified_name, blink.atomic_string, blink.attribute,
+  blink.html_document_parser_fastpath,
   blink.dom, blink.html_elements, blink.html_tokenizer, blink.html_document_parser, blink.string_functions;
 
 { the element that the text would be in, or nothing for a document; the text;
@@ -221,8 +222,120 @@ begin
   EXPECT_EQ(UnicodeString('?xml b?'), Document.Body.FirstChild.LastChild.NodeValue);
 end;
 
+{ The short way for small pieces of HTML must give what the whole parser gives, wherever it does not give up. Many
+  thousand pieces are put together by chance, from right and wrong ones, and read in both ways. }
+procedure FastPath;
+const
+  kContexts: array[0..15] of UnicodeString = ('div', 'body', 'ul', 'li', 'select', 'option', 'p', 'span', 'a', 'button',
+    'template', 'td', 'h2', 'label', 'form', 'table');
+  { these the short way has to be able to read: if it gave up everywhere, the comparison would show nothing }
+  kReadable: array[0..11] of UnicodeString = (
+    '', 'text', 'a &amp; b &lt;&#x41;&nbsp;& c'#13#10'd', '<div class="a b" id=x hidden>1<br/>2</div>',
+    '<li data-id="1" class=""><div class="view"><input class="toggle" type="checkbox" checked><label>x</label>' +
+      '<button class="destroy"></button></div><input class="edit" value="x"></li>',
+    '<ul><li>1</li> <li>2<ol><li>3</li></ol></li></ul>', '<P Title=''"&quot;"''>x</P >',
+    '<a href="?a=1"><div>x</div></a>',
+    '<select><option value=1>a</option><option selected>b</option></select>', '<!-- x - y --><h1>1</h1><hr>',
+    #10'   <span></span>'#10, '<section><h2>a</h2><img src="a.png" alt=""></section>');
+  { and these it must leave to the other }
+  kUnreadable: array[0..12] of UnicodeString = ('<div>', '</div>', '<table></table>', '<b><i></b></i>',
+    '<p><div></div></p>',
+    '<a><b><a></a></b></a>', '<div onclick="x"></div>', '<div a=1 a=2></div>', '<my-tag></my-tag>', '&amp', '<',
+    '<button><button></button></button>', '<!-->');
+  kPieces: array[0..53] of UnicodeString = ('a', ' ', #10'  ', 'text', '&amp;', '&amp', '&', ' & ', '&#65;',
+    '&#x1F600;',
+    '&#0;', '&#150;', '&notit;', '&nosuch;', '&bne;', #13, #13#10, '<!-- c -->', '<!--c--!>', '<!---->', '<!x>',
+    '<?x?>',
+    '</>', '</b>', '</p>', '</br>', '<br>', '<br/>', '<input type=text>', '<img src="x" alt=''"''>', '<hr>', '<tr>',
+    '<td>',
+    '<form>', '</form>', '<svg/>', '<textarea></textarea>', '<option>', '<li>', '</li>', '<p>', '<button>', '<a>',
+    '<h1>',
+    '<BR CLASS=x>', '<span', '>', '"', '<', '/', '=', #0, '<b x=1/>', '<template>x</template>');
+  kNames: array[0..27] of UnicodeString = ('a', 'b', 'button', 'div', 'Div', 'footer', 'i', 'label', 'li', 'li',
+    'option',
+    'ol', 'p', 'select', 'span', 'strong', 'ul', 'ul', 'h1', 'h3', 'section', 'em', 'time', 'header', 'table', 'u',
+    'font',
+    'aside');
+  kAttributes: array[0..23] of UnicodeString = ('', '', '', '', ' class="a b"', ' id=x', ' hidden', ' value="a&amp;b"',
+    ' href="?a=1&b=2"', ' title="&copy=&copy;"', ' data-x-1=''y"z''', ' A=1 b=2', ' a a', ' onclick="x"', ' is="x"',
+    ' x="1"y="2"', ' / ', '/', ' x = "1" ', ' x=', ' x="', ' x:y=1', ' x="a'#13#10'b"', ' style="color: red"');
+
+  function Pick(const From: array of UnicodeString): UnicodeString;
+  begin
+    Result := From[Random(Length(From))];
+  end;
+
+  { mostly nested as it should be }
+  function Piece(Depth: LongInt): UnicodeString;
+  var I: LongInt; Name: UnicodeString;
+  begin
+    Result := '';
+    for I := 0 to Random(4) do
+      if (Depth = 0) or (Random(3) = 0) then
+      begin
+        { text that is fine, or anything }
+        if Random(4) > 0 then Result := Result + kPieces[Random(4)] else Result := Result + Pick(kPieces);
+      end
+      else
+      begin
+        Name := Pick(kNames);
+        Result := Result + '<' + Name + Pick(kAttributes) + '>' + Piece(Depth - 1) + '</' + Name + '>';
+      end;
+  end;
+
+  { True if the short way read it. Then the other way is gone as well. }
+  function Compare(const Text, Context: UnicodeString; InForm: Boolean): Boolean;
+  var
+    Document: TDocument; Short, Whole: TDocumentFragment; Element: TElement; Options: THTMLParserOptions;
+    Parser: THTMLDocumentParser; Got, Wanted: UnicodeString;
+  begin
+    Document := TDocument.Create;
+    Element := ContextElement(Document, Context);
+    if InForm then Document.CreateElement(kFormTag).AppendChild(Element);
+    Short := TDocumentFragment.Create(Document);
+    Result := TryParsingHTMLFragment(Text, Short, Element);
+    if not Result then
+    begin
+      EXPECT_TRUE(Short.FirstChild = nil);
+      Exit;
+    end;
+    Options.ScriptingFlag := True;
+    Options.ReadsShadowRoots := False;
+    Whole := TDocumentFragment.Create(Document);
+    Parser := THTMLDocumentParser.CreateForFragment(Whole, Element, Options);
+    Parser.Append(Text);
+    Parser.Finish;
+    Got := Serialize(Short);
+    Wanted := Serialize(Whole);
+    if Got <> Wanted then
+      ADD_FAILURE(UTF8Encode('in ' + Context + ': ' + Text + #10'wanted '#10 + Wanted + #10'got'#10 + Got));
+  end;
+
+const
+  kRuns = 60000;
+var I, Read: LongInt; Text, Context: UnicodeString;
+begin
+  for Text in kReadable do
+    if not Compare(Text, 'div', False) then ADD_FAILURE(UTF8Encode('not read: ' + Text));
+  for Text in kUnreadable do
+    if Compare(Text, 'div', False) then ADD_FAILURE(UTF8Encode('read: ' + Text));
+  EXPECT_TRUE(Compare('<option>1</option>', 'select', True));
+  RandSeed := 1;
+  Read := 0;
+  for I := 1 to kRuns do
+  begin
+    Context := Pick(kContexts);
+    if Compare(Piece(Random(4)), Context, Random(8) = 0) then Inc(Read);
+    if I mod 5000 = 0 then CollectAllGarbage;
+  end;
+  { as many as that should have been compared }
+  EXPECT_TRUE(Read > kRuns div 10);
+  CollectAllGarbage;
+end;
+
 procedure RegisterTests;
 begin
+  TEST('Html5lib', 'FastPath', FastPath);
   TEST('Html5lib', 'ProcessingInstructions', ProcessingInstructions);
   TEST('Html5lib', 'All', All);
 end;

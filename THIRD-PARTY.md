@@ -617,6 +617,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/page/scrolling/blink.element_fragment_anchor.pas` | core/: `page/scrolling/element_fragment_anchor.*`, `dom/tree_scope.cc`, `loader/frame_loader.cc` and `display_lock/display_lock_utilities.cc`. LGPL |
 | `core/url/blink.dom_origin.pas` | `core/url/dom_origin.*`, `platform/weborigin/security_origin.*` and `net/base/schemeful_site.cc`. BSD, Apple |
 | `core/html/parser/blink.html_preload_scanner.pas` | `core/html/parser/html_preload_scanner.cc`. BSD, Apple, Google and others |
+| `core/html/parser/blink.html_document_parser_fastpath.pas` | `core/html/parser/html_document_parser_fastpath.*`. BSD |
 | `modules/encoding/blink.text_encoder.pas` | `modules/encoding/text_encoder.cc`, `text_decoder.cc`. BSD |
 | `modules/crypto/blink.crypto.pas` | `modules/crypto/crypto.cc`, a part of `subtle_crypto.cc`. BSD |
 | `core/loader/blink.session_history.pas` | `content/browser/renderer_host/navigation_controller_impl.*`, `navigation_entry_impl.*`, `frame_navigation_entry.*` and `core/loader/history_item.*`. BSD, Apple |
