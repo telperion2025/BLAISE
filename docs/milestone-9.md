@@ -4,7 +4,7 @@
 | --- | --- |
 | A frame of another site has the process of its own site | done on all systems |
 | Tests that try to break out of such a process | done |
-| More speed | being worked on |
+| More speed | Speedometer 3.1 gives 5.7 instead of 5.2, and large pages load in about 40 % less time |
 | Outside review | open, see [milestone-8.md](milestone-8.md) |
 
 ## Frames of other sites
@@ -42,3 +42,39 @@ If the process of a frame ends, the page around it stays, with an empty frame.
 - `BroadcastChannel` stays within a process.
 - There is no limit for the number of processes. A page with frames from twenty sites has twenty-one.
 - Windows that have opened each other still cannot send messages once they are in different processes.
+
+## More speed
+
+Measured one after the other on the same computer as in [milestone-7.md](milestone-7.md), the old version and the new one in turns, four runs of two rounds each. The numbers are medians, and change by several per cent from run to run; the score of each new run was above that of each old one. Nothing has been measured on a Raspberry Pi yet.
+
+| Speedometer 3.1 | Before | Now |
+| --- | ---: | ---: |
+| Score, more is better | 5.16 | 5.72 |
+| TodoMVC-JavaScript-ES6-Webpack-Complex-DOM, milliseconds | 698 | 333 |
+| TodoMVC-jQuery | 719 | 450 |
+| TodoMVC-Preact-Complex-DOM | 74 | 42 |
+| Charts-chartjs | 498 | 396 |
+| NewsSite-Nuxt | 515 | 433 |
+
+The other fifteen are as before within what changes from run to run.
+
+How long three large pages of Speedometer take until they are loaded, in milliseconds, from two measurements each:
+
+| Page | Before | Now |
+| --- | ---: | ---: |
+| jquery-complex | 743 | 442 |
+| react-redux-complex | 673 | 382 |
+| lit-complex | 424 | 268 |
+
+Ideas came from what Chromium, WebKit and Firefox have written about Speedometer, and from measuring where the time goes:
+
+- **Small pieces of HTML.** What a script puts into a page with `innerHTML` is mostly small and simple. `blink.html_document_parser_fastpath` reads that in one go, as in Chromium, and leaves the rest to the whole parser. A test compares the two with random pieces.
+- **Collecting garbage.** All objects are in one table instead of a chain, and the processor is told in advance which ones come next (`blink.heap`).
+- **Many style sheets.** If a page has three or more, their rules are put into one table (`TMergedRules` in `blink.rule_set`). Before, each element was looked up in each sheet, and some pages have more than four hundred.
+- **Styles are shared more often.** Elements with the same `style` attribute, and SVG elements with the same attributes, now have the same declarations, and so the same style. On a page with many icons four of five elements share one; before it was not even one in three.
+- **Charts.** Sine and cosine come from a table where that is exact enough to give the same last digit as the slow way, which is only taken where it is not. A canvas remembers the colours that were set last.
+
+### What the tests found
+
+- A name of an attribute with more than about a dozen letters ended the page in the new short parser. The random pieces had no such names; now they have.
+- A frame of another site sometimes stayed empty when its page was loaded again within a minute: it got the answer to an earlier navigation that had been canceled. Now such an answer is thrown away (`PageScriptTest.AnswerNobodyWants`).
