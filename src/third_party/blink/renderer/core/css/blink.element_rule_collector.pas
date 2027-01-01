@@ -14,7 +14,7 @@
   - What the style depends on is not noted. }
 unit blink.element_rule_collector;
 
-{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 
@@ -59,6 +59,7 @@ type
       Proximity: LongWord;
       SheetIndex: LongInt;
     end;
+    PMatchedRule = ^TMatchedRule;
   private
     FElement: TElement;
     FPseudoId: TPseudoId;
@@ -80,7 +81,7 @@ type
       Target: PMatchResult);
     { Scope is nil for the style sheets of the browser, else the document. LayerMap may be nil }
     procedure CollectMatchingRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap; Scope:
-      TContainerNode);
+      TContainerNode; Merged: TMergedRules = nil);
     { of a scope that the element is not in }
     procedure CollectShadowRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap; Scope: TContainerNode;
       Kind: TShadowRules);
@@ -96,7 +97,7 @@ type
 
 implementation
 
-uses blink.atomic_string, blink.string_functions, blink.attribute, blink.css_property_names;
+uses Math, blink.atomic_string, blink.string_functions, blink.attribute, blink.css_property_names;
 
 { Finds the rules that are for one element, or for one of its pseudo-elements, and puts them into the order in which
   they count. }
@@ -192,9 +193,9 @@ begin
 end;
 
 { Looks only at the lists that could have something for this element: those of its id, its classes, its attributes, its
-  tag, and the rules for all. }
+  tag, and the rules for all. Merged, if it is there, has the same rules as RuleSets. }
 procedure TElementRuleCollector.CollectMatchingRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap;
-  Scope: TContainerNode);
+  Scope: TContainerNode; Merged: TMergedRules);
 var
   Sheet, I: LongInt;
   Rules: TRuleSet;
@@ -211,6 +212,50 @@ var
   begin
     Entry := Map.Find(Name);
     if Entry <> nil then CollectFromList(Entry.Value, Sheet);
+  end;
+
+  { the lists of all sheets in a chain }
+  procedure CollectChain(Number: LongInt);
+  var
+    Placed: TMergedRules.PPlaced;
+  begin
+    while Number >= 0 do
+    begin
+      Placed := Merged.At(Number);
+      CollectFromList(Placed.List, Placed.SheetIndex);
+      Number := Placed.Next;
+    end;
+  end;
+
+  procedure CollectChainOf(Chains: TMergedRules.PChains; const Name: TAtomicString);
+  var
+    Entry: TMergedRules.TChains.PEntry;
+  begin
+    Entry := Chains.Find(Name);
+    if Entry <> nil then CollectChain(Entry.Value);
+  end;
+
+  { the same as the loop below, but once for all sheets }
+  procedure CollectMerged;
+  var
+    I: LongInt;
+  begin
+    if IsPart then
+    begin
+      if not Part.IsEmpty then CollectChainOf(@Merged.UAShadowPseudos, Part);
+      if not Other.IsEmpty then CollectChainOf(@Merged.UAShadowPseudos, Other);
+    end;
+    if IsOutside then Exit;
+    if not Id.IsEmpty then CollectChainOf(@Merged.Ids, Id);
+    for I := 0 to Classes.Size - 1 do
+      if Classes.Find(Classes.Peek(I)^) = I then CollectChainOf(@Merged.Classes, Classes.Peek(I)^);
+    if not Merged.Attributes.IsEmpty then
+      for I := 0 to Attributes.Size - 1 do
+        CollectChainOf(@Merged.Attributes, Attributes.Peek(I).Name.LocalNameLower);
+    if FElement.IsLink then CollectChain(Merged.Links);
+    CollectChainOf(@Merged.Tags, Tag);
+    if IsFirstInDocument then CollectChain(Merged.Roots);
+    CollectChain(Merged.Universals);
   end;
 
 begin
@@ -234,6 +279,11 @@ begin
   Attributes := FElement.AttributeList;
   Tag := FElement.TagQName.LocalNameLower;
   IsFirstInDocument := FElement.ParentNode = FElement.GetDocument;
+  if Merged <> nil then
+  begin
+    CollectMerged;
+    Exit;
+  end;
   for Sheet := 0 to RuleSets.Size - 1 do
   begin
     Rules := RuleSets.Peek(Sheet)^;
@@ -290,30 +340,78 @@ procedure TElementRuleCollector.SortAndTransferMatchedRules(Origin: TCascadeOrig
     Result := A.Data.Position < B.Data.Position;
   end;
 
+const
+  { so many next to each other are put in order by a simple way }
+  kRun = 8;
 var
-  I, J: SizeInt;
+  I, J, Count, Width, Middle, Ende, Left, Right: SizeInt;
   Rule: TMatchedRule;
   Matched: TMatchedProperties;
+  A, B, Other: PMatchedRule;
+  Helper: TVector<TMatchedRule>;
 begin
-  { there are few }
-  { So each is simply put into its place among those before it. }
-  for I := 1 to FMatchedRules.Size - 1 do
+  Count := FMatchedRules.Size;
+  if Count = 0 then Exit;
+  A := PMatchedRule(FMatchedRules.Data);
+  { Most often there are few, and each is simply put into its place among those before it. }
+  I := 0;
+  while I < Count do
   begin
-    Rule := FMatchedRules[I];
-    J := I;
-    while (J > 0) and Precedes(Rule, FMatchedRules.Peek(J - 1)^) do
+    Ende := Min(I + kRun, Count);
+    for Left := I + 1 to Ende - 1 do
     begin
-      FMatchedRules[J] := FMatchedRules[J - 1];
-      Dec(J);
+      if not Precedes(A[Left], A[Left - 1]) then Continue;
+      Rule := A[Left];
+      J := Left;
+      repeat
+        A[J] := A[J - 1];
+        Dec(J);
+      until (J = I) or not Precedes(Rule, A[J - 1]);
+      A[J] := Rule;
     end;
-    FMatchedRules[J] := Rule;
+    I := Ende;
   end;
-  for Rule in FMatchedRules do
+  { On pages with hundreds of sheets there can be hundreds. Then pairs of ordered parts are merged until there is only
+    one. }
+  if Count > kRun then
   begin
-    Matched.Properties := Rule.Data.Rule.Properties;
+    Helper.Resize(Count);
+    B := PMatchedRule(Helper.Data);
+    Width := kRun;
+    while Width < Count do
+    begin
+      I := 0;
+      while I < Count do
+      begin
+        Middle := Min(I + Width, Count);
+        Ende := Min(I + 2 * Width, Count);
+        Left := I;
+        Right := Middle;
+        for J := I to Ende - 1 do
+          if (Left < Middle) and ((Right = Ende) or not Precedes(A[Right], A[Left])) then
+          begin
+            B[J] := A[Left];
+            Inc(Left);
+          end
+          else
+          begin
+            B[J] := A[Right];
+            Inc(Right);
+          end;
+        I := Ende;
+      end;
+      Other := A;
+      A := B;
+      B := Other;
+      Width := Width * 2;
+    end;
+  end;
+  for I := 0 to Count - 1 do
+  begin
+    Matched.Properties := A[I].Data.Rule.Properties;
     Matched.Origin := Origin;
-    Matched.LayerOrder := Rule.LayerOrder;
-    Matched.ValidPropertyFilter := Rule.Data.ValidPropertyFilter;
+    Matched.LayerOrder := A[I].LayerOrder;
+    Matched.ValidPropertyFilter := A[I].Data.ValidPropertyFilter;
     Matched.IsInlineStyle := False;
     FResult.MatchedProperties.PushBack(Matched);
   end;

@@ -30,7 +30,6 @@ type
 
   TGarbageCollected = class
   private
-    FNextInHeap: TGarbageCollected;
     FMarked: Boolean;
   public
     class function NewInstance: TObject; override;
@@ -44,9 +43,16 @@ type
   private
     FWaiting: array of TGarbageCollected;
     FCount: SizeInt;
+    { those that Trace was called with last, see there }
+    FComing: array[0..15] of TGarbageCollected;
+    FNextComing: LongInt;
+    { how many were marked }
+    FMarks: SizeInt;
     FWeak: array of ^TGarbageCollected;
     FWeakCount: SizeInt;
     FOnlyValues, FNoValues: Boolean;
+    procedure Mark(Obj: TGarbageCollected);
+    procedure MarkComing;
   public
     { Obj may be nil }
     procedure Trace(Obj: TGarbageCollected);
@@ -152,8 +158,9 @@ const
   kSmallestGrowth = 32 * 1024 * 1024;
 
 var
-  Heap: TGarbageCollected;
-  HeapObjects: SizeInt;
+  { All objects there are, in no order that matters. HeapRoom is for how many there is room. }
+  Heap: ^TGarbageCollected;
+  HeapObjects, HeapRoom: SizeInt;
   Roots: PRoot;
   Allocated, Limit: SizeInt;
   { of all memory that Pascal has given out }
@@ -189,28 +196,26 @@ end;
 
 { --- TGarbageCollected --- }
 
-{ Called by Create before the constructor. Every object is in one long list, by which the sweeper finds them again. }
+{ Called by Create before the constructor. Every object is in one long table, by which the sweeper finds them again. In a
+  list, where each object has the address of the next one, the processor could not fetch several of them at the same
+  time. }
 class function TGarbageCollected.NewInstance: TObject;
-var Obj: TGarbageCollected;
 begin
   Result := inherited NewInstance;
-  Obj := TGarbageCollected(Result);
-  Obj.FNextInHeap := Heap;
-  Heap := Obj;
+  if HeapObjects = HeapRoom then
+  begin
+    HeapRoom := HeapRoom + HeapRoom div 2 + 4096;
+    ReallocMem(Heap, HeapRoom * SizeOf(Pointer));
+  end;
+  Heap[HeapObjects] := TGarbageCollected(Result);
   Inc(HeapObjects);
   Inc(Allocated, InstanceSize);
 end;
 
 procedure TGarbageCollected.FreeInstance;
-var P: ^TGarbageCollected;
 begin
-  { only a constructor that failed gets here with the object still in the list }
-  P := @Heap;
-  if P^ = Self then
-  begin
-    Heap := FNextInHeap;
-    Dec(HeapObjects);
-  end;
+  { only a constructor that failed gets here with the object still in the table }
+  if (HeapObjects > 0) and (Heap[HeapObjects - 1] = Self) then Dec(HeapObjects);
   inherited FreeInstance;
 end;
 
@@ -224,13 +229,40 @@ end;
 
 { Marks the object, and puts it on a list instead of going into it at once. Otherwise a long chain, such as thousands of
   siblings, would use up the stack. }
-procedure TVisitor.Trace(Obj: TGarbageCollected);
+procedure TVisitor.Mark(Obj: TGarbageCollected);
 begin
-  if (Obj = nil) or Obj.FMarked or FOnlyValues then Exit;
+  if Obj.FMarked then Exit;
   Obj.FMarked := True;
+  Inc(FMarks);
   if FCount = Length(FWaiting) then SetLength(FWaiting, FCount * 2 + 256);
   FWaiting[FCount] := Obj;
   Inc(FCount);
+end;
+
+{ Most objects are not in the cache of the processor when they are marked, and to wait for one from the memory takes as
+  long as a hundred instructions. So the processor is only told that this one will be needed, and the one is marked that
+  it was told of sixteen calls ago. }
+procedure TVisitor.Trace(Obj: TGarbageCollected);
+var Arrived: TGarbageCollected;
+begin
+  if (Obj = nil) or FOnlyValues then Exit;
+  Prefetch(Pointer(Obj)^);
+  Arrived := FComing[FNextComing];
+  FComing[FNextComing] := Obj;
+  FNextComing := (FNextComing + 1) and High(FComing);
+  if Arrived <> nil then Mark(Arrived);
+end;
+
+{ Marks those that are still on their way. }
+procedure TVisitor.MarkComing;
+var I: LongInt; Obj: TGarbageCollected;
+begin
+  for I := 0 to High(FComing) do
+  begin
+    Obj := FComing[I];
+    FComing[I] := nil;
+    if Obj <> nil then Mark(Obj);
+  end;
 end;
 
 { Only remembers where the field is. Whether its object is still there is known at the end. }
@@ -329,66 +361,74 @@ end;
 { Takes objects off the list and lets them name what they hold, until the list is empty. }
 function MarkMore: Boolean;
 begin
-  Result := (Marker <> nil) and (Marker.FCount > 0);
-  if not Result then Exit;
+  if Marker = nil then Exit(False);
+  Marker.MarkComing;
+  Result := Marker.FCount > 0;
   while Marker.FCount > 0 do
   begin
     Dec(Marker.FCount);
     Marker.FWaiting[Marker.FCount].Trace(Marker);
+    if Marker.FCount = 0 then Marker.MarkComing;
   end;
 end;
 
 procedure MarkAllScriptValues;
-var Visitor: TVisitor; Obj: TGarbageCollected;
+var Visitor: TVisitor; I: SizeInt;
 begin
   Visitor := TVisitor.Create;
   Visitor.FOnlyValues := True;
-  Obj := Heap;
-  while Obj <> nil do
-  begin
-    Obj.Trace(Visitor);
-    Obj := Obj.FNextInHeap;
-  end;
+  for I := 0 to HeapObjects - 1 do Heap[I].Trace(Visitor);
   Visitor.Free;
 end;
 
-{ Everything that is not marked goes. The list is built anew without the dead ones before the first Destroy is called. }
+{ Everything that is not marked goes. The table has only the living ones before the first Destroy is called. }
 procedure FinishMarking;
-var I: SizeInt; Obj, Next, Last, Dead: TGarbageCollected; Bytes: SizeInt; Growth: Int64;
+const
+  { so many objects ahead the processor is told which one is next }
+  kAhead = 8;
+var
+  I, Count, Living, CountOfDead: SizeInt; Obj: TGarbageCollected; Dead: array of TGarbageCollected; Bytes: SizeInt;
+  Growth: Int64;
 begin
   for I := 0 to Marker.FWeakCount - 1 do
     if not Marker.FWeak[I]^.FMarked then Marker.FWeak[I]^ := nil;
-  FreeAndNil(Marker);
   { first take them all out, as Destroy may make new ones }
-  Obj := Heap;
-  Heap := nil;
-  Last := nil;
   Dead := nil;
+  SetLength(Dead, HeapObjects - Marker.FMarks);
+  FreeAndNil(Marker);
   Bytes := 0;
-  while Obj <> nil do
+  Living := 0;
+  CountOfDead := 0;
+  Count := HeapObjects;
+  for I := 0 to Count - 1 do
   begin
-    Next := Obj.FNextInHeap;
+    if I + kAhead < Count then Prefetch(Pointer(Heap[I + kAhead])^);
+    Obj := Heap[I];
     if Obj.FMarked then
     begin
       Obj.FMarked := False;
-      Obj.FNextInHeap := nil;
-      if Last = nil then Heap := Obj else Last.FNextInHeap := Obj;
-      Last := Obj;
+      Heap[Living] := Obj;
+      Inc(Living);
       Inc(Bytes, Obj.InstanceSize);
     end
     else
     begin
-      Obj.FNextInHeap := Dead;
-      Dead := Obj;
+      Dead[CountOfDead] := Obj;
+      Inc(CountOfDead);
     end;
-    Obj := Next;
   end;
-  while Dead <> nil do
+  HeapObjects := Living;
+  for I := 0 to CountOfDead - 1 do
   begin
-    Next := Dead.FNextInHeap;
-    Dec(HeapObjects);
-    Dead.Destroy;
-    Dead := Next;
+    if I + kAhead < CountOfDead then Prefetch(Pointer(Dead[I + kAhead])^);
+    Dead[I].Destroy;
+  end;
+  Dead := nil;
+  { a page that went may have had far more }
+  if HeapRoom > HeapObjects * 4 + 4096 then
+  begin
+    HeapRoom := HeapObjects * 2 + 4096;
+    ReallocMem(Heap, HeapRoom * SizeOf(Pointer));
   end;
   Allocated := 0;
   { The next time is when as much has been added again as is there now. So the work stays in proportion to what is made,
@@ -436,13 +476,14 @@ var
   One: TClassCount;
   I, J, Count: LongInt;
   Known: PtrUInt;
+  K: SizeInt;
 begin
   All := nil;
   Count := 0;
   Index := TFPHashList.Create;
-  Obj := Heap;
-  while Obj <> nil do
+  for K := 0 to HeapObjects - 1 do
   begin
+    Obj := Heap[K];
     Known := PtrUInt(Index.Find(Obj.ClassName));
     if Known = 0 then
     begin
@@ -456,7 +497,6 @@ begin
     end;
     Inc(All[Known - 1].Count);
     Inc(All[Known - 1].Bytes, Obj.InstanceSize);
-    Obj := Obj.FNextInHeap;
   end;
   Index.Free;
   { the largest ones come to the front }
@@ -508,7 +548,7 @@ var
   Seen: array of Pointer;
   P: PPointer;
   Count, Mask, I: PtrUInt;
-  Obj: TGarbageCollected;
+  J: SizeInt;
 
   function PlaceOf(Address: Pointer): PtrUInt;
   begin
@@ -528,12 +568,8 @@ begin
     if P^ <> nil then Seen[PlaceOf(P^)] := P^;
     Inc(P);
   end;
-  Obj := Heap;
-  while Obj <> nil do
-  begin
-    if not Obj.FMarked and (Seen[PlaceOf(Obj)] <> nil) then Marker.Trace(Obj);
-    Obj := Obj.FNextInHeap;
-  end;
+  for J := 0 to HeapObjects - 1 do
+    if Seen[PlaceOf(Heap[J])] <> nil then Marker.Trace(Heap[J]);
 end;
 
 { Everything else than objects of the layout counts as used, and what they lead to as well. So this leaves much that
@@ -544,7 +580,7 @@ var
   OldAllocated, OldLimit: SizeInt;
   OldLimitOfAll: PtrUInt;
   Registers: jmp_buf;
-  Obj: TGarbageCollected;
+  I: SizeInt;
 begin
   if (Marker <> nil) or (LayoutClasses = nil) then Exit;
   OldAllocated := Allocated;
@@ -552,12 +588,8 @@ begin
   OldLimitOfAll := LimitOfAll;
   BeginMarking;
   Marker.FNoValues := True;
-  Obj := Heap;
-  while Obj <> nil do
-  begin
-    if not IsOfLayout(Obj) then Marker.Trace(Obj);
-    Obj := Obj.FNextInHeap;
-  end;
+  for I := 0 to HeapObjects - 1 do
+    if not IsOfLayout(Heap[I]) then Marker.Trace(Heap[I]);
   MarkMore;
   { what the registers have is on the stack then }
   setjmp(Registers);

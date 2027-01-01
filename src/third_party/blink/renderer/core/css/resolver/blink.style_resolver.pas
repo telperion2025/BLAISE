@@ -73,6 +73,7 @@ type
     FSettings: PStyleSettings;
     FRuleSets: TVector<TRuleSet>;
     FLayerMap: TCascadeLayerMap;
+    FMerged: TMergedRules;
     FCascade: TStyleCascade;
     FChecker: TSelectorChecker;
     FFilter: TSelectorFilter;
@@ -110,6 +111,8 @@ type
     function IsWonByAnimation(ID: TCSSPropertyID): Boolean;
     property EvaluateContainerQuery: TEvaluateContainerQuery read FEvaluateContainerQuery write
       FEvaluateContainerQuery;
+    { nil, or all RuleSets in one, which has to stay longer than this }
+    property Merged: TMergedRules read FMerged write FMerged;
     { nil, or where styles are kept for others }
     property Cache: TStyleCache read FCache write FCache;
     { are the elements that are asked for now within something that is not shown? }
@@ -289,7 +292,8 @@ begin
     if Rules <> nil then
       Collector.CollectMatchingRules(Rules.RuleSets, Rules.LayerMap, TContainerNode(Root));
   end
-  else if FRuleSets.Size > 0 then Collector.CollectMatchingRules(FRuleSets, FLayerMap, Element.GetDocument);
+  else if FRuleSets.Size > 0 then 
+    Collector.CollectMatchingRules(FRuleSets, FLayerMap, Element.GetDocument, FMerged);
   Collector.SortAndTransferMatchedRules(TCascadeOrigin.kAuthor);
   if (Root is TShadowRoot) and Element.HasAttribute(TQualifiedName(kPartAttr)) then
     { Names given by the attribute "part" can be reached from the trees around by ::part(). }

@@ -126,13 +126,19 @@ end;
 
 function HashOfValue<T>(const Value: T): LongWord;
 type PText = ^UnicodeString; PBytes = ^RawByteString;
+{$push}{$R-}{$Q-}
 begin
-  if GetTypeKind(T) = tkUString then
+  { Objects, pointers and atomic strings, which are most of the keys: one multiplication mixes all bits into the upper
+    half. }
+  if (SizeOf(T) = 8) and not (GetTypeKind(T) in [tkUString, tkAString]) then
+    Result := LongWord(PQWord(@Value)^ * QWord($9E3779B97F4A7C15) shr 32)
+  else if GetTypeKind(T) = tkUString then
     Result := HashOfBytes(Pointer(PText(@Value)^), Length(PText(@Value)^) * 2)
   else if GetTypeKind(T) = tkAString then
     Result := HashOfBytes(Pointer(PBytes(@Value)^), Length(PBytes(@Value)^))
   else Result := HashOfBytes(@Value, SizeOf(T));
 end;
+{$pop}
 
 { --- THashMap --- }
 

@@ -44,6 +44,8 @@ type
     FFontSelector: TCSSFontSelector;
     FCounterStyles: TCounterStyleMap;
     FRuleSets: TVector<TRuleSet>;
+    { all of them in one; nil until somebody asks for it }
+    FMergedRules: TMergedRules;
     FLayerMap: TCascadeLayerMap;
     { of the style sheets that have a title, only those with this one count }
     FPreferredTitle: UnicodeString;
@@ -252,6 +254,7 @@ begin
   Visitor.Trace(FSettings.ParserContext);
   Visitor.Trace(FSettings.InitialStyle);
   TraceVector<TRuleSet>(Visitor, FRuleSets);
+  Visitor.Trace(FMergedRules);
   Visitor.Trace(FStyleCache);
   for Shared in FSharedRules do
   begin
@@ -614,6 +617,7 @@ end;
 procedure TStyleEngine.UpdateActiveStyle;
 begin
   FRuleSets.Clear;
+  FMergedRules := nil;
   FSharedRules.Clear;
   FStyleCache.Clear;
   FFeatures := nil;
@@ -657,8 +661,13 @@ begin
 end;
 
 function TStyleEngine.NewResolver: TStyleResolver;
+const
+  { with fewer sheets it is as quick to look into each }
+  kEnoughSheets = 3;
 begin
+  if (FMergedRules = nil) and (FRuleSets.Size >= kEnoughSheets) then FMergedRules := TMergedRules.Create(FRuleSets);
   Result := TStyleResolver.Create(@FSettings, FRuleSets, FLayerMap);
+  Result.Merged := FMergedRules;
   Result.Cache := FStyleCache;
 end;
 

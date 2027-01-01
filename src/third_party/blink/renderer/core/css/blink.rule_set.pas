@@ -132,6 +132,34 @@ type
     property RuleCount: LongWord read FRuleCount;
   end;
 
+  { The rules of many style sheets as if they were one, so that a class has to be looked up once for an element and not
+    once for each sheet. Pages that are made of components can have hundreds of sheets, and most have nothing for the
+    element. The original has a like thing, which it calls a superruleset. }
+  TMergedRules = class(TGarbageCollected)
+  public type
+    { the lists of all sheets for one name are a chain: Next is the number of the next one, or -1 }
+    TPlaced = record
+      List: TRuleDataList;
+      SheetIndex, Next: LongInt;
+    end;
+    PPlaced = ^TPlaced;
+    { where the chain of a name begins }
+    TChains = THashMap<TAtomicString, LongInt>;
+    PChains = ^TChains;
+  private
+    FRuleSets: TVector<TRuleSet>;
+    FPlaced: TVector<TPlaced>;
+    procedure AddList(var First: LongInt; List: TRuleDataList; SheetIndex: LongInt);
+    procedure AddMap(var Chains: TChains; Map: PRuleMap; SheetIndex: LongInt);
+  public
+    Ids, Classes, Attributes, Tags, UAShadowPseudos: TChains;
+    { -1 if there are none }
+    Links, Roots, Universals: LongInt;
+    constructor Create(const RuleSets: TVector<TRuleSet>);
+    procedure Trace(Visitor: TVisitor); override;
+    function At(Number: LongInt): PPlaced; inline;
+  end;
+
   { what counts in one shadow tree. It is among the parts of its root }
   TScopeRules = class(TScriptWrappable)
   public
@@ -147,6 +175,64 @@ function RulesOfScope(Root: TNode): TScopeRules;
 implementation
 
 uses blink.qualified_name, blink.string_functions;
+
+{ --- TMergedRules }
+
+procedure TMergedRules.AddList(var First: LongInt; List: TRuleDataList; SheetIndex: LongInt);
+var
+  Placed: TPlaced;
+begin
+  if (List = nil) or List.Rules.IsEmpty then Exit;
+  Placed.List := List;
+  Placed.SheetIndex := SheetIndex;
+  Placed.Next := First;
+  First := FPlaced.Size;
+  FPlaced.PushBack(Placed);
+end;
+
+procedure TMergedRules.AddMap(var Chains: TChains; Map: PRuleMap; SheetIndex: LongInt);
+var
+  Entry: TRuleMap.PEntry;
+begin
+  for Entry in Map^ do AddList(Chains.Insert(Entry.Key, -1).StoredValue.Value, Entry.Value, SheetIndex);
+end;
+
+{ What matches is sorted afterwards, which is quick if it is nearly in order already. So the sheets are taken from the
+  last to the first, as each goes to the front of its chain. }
+constructor TMergedRules.Create(const RuleSets: TVector<TRuleSet>);
+var
+  I: LongInt;
+  Rules: TRuleSet;
+begin
+  FRuleSets := RuleSets;
+  Links := -1;
+  Roots := -1;
+  Universals := -1;
+  for I := RuleSets.Size - 1 downto 0 do
+  begin
+    Rules := RuleSets.Peek(I)^;
+    AddMap(Ids, Rules.IdRuleMap, I);
+    AddMap(Classes, Rules.ClassRuleMap, I);
+    AddMap(Attributes, Rules.AttrRuleMap, I);
+    AddMap(Tags, Rules.TagRuleMap, I);
+    AddMap(UAShadowPseudos, Rules.UAShadowPseudoRuleMap, I);
+    AddList(Links, Rules.LinkRules, I);
+    AddList(Roots, Rules.RootRules, I);
+    AddList(Universals, Rules.UniversalRules, I);
+  end;
+end;
+
+{ All lists belong to the sheets. }
+procedure TMergedRules.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  TraceVector<TRuleSet>(Visitor, FRuleSets);
+end;
+
+function TMergedRules.At(Number: LongInt): PPlaced;
+begin
+  Result := FPlaced.Peek(Number);
+end;
 
 { --- TContainerCondition, TRuleDataList }
 
