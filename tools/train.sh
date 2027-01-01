@@ -15,6 +15,6 @@ rm -f "$O"/counting/*.profraw
 echo "Running Speedometer with it ..."
 # each process has a file of its own (%p), which is kept up to date all the time (%c)
 # with a profile of its own, not that of the person
-HOME="$O/counting/home" LLVM_PROFILE_FILE="$O/counting/%p%c.profraw" python3 tools/speedometer.py "$O/counting/blaise" --iterations 2
+HOME="$O/counting/home" LLVM_PROFILE_FILE="$O/counting/%p%c.profraw" python3 tools/speedometer.py --iterations 2 "$O/counting/blaise"
 "$(command -v llvm-profdata || command -v llvm-profdata-18)" merge -sparse -o "$O/blaise.counts" "$O"/counting/*.profraw
 echo "Ready: ./build.sh linux-llvm x86_64 src/chrome/app/blaise.pas"
