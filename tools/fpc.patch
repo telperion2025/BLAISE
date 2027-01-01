@@ -51,153 +51,21 @@ CompilerTest.RecordsWithStrings.
 It also remembers the answers to "is": pages ask the same few questions about
 classes all the time, and that took 6 % of Speedometer.
 
---- a/compiler/x86/aoptx86.pas
-+++ b/compiler/x86/aoptx86.pas
-@@ -4929,7 +4929,11 @@
-                 {  mov reg1, mem1     or     mov mem1, reg1
-                    mov mem2, reg2            mov reg2, mem2}
-               begin
--                if OpsEqual(taicpu(hp1).oper[1]^,taicpu(p).oper[0]^) then
-+                if OpsEqual(taicpu(hp1).oper[1]^,taicpu(p).oper[0]^) and
-+                  { mov 16(reg1),reg1; mov reg1,16(reg1) are two places in memory }
-+                  not((taicpu(p).oper[0]^.typ=top_ref) and
-+                    (taicpu(p).oper[1]^.typ=top_reg) and
-+                    RegInRef(taicpu(p).oper[1]^.reg,taicpu(p).oper[0]^.ref^)) then
-                   { mov reg1, mem1     or     mov mem1, reg1
-                     mov mem2, reg1            mov reg2, mem1}
-                   begin
---- a/compiler/nadd.pas
-+++ b/compiler/nadd.pas
-@@ -441,7 +441,7 @@
- 
-           if noder.left.nodetype=ordconstn then
-             begin
--              swapl:=true;
-+              swapr:=true;
-               cr:=tordconstnode(noder.left).value;
-               valuer:=noder.right;
-             end
---- a/compiler/symdef.pas
-+++ b/compiler/symdef.pas
-@@ -6567,7 +6567,10 @@
-           if tsym(parast.SymList[i]).typ=paravarsym then
-             begin
-               p:=tparavarsym(parast.SymList[i]);
--              if not p.is_used then
-+              { the caller leaves out an unused $parentfp only if it knows the routine:
-+                not for a procvar, nor before the routine has been implemented }
-+              if (side=callerside) and paramanager.can_opt_unused_para(p) or
-+                 (side<>callerside) and not p.is_used then
-                 continue;
-               { check if no parameter is located on the stack }
-               if (is_open_array(p.vardef) or
---- a/compiler/opttail.pas
-+++ b/compiler/opttail.pas
-@@ -49,6 +49,60 @@
-       end;
- 
- 
-+    function is_passed_by_address(para : tparavarsym;p : tprocdef) : boolean;
-+      begin
-+        result:=(para.varspez in [vs_var,vs_constref]) or
-+          ((para.varspez=vs_const) and
-+          paramanager.push_addr_param(para.varspez,para.vardef,p.proccalloption)) or
-+          ((para.varspez=vs_value) and is_open_array(para.vardef));
-+      end;
-+
-+
-+    { is n, or may it be, something in the stack frame of p? }
-+    function is_in_own_frame(n : tnode;p : tprocdef) : boolean;
-+      begin
-+        result:=true;
-+        while assigned(n) do
-+          case n.nodetype of
-+            subscriptn:
-+              begin
-+                if is_implicit_pointer_object_type(tsubscriptnode(n).left.resultdef) then
-+                  exit(false);
-+                n:=tsubscriptnode(n).left;
-+              end;
-+            vecn:
-+              begin
-+                if (tvecnode(n).left.resultdef.typ<>arraydef) or
-+                   is_dynamic_array(tvecnode(n).left.resultdef) then
-+                  exit;
-+                n:=tvecnode(n).left;
-+              end;
-+            derefn:
-+              exit(false);
-+            loadn:
-+              case tloadnode(n).symtableentry.typ of
-+                staticvarsym:
-+                  exit(false);
-+                paravarsym:
-+                  exit(not is_passed_by_address(tparavarsym(tloadnode(n).symtableentry),p));
-+                else
-+                  exit;
-+              end;
-+            else
-+              exit;
-+          end;
-+      end;
-+
-+
-+    function is_address_in_own_frame(var n: tnode; arg: pointer): foreachnoderesult;
-+      begin
-+        if (n.nodetype=addrn) and is_in_own_frame(taddrnode(n).left,tprocdef(arg)) then
-+          result:=fen_norecurse_true
-+        else
-+          result:=fen_false;
-+      end;
-+
-+
-     procedure do_opttail(var n : tnode;p : tprocdef);
- 
-       var
-@@ -76,6 +130,22 @@
-               end;
-           end;
- 
-+        { the jump keeps the stack frame, so what a parameter refers to may not be
-+          in it: the next round would change it }
-+        function has_paras_in_own_frame(call: tcallnode): boolean;
-+          var
-+            n: tcallparanode;
-+          begin
-+            n:=tcallparanode(call.left);
-+            result:=false;
-+            while assigned(n) and not(result) do
-+              begin
-+                result:=(is_passed_by_address(n.parasym,p) and is_in_own_frame(n.left,p)) or
-+                  foreachnodestatic(n.left,@is_address_in_own_frame,p);
-+                n:=tcallparanode(n.right);
-+              end;
-+          end;
-+
-         function is_optimizable_recursivecall(n : tnode) : boolean;
-           begin
-             result:=
-@@ -83,6 +153,7 @@
-               (tcallnode(n).procdefinition=p) and
-               (not assigned(tcallnode(n).methodpointer)) and
-               (not has_copyback_paras(tcallnode(n))) and
-+              (not has_paras_in_own_frame(tcallnode(n))) and
-               { the cleanup is skipped by the jump, so it may only release
-                 temps, but not e.g. the copy of a value parameter made by
-                 the caller }
-@@ -160,11 +231,7 @@
-                             addstatement(calcstatements,paranode.fparainit);
-                             paranode.fparainit:=nil;
-                           end;
--                        useaddr:=(paranode.parasym.varspez in [vs_var,vs_constref]) or
--                          ((paranode.parasym.varspez=vs_const) and
--                          paramanager.push_addr_param(paranode.parasym.varspez,paranode.parasym.vardef,p.proccalloption)) or
--                          ((paranode.parasym.varspez=vs_value) and
--                          is_open_array(paranode.parasym.vardef));
-+                        useaddr:=is_passed_by_address(paranode.parasym,p);
-                         if useaddr then
-                           begin
-                             tempnode:=ctempcreatenode.create(voidpointertype,voidpointertype.size,tt_persistent,true);
+On Intel processors with 64 bits Extended is now the same as Double, as it is on
+Windows and on ARM. Free Pascal calculated "A * B + C" with three numbers of the
+type Double in the old x87 unit otherwise (in Delphi mode, with $EXCESSPRECISION
+ON, its default). That is slow, and the last digit could be another one than on
+all other processors. Speedometer gained 7 %.
+
+The rest is for programs that are compiled through LLVM (tools/setup.sh llvm).
+With link time optimisation the routines in assembler of all units get into one
+file, where the names of their labels were no longer unique, and the addresses
+for the debugger could not be worked out. "x * x" with an inlined function for x
+ended in an internal error. Abs(-0.0) was -0.0. And calculating with fractions
+took the way for programs that change how numbers are rounded, or that wait for
+exceptions; now only those take it that ask for it with $IEEEERRORS ON. That way
+kept LLVM from optimising such code at all.
+
 --- a/compiler/aarch64/aoptcpu.pas
 +++ b/compiler/aarch64/aoptcpu.pas
 @@ -1799,6 +1799,29 @@
@@ -240,6 +108,79 @@ classes all the time, and that took 6 % of Speedometer.
              begin
                 bitval:=BsfQWord(qword(taicpu(p).oper[1]^.val));
                 case taicpu(hp1).condition of
+--- a/compiler/aasmbase.pas
++++ b/compiler/aasmbase.pas
+@@ -249,6 +249,10 @@
+          function getaltcopy(AList:TFPHashObjectList;altnr: longint): TAsmSymbol; override;
+        end;
+ 
++    var
++      { with link time optimisation the assembler code of all modules is put into one file }
++      asmlabelsuffix : TSymStr;
++
+     function create_smartlink_sections:boolean;inline;
+     function create_smartlink_library:boolean;inline;
+     function create_smartlink:boolean;inline;
+@@ -438,7 +442,11 @@
+           else
+             asmtyp:=AT_LABEL;
+         end;
++{$ifdef llvm}
++        inherited Create(AList,prefix+asmlabeltypeprefix[ltyp]+tostr(nr)+'_'+asmlabelsuffix,AB_LOCAL,asmtyp);
++{$else}
+         inherited Create(AList,prefix+asmlabeltypeprefix[ltyp]+tostr(nr),AB_LOCAL,asmtyp);
++{$endif}
+         labelnr:=nr;
+         labeltype:=ltyp;
+         is_set:=false;
+--- a/compiler/aasmdata.pas
++++ b/compiler/aasmdata.pas
+@@ -698,6 +698,7 @@
+ 
+     procedure TAsmData.getlabel(out l : TAsmLabel;alt:TAsmLabeltype);
+       begin
++        asmlabelsuffix:=name^;
+         if (target_info.system in (systems_linux + systems_bsd + systems_android)) and
+            { the next condition was
+              (cs_create_smart in current_settings.moduleswitches) and
+@@ -713,6 +714,7 @@
+ 
+     procedure TAsmData.getjumplabel(out l : TAsmLabel);
+       begin
++        asmlabelsuffix:=name^;
+         l:=TAsmLabel.createlocal(AsmSymbolDict,FNextLabelNr[alt_jump],alt_jump);
+         inc(FNextLabelNr[alt_jump]);
+       end;
+@@ -740,6 +742,7 @@
+ 
+     procedure TAsmData.getlocaldatalabel(out l: TAsmLabel);
+       begin
++        asmlabelsuffix:=name^;
+         l:=TAsmLabel.createlocal(AsmSymbolDict,FNextLabelNr[alt_data],alt_data);
+         inc(FNextLabelNr[alt_data]);
+       end;
+@@ -756,6 +759,7 @@
+ 
+     procedure TAsmData.getaddrlabel(out l : TAsmLabel);
+       begin
++        asmlabelsuffix:=name^;
+         l:=TAsmLabel.createlocal(AsmSymbolDict,FNextLabelNr[alt_addr],alt_addr);
+         inc(FNextLabelNr[alt_addr]);
+       end;
+--- a/compiler/cfidwarf.pas
++++ b/compiler/cfidwarf.pas
+@@ -246,6 +246,11 @@
+             and during linking it can be omitted or not, based on the debug
+             settings. }
+           datatype:=dt_debug;
++{$ifdef llvm}
++        { LLVM makes this itself for its own code. What is written here is for routines in assembler only, and with link time
++          optimisation the assembler refuses it: it reads .eh_frame before the labels that it speaks of }
++        datatype:=dt_none;
++{$endif llvm}
+       end;
+ 
+ {****************************************************************************
 --- a/compiler/defutil.pas
 +++ b/compiler/defutil.pas
 @@ -132,6 +132,23 @@
@@ -352,9 +293,49 @@ classes all the time, and that took 6 % of Speedometer.
      function is_rtti_managed_type(def: tdef): boolean;
        begin
          result:=def.needs_inittable and not (
+--- a/compiler/entfile.pas
++++ b/compiler/entfile.pas
+@@ -1457,7 +1457,7 @@
+   d : entryreal;
+   hd : double;
+ begin
+-  if target_info.system=system_x86_64_win64 then
++  if target_info.system in systems_x86_64_double then
+     begin
+       hd:=getrealsize(sizeof(hd));
+       getreal:=hd;
+@@ -1481,7 +1481,7 @@
+ 
+ function tentryfile.getrealbytesize:byte;
+ begin
+-  if target_info.system=system_x86_64_win64 then
++  if target_info.system in systems_x86_64_double then
+     getrealbytesize:=sizeof(double)
+ {$ifndef FPC_HAS_TYPE_EXTENDED}
+ {$ifdef FPC_SOFT_FPUX80}
+@@ -1982,7 +1982,7 @@
+ {$endif FPC_SOFT_FFPUX80}
+ {$endif ndef FPC_HAS_TYPE_EXTENDED}
+ begin
+-  if target_info.system=system_x86_64_win64 then
++  if target_info.system in systems_x86_64_double then
+     begin
+ {$ifdef DEBUG_PPU}
+       ppu_log('putreal,size='+tostr(sizeof(hd)));
 --- a/compiler/hlcgobj.pas
 +++ b/compiler/hlcgobj.pas
-@@ -3785,13 +3785,30 @@
+@@ -2818,6 +2818,10 @@
+       case loc.loc of
+         LOC_REFERENCE, LOC_CREFERENCE:
+           a_loadfpu_ref_reg(list,fromsize,tosize,loc.reference,reg);
++{$ifdef llvm}
++        { all registers of LLVM are of one kind }
++        LOC_MMREGISTER, LOC_CMMREGISTER,
++{$endif}
+         LOC_FPUREGISTER, LOC_CFPUREGISTER:
+           a_loadfpu_reg_reg(list,fromsize,tosize,loc.register,reg);
+         else
+@@ -3785,13 +3789,30 @@
        cgpara1.done;
      end;
  
@@ -385,7 +366,7 @@ classes all the time, and that took 6 % of Speedometer.
         cgpara1.init;
         cgpara2.init;
         if is_interfacecom_or_dispinterface(t) then
-@@ -3852,7 +3869,17 @@
+@@ -3852,7 +3873,17 @@
         href : treference;
         cgpara1,cgpara2 : TCGPara;
         pd : tprocdef;
@@ -403,15 +384,16 @@ classes all the time, and that took 6 % of Speedometer.
         cgpara1.init;
         cgpara2.init;
         if is_ansistring(t) or
-@@ -3901,7 +3928,44 @@
+@@ -3901,7 +3932,44 @@
         cgpara1,cgpara2 : TCGPara;
         pd : tprocdef;
         decrfunc : string;
+-    begin
 +       fields : tplainmanagedfields;
 +       i,count : longint;
 +       has_dynarray : boolean;
 +       needed,done : tasmlabel;
-     begin
++    begin
 +      { Most temporary records have been emptied or were never used when they are
 +        finalized, so it is worth to look before anything is called. }
 +      count:=get_plain_managed_fields(t,3,fields);
@@ -448,7 +430,7 @@ classes all the time, and that took 6 % of Speedometer.
        if is_interfacecom_or_dispinterface(t) then
          decrfunc:='fpc_intf_decr_ref'
        else if is_ansistring(t) then
-@@ -3942,6 +4006,8 @@
+@@ -3942,6 +4010,8 @@
            g_call_system_proc(list,pd,[@cgpara1,@cgpara2],nil).resetiftemp;
            cgpara1.done;
            cgpara2.done;
@@ -457,6 +439,277 @@ classes all the time, and that took 6 % of Speedometer.
            exit;
          end;
        pd:=search_system_proc(decrfunc);
+--- a/compiler/llvm/agllvm.pas
++++ b/compiler/llvm/agllvm.pas
+@@ -123,7 +123,7 @@
+       objcasm,
+       aasmcnst,symconst,symdef,symtable,
+       llvmbase,itllvm,llvmdef,
+-      cgbase,cgutils,cpubase,cpuinfo,triplet,llvminfo;
++      cgbase,cgutils,cpubase,cpuinfo,triplet,llvminfo,llvmfeatures;
+ 
+     const
+       line_length = 70;
+@@ -1054,7 +1054,8 @@
+           else
+             writer.AsmWrite(' "null-pointer-is-valid"="true"');
+           if not(pio_fastmath in pd.implprocoptions) then
+-            writer.AsmWrite(' strictfp');
++            if not llvm_plain_fpu then
++              writer.AsmWrite(' strictfp');
+           if cs_sanitize_address in current_settings.moduleswitches then
+             writer.AsmWrite(' sanitize_address');
+           if po_assembler in pd.procoptions then
+--- a/compiler/llvm/hlcgllvm.pas
++++ b/compiler/llvm/hlcgllvm.pas
+@@ -176,7 +176,7 @@
+     verbose,cutils,globals,fmodule,constexp,systems,
+     defutil,llvmdef,llvmsym,
+     aasmtai,aasmcpu,
+-    aasmllvm,aasmllvmmetadata,llvmbase,llvminfo,tgllvm,
++    aasmllvm,aasmllvmmetadata,llvmbase,llvminfo,llvmfeatures,tgllvm,
+     symtable,symllvm,
+     paramgr,
+     pass_2,procinfo,llvmpi,cpuinfo,cgobj,cgllvm,cghlcpu,
+@@ -1516,7 +1516,7 @@
+       intrinsic: TIDString;
+     begin
+       op:=llvmconvop(fromsize,tosize,true);
+-      if (cs_opt_fastmath in current_settings.optimizerswitches) or
++      if llvm_plain_fpu or
+          not(llvmflag_constrained_fptrunc_fpext in llvmversion_properties[current_settings.llvmversion]) or
+          not(op in [la_fptrunc,la_fpext]) then
+         list.concat(taillvm.op_reg_size_reg_size(op,reg2,fromsize,reg1,tosize))
+--- a/compiler/llvm/llvmfeatures.pas
++++ b/compiler/llvm/llvmfeatures.pas
+@@ -27,12 +27,23 @@
+ 
+ function llvm_constrained_si64tofp_support: boolean;
+ 
++{ Whether plain instructions are used for floating point. LLVM takes for granted that they round to the nearest and that
++  nobody asks for exceptions, but keeps to IEEE 754 otherwise. That does for everybody who has not asked for exact
++  exceptions, with $IEEEERRORS ON. The intrinsics for the other case keep LLVM from optimising nearly everything }
++function llvm_plain_fpu: boolean;
++
+ implementation
+ 
+ uses
+-  globals,
++  globtype,globals,
+   llvminfo;
+ 
++function llvm_plain_fpu: boolean;
++  begin
++    result:=(cs_opt_fastmath in current_settings.optimizerswitches) or
++            not(cs_ieee_errors in current_settings.localswitches);
++  end;
++
+ function llvm_constrained_si64tofp_support: boolean;
+   begin
+ {$if defined(i386) or defined(x86_64)}
+--- a/compiler/llvm/nllvmadd.pas
++++ b/compiler/llvm/nllvmadd.pas
+@@ -51,7 +51,7 @@
+        verbose,globtype,globals,cutils,
+        aasmdata,
+        symconst,symtype,symdef,defutil,
+-       llvmbase,aasmllvm,aasmllvmmetadata,
++       llvmbase,aasmllvm,aasmllvmmetadata,llvmfeatures,
+        cgbase,cgutils,pass_1,
+        hlcgobj,
+        nadd,ncal,ncnv,ncon
+@@ -68,7 +68,7 @@
+       result:=inherited pass_1;
+       if not assigned(result) and
+          is_fpu(left.resultdef) and
+-         not(cs_opt_fastmath in current_settings.optimizerswitches) then
++         not llvm_plain_fpu then
+         begin
+           case nodetype of
+             addn:
+--- a/compiler/llvm/nllvmcnv.pas
++++ b/compiler/llvm/nllvmcnv.pas
+@@ -120,7 +120,8 @@
+   var
+     exceptmode: ansistring;
+   begin
+-    if (llvmflag_constrained_fptoi_itofp in llvmversion_properties[current_settings.llvmversion]) and
++    if not llvm_plain_fpu and
++       (llvmflag_constrained_fptoi_itofp in llvmversion_properties[current_settings.llvmversion]) and
+        { these are converted to 80 bits first in any case }
+        not(tfloatdef(resultdef).floattype in [s64currency,s64comp]) and
+        { no actual int -> floating point conversion }
+--- a/compiler/llvm/nllvminl.pas
++++ b/compiler/llvm/nllvminl.pas
+@@ -40,6 +40,7 @@
+         function first_fma: tnode; override;
+         function first_sqr_real: tnode; override;
+         function first_sqrt_real: tnode; override;
++        function first_round_real: tnode; override;
+         function first_trunc_real: tnode; override;
+         function first_popcnt: tnode; override;
+        public
+@@ -61,7 +62,7 @@
+        pass_2,
+        cgbase,cgutils,tgobj,hlcgobj,
+        cpubase,
+-       llvmbase,aasmllvm,aasmllvmmetadata;
++       llvmbase,aasmllvm,aasmllvmmetadata,llvmdef,llvmfeatures;
+ 
+      procedure tllvminlinenode.maybe_remove_round_trunc_typeconv;
+        var
+@@ -103,51 +104,10 @@
+       the intrinsics itself late in the optimization pipeline." }
+ 
+     function tllvminlinenode.first_abs_real: tnode;
+-      var
+-        lefttemp,
+-        resulttemp: ttempcreatenode;
+-        stat: tstatementnode;
+       begin
+-        result:=internalstatements(stat);
+-        lefttemp:=ctempcreatenode.create(left.resultdef,left.resultdef.size,tt_persistent,true);
+-        { assigned twice -> will be spilled if put in register }
+-        resulttemp:=ctempcreatenode.create(resultdef,resultdef.size,tt_persistent,false);
+-
+-        addstatement(stat,lefttemp);
+-        addstatement(stat,resulttemp);
+-
+-        { lefttemp:=left }
+-        addstatement(stat,
+-          cassignmentnode.create(ctemprefnode.create(lefttemp),left)
+-        );
+-
+-        { if lefttemp>=0 then
+-            resulttemp:=lefttemp
+-          else
+-            resulttemp:=-lefttemp
+-        }
+-        addstatement(stat,
+-          cifnode.create(
+-            caddnode.create(
+-              gten,
+-              ctemprefnode.create(lefttemp),
+-              crealconstnode.create(0.0,left.resultdef)
+-            ),
+-            cassignmentnode.create(
+-              ctemprefnode.create(resulttemp),
+-              ctemprefnode.create(lefttemp)
+-            ),
+-            cassignmentnode.create(
+-              ctemprefnode.create(resulttemp),
+-              cunaryminusnode.create(ctemprefnode.create(lefttemp))
+-            )
+-          )
+-        );
+-        addstatement(stat,ctempdeletenode.create(lefttemp));
+-        addstatement(stat,ctempdeletenode.create_normal_temp(resulttemp));
+-        { return resulttemp }
+-        addstatement(stat,ctemprefnode.create(resulttemp));
+-        { reused }
++        { only takes the sign away, so that abs(-0.0) is 0.0 }
++        result:=ccallnode.createintern('llvm_fabs'+llvmfloatintrinsicsuffix(tfloatdef(left.resultdef)),
++          ccallparanode.create(left,nil));
+         left:=nil;
+       end;
+ 
+@@ -223,7 +183,7 @@
+         exceptmode: ansistring;
+         procname: string[40];
+       begin
+-        if cs_opt_fastmath in current_settings.optimizerswitches then
++        if llvm_plain_fpu then
+           begin
+             case inlinenumber of
+               in_fma_single:
+@@ -280,7 +240,7 @@
+       begin
+         if left.resultdef.typ<>floatdef then
+           internalerror(2018121601);
+-        if cs_opt_fastmath in current_settings.optimizerswitches then
++        if llvm_plain_fpu then
+           begin
+             case tfloatdef(left.resultdef).floattype of
+               s32real:
+@@ -321,6 +281,8 @@
+ 
+ 
+     function tllvminlinenode.first_trunc_real: tnode;
++      var
++        exceptmode: ansistring;
+       begin
+         { fptosi is undefined if the value is out of range -> only generate
+           in cast of fastmath }
+@@ -331,9 +293,43 @@
+             result:=nil;
+           end
+         else
++          begin
++            maybe_remove_round_trunc_typeconv;
++            { "constrained" keeps LLVM from drawing conclusions from the value being within the range. So a value outside of
++              it gives what the instruction of the processor gives, as without LLVM }
++            if (left.resultdef.typ=floatdef) and
++               (tfloatdef(left.resultdef).floattype in [s32real,s64real]) then
++              begin
++                exceptmode:='fpexcept.maytrap';
++                result:=ctypeconvnode.create(ccallnode.createintern('llvm_experimental_constrained_fptosi_i64'+
++                    llvmfloatintrinsicsuffix(tfloatdef(left.resultdef)),
++                  ccallparanode.create(cstringconstnode.createpchar(ansistring2pchar(exceptmode),length(exceptmode),llvm_metadatatype),
++                    ccallparanode.create(left,nil)
++                  )
++                ),resultdef);
++                left:=nil;
++              end
++            else
++              result:=inherited;
++          end;
++      end;
++
++
++    function tllvminlinenode.first_round_real: tnode;
++      begin
++        maybe_remove_round_trunc_typeconv;
++        if (left.resultdef.typ=floatdef) and
++           (tfloatdef(left.resultdef).floattype in [s32real,s64real]) then
++          begin
++            result:=ctypeconvnode.create(ccallnode.createintern('llvm_lrint_i64'+
++              llvmfloatintrinsicsuffix(tfloatdef(left.resultdef)),ccallparanode.create(left,nil)),resultdef);
++            left:=nil;
++          end
++        else
+           result:=inherited;
+       end;
+ 
++
+     function tllvminlinenode.first_popcnt: tnode;
+       begin
+         result:=ctypeconvnode.create(ccallnode.createintern('LLVM_CTPOP', ccallparanode.create(left,nil)),resultdef);
+@@ -412,8 +408,12 @@
+     procedure tllvminlinenode.second_sqr_real;
+       begin
+         secondpass(left);
+-        location.loc:=expectloc;
+-        if expectloc=LOC_MMREGISTER then
++        { "x*x" becomes "sqr(x)" also after the first pass, if x is an inlined function. Then there is no expectloc }
++        if use_vectorfpu(left.resultdef) then
++          location_reset(location,LOC_MMREGISTER,def_cgsize(resultdef))
++        else
++          location_reset(location,LOC_FPUREGISTER,def_cgsize(resultdef));
++        if location.loc=LOC_MMREGISTER then
+           begin
+             hlcg.location_force_mmregscalar(current_asmdata.CurrAsmList,left.location,left.resultdef,true);
+             location.register:=hlcg.getmmregister(current_asmdata.CurrAsmList,resultdef);
+--- a/compiler/nadd.pas
++++ b/compiler/nadd.pas
+@@ -441,7 +441,7 @@
+ 
+           if noder.left.nodetype=ordconstn then
+             begin
+-              swapl:=true;
++              swapr:=true;
+               cr:=tordconstnode(noder.left).value;
+               valuer:=noder.right;
+             end
 --- a/compiler/ngenutil.pas
 +++ b/compiler/ngenutil.pas
 @@ -239,7 +239,22 @@
@@ -611,7 +864,7 @@ classes all the time, and that took 6 % of Speedometer.
 +
 +      begin
 +        result:=nil;
-+{$if defined(cpu64bitaddr) and not defined(llvm) and not defined(wasm)}
++{$if defined(cpu64bitaddr) and not defined(wasm)}
 +        count:=get_plain_managed_fields(left.resultdef,4,fields);
 +        size:=left.resultdef.size;
 +        plainsize:=size-count*sizeof(pint);
@@ -678,95 +931,204 @@ classes all the time, and that took 6 % of Speedometer.
             hp:=ccallparanode.create(caddrnode.create_internal(
                    crttinode.create(tstoreddef(left.resultdef),initrtti,rdt_normal)),
                 ccallparanode.create(ctypeconvnode.create_internal(
---- a/rtl/inc/objpas.inc
-+++ b/rtl/inc/objpas.inc
-@@ -36,11 +36,75 @@
- ****************************************************************************}
- 
-     { the reverse order of the parameters make code generation easier }
-+{$ifdef cpu64}
-+    { The answers to the questions "is an object of this class one of that class" that came last. A program asks the
-+      same few over and over, and following the parents reads memory in two places for each of them.
-+      An answer is one QWord: how far both classes are from TObject, 32 bits each, and the answer in the lowest bit,
-+      which is free as the addresses are multiples of 8. So threads can use the table without a lock. }
-+    const
-+      IsAnswerBits = 10;
-+      { half of what 32 bits can tell, as classes are on both sides of TObject }
-+      IsAnswerMiddle = PtrUInt($80000000);
-+    var
-+      IsAnswers : array[0..1 shl IsAnswerBits-1] of qword;
-+
-+    function fpc_do_is(aclass : tclass;aobject : tobject) : boolean;[public,alias: 'FPC_DO_IS']; compilerproc;
-+      var
-+        vmt : pvmt;
-+        parent : ppvmt;
-+        a,b : ptruint;
-+        key,entry : qword;
-+        index : longint;
-+      begin
-+        if not assigned(aobject) then
-+          exit(false);
-+        vmt:=pvmt(pointer(aobject)^);
-+        if vmt=pvmt(aclass) then
-+          exit(true);
-+        if not assigned(aclass) then
-+          exit(false);
-+        a:=ptruint(vmt)-ptruint(tobject)+IsAnswerMiddle;
-+        b:=ptruint(aclass)-ptruint(tobject)+IsAnswerMiddle;
-+        { a class of another library may be too far away }
-+        if (a or b)<=high(longword) then
-+          begin
-+            key:=qword(a) shl 32 or b;
-+            index:=dword(dword(a+b*5)*dword($9E3779B1)) shr (32-IsAnswerBits);
-+            entry:=IsAnswers[index] xor key;
-+            if entry<=1 then
-+              exit(entry<>0);
-+          end
-+        else
-+          index:=-1;
-+        fpc_do_is:=false;
-+        repeat
-+          parent:=vmt^.vparentref;
-+          if parent=nil then
-+            break;
-+          vmt:=parent^;
-+          if vmt=pvmt(aclass) then
-+            fpc_do_is:=true;
-+        until fpc_do_is or (vmt=nil);
-+        if index>=0 then
-+          IsAnswers[index]:=key or ord(fpc_do_is);
-+      end;
-+{$else cpu64}
-     function fpc_do_is(aclass : tclass;aobject : tobject) : boolean;[public,alias: 'FPC_DO_IS']; compilerproc;
-+      var
-+        vmt : pvmt;
-       begin
--         fpc_do_is:=assigned(aobject) and assigned(aclass) and
--           aobject.inheritsfrom(aclass);
-+        fpc_do_is:=false;
-+        if not assigned(aobject) or not assigned(aclass) then
-+          exit;
-+        { the same as inheritsfrom, without a second call }
-+        vmt:=pvmt(pointer(aobject)^);
-+        repeat
-+          if vmt=pvmt(aclass) then
-+            exit(true);
-+          vmt:=vmt^.vparent;
-+        until vmt=nil;
+--- a/compiler/options.pas
++++ b/compiler/options.pas
+@@ -4651,7 +4651,7 @@
+          def_system_macro('FPC_HAS_TYPE_FLOAT128'); }
+       {$ifndef FPC_SUPPORT_X87_TYPES_ON_WIN64}
+         { normally, win64 doesn't support the legacy fpu }
+-        if target_info.system=system_x86_64_win64 then
++        if target_info.system in systems_x86_64_double then
+           begin
+             def_system_macro('FPC_CURRENCY_IS_INT64');
+             def_system_macro('FPC_COMP_IS_INT64');
+@@ -5860,7 +5860,7 @@
+ {$ifdef x86_64}
+ {$ifndef FPC_SUPPORT_X87_TYPES_ON_WIN64}
+       { normally, win64 doesn't support the legacy fpu }
+-      if target_info.system=system_x86_64_win64 then
++      if target_info.system in systems_x86_64_double then
+         undef_system_macro('FPC_HAS_TYPE_EXTENDED')
+       else
+ {$endif FPC_SUPPORT_X87_TYPES_ON_WIN64}
+--- a/compiler/opttail.pas
++++ b/compiler/opttail.pas
+@@ -49,6 +49,60 @@
        end;
-+{$endif cpu64}
  
- type
-   TCastErrorFromMode = (CastErrorFromNA, CastErrorFromClass, CastErrorFromExternalInterface);
-@@ -68,7 +132,7 @@
-     { the reverse order of the parameters make code generation easier }
-     function fpc_do_as(aclass : tclass;aobject : tobject): tobject;[public,alias: 'FPC_DO_AS']; compilerproc;
+ 
++    function is_passed_by_address(para : tparavarsym;p : tprocdef) : boolean;
++      begin
++        result:=(para.varspez in [vs_var,vs_constref]) or
++          ((para.varspez=vs_const) and
++          paramanager.push_addr_param(para.varspez,para.vardef,p.proccalloption)) or
++          ((para.varspez=vs_value) and is_open_array(para.vardef));
++      end;
++
++
++    { is n, or may it be, something in the stack frame of p? }
++    function is_in_own_frame(n : tnode;p : tprocdef) : boolean;
++      begin
++        result:=true;
++        while assigned(n) do
++          case n.nodetype of
++            subscriptn:
++              begin
++                if is_implicit_pointer_object_type(tsubscriptnode(n).left.resultdef) then
++                  exit(false);
++                n:=tsubscriptnode(n).left;
++              end;
++            vecn:
++              begin
++                if (tvecnode(n).left.resultdef.typ<>arraydef) or
++                   is_dynamic_array(tvecnode(n).left.resultdef) then
++                  exit;
++                n:=tvecnode(n).left;
++              end;
++            derefn:
++              exit(false);
++            loadn:
++              case tloadnode(n).symtableentry.typ of
++                staticvarsym:
++                  exit(false);
++                paravarsym:
++                  exit(not is_passed_by_address(tparavarsym(tloadnode(n).symtableentry),p));
++                else
++                  exit;
++              end;
++            else
++              exit;
++          end;
++      end;
++
++
++    function is_address_in_own_frame(var n: tnode; arg: pointer): foreachnoderesult;
++      begin
++        if (n.nodetype=addrn) and is_in_own_frame(taddrnode(n).left,tprocdef(arg)) then
++          result:=fen_norecurse_true
++        else
++          result:=fen_false;
++      end;
++
++
+     procedure do_opttail(var n : tnode;p : tprocdef);
+ 
+       var
+@@ -76,6 +130,22 @@
+               end;
+           end;
+ 
++        { the jump keeps the stack frame, so what a parameter refers to may not be
++          in it: the next round would change it }
++        function has_paras_in_own_frame(call: tcallnode): boolean;
++          var
++            n: tcallparanode;
++          begin
++            n:=tcallparanode(call.left);
++            result:=false;
++            while assigned(n) and not(result) do
++              begin
++                result:=(is_passed_by_address(n.parasym,p) and is_in_own_frame(n.left,p)) or
++                  foreachnodestatic(n.left,@is_address_in_own_frame,p);
++                n:=tcallparanode(n.right);
++              end;
++          end;
++
+         function is_optimizable_recursivecall(n : tnode) : boolean;
+           begin
+             result:=
+@@ -83,6 +153,7 @@
+               (tcallnode(n).procdefinition=p) and
+               (not assigned(tcallnode(n).methodpointer)) and
+               (not has_copyback_paras(tcallnode(n))) and
++              (not has_paras_in_own_frame(tcallnode(n))) and
+               { the cleanup is skipped by the jump, so it may only release
+                 temps, but not e.g. the copy of a value parameter made by
+                 the caller }
+@@ -160,11 +231,7 @@
+                             addstatement(calcstatements,paranode.fparainit);
+                             paranode.fparainit:=nil;
+                           end;
+-                        useaddr:=(paranode.parasym.varspez in [vs_var,vs_constref]) or
+-                          ((paranode.parasym.varspez=vs_const) and
+-                          paramanager.push_addr_param(paranode.parasym.varspez,paranode.parasym.vardef,p.proccalloption)) or
+-                          ((paranode.parasym.varspez=vs_value) and
+-                          is_open_array(paranode.parasym.vardef));
++                        useaddr:=is_passed_by_address(paranode.parasym,p);
+                         if useaddr then
+                           begin
+                             tempnode:=ctempcreatenode.create(voidpointertype,voidpointertype.size,tt_persistent,true);
+--- a/compiler/psystem.pas
++++ b/compiler/psystem.pas
+@@ -325,7 +325,7 @@
+  {$ifdef x86}
+         create_fpu_types;
+ {$ifndef FPC_SUPPORT_X87_TYPES_ON_WIN64}
+-        if target_info.system=system_x86_64_win64 then
++        if target_info.system in systems_x86_64_double then
+           begin
+             s64currencytype:=corddef.create(scurrency,low(int64),high(int64),true);
+             pbestrealtype:=@s64floattype;
+@@ -495,7 +495,7 @@
+           end;
+ {$ifdef x86}
+ {$ifndef FPC_SUPPORT_X87_TYPES_ON_WIN64}
+-        if target_info.system<>system_x86_64_win64 then
++        if not(target_info.system in systems_x86_64_double) then
+ {$endif FPC_SUPPORT_X87_TYPES_ON_WIN64}
+           addtype('Comp',cfloatdef.create(s64comp,true));
+ {$endif x86}
+@@ -716,7 +716,7 @@
+         pvmt_name : shortstring;
        begin
--         if assigned(aobject) and not(aobject.inheritsfrom(aclass)) then
-+         if assigned(aobject) and not(aobject is aclass) then
-            begin
-            CastError.From.Mode:=CastErrorFromClass;
-            CastError.From._Class:=aObject.ClassType;
+ {$ifndef FPC_SUPPORT_X87_TYPES_ON_WIN64}
+-        if target_info.system=system_x86_64_win64 then
++        if target_info.system in systems_x86_64_double then
+           pbestrealtype:=@s64floattype;
+ {$endif FPC_SUPPORT_X87_TYPES_ON_WIN64}
+ 
+--- a/compiler/symdef.pas
++++ b/compiler/symdef.pas
+@@ -6567,7 +6567,10 @@
+           if tsym(parast.SymList[i]).typ=paravarsym then
+             begin
+               p:=tparavarsym(parast.SymList[i]);
+-              if not p.is_used then
++              { the caller leaves out an unused $parentfp only if it knows the routine:
++                not for a procvar, nor before the routine has been implemented }
++              if (side=callerside) and paramanager.can_opt_unused_para(p) or
++                 (side<>callerside) and not p.is_used then
+                 continue;
+               { check if no parameter is located on the stack }
+               if (is_open_array(p.vardef) or
+--- a/compiler/systems.pas
++++ b/compiler/systems.pas
+@@ -495,6 +495,10 @@
+ 
+        systems_support_uf2 = [system_arm_embedded,system_avr_embedded,system_mipsel_embedded,system_xtensa_embedded];
+ 
++       { systems for 64-bit Intel on which Extended is the same as Double. Then nothing is calculated by the x87, which is slow
++         and gives other results than all other processors }
++       systems_x86_64_double = [system_x86_64_win64,system_x86_64_linux,system_x86_64_darwin];
++
+        { x86_64 systems that use the Win64 ABI instead of the SysV one }
+        systems_win64_abi = [system_x86_64_win64];
+ 
+--- a/compiler/x86/aoptx86.pas
++++ b/compiler/x86/aoptx86.pas
+@@ -4929,7 +4929,11 @@
+                 {  mov reg1, mem1     or     mov mem1, reg1
+                    mov mem2, reg2            mov reg2, mem2}
+               begin
+-                if OpsEqual(taicpu(hp1).oper[1]^,taicpu(p).oper[0]^) then
++                if OpsEqual(taicpu(hp1).oper[1]^,taicpu(p).oper[0]^) and
++                  { mov 16(reg1),reg1; mov reg1,16(reg1) are two places in memory }
++                  not((taicpu(p).oper[0]^.typ=top_ref) and
++                    (taicpu(p).oper[1]^.typ=top_reg) and
++                    RegInRef(taicpu(p).oper[1]^.reg,taicpu(p).oper[0]^.ref^)) then
+                   { mov reg1, mem1     or     mov mem1, reg1
+                     mov mem2, reg1            mov reg2, mem1}
+                   begin
 --- a/rtl/aarch64/aarch64.inc
 +++ b/rtl/aarch64/aarch64.inc
 @@ -266,7 +266,13 @@
@@ -984,3 +1346,144 @@ classes all the time, and that took 6 % of Speedometer.
      cbnz   w5,.LInterlockedCompareExchangeLoop
      mov    x0,x3
    {$endif CPUAARCH64_HAS_LSE}
+--- a/rtl/inc/llvmintr.inc
++++ b/rtl/inc/llvmintr.inc
+@@ -106,6 +106,19 @@
+ function llvm_experimental_constrained_fpext_f128_f64(a: double; exceptions: LLVMMetadata): float128; compilerproc; external name 'llvm.experimental.constrained.fpext.f128.f64';
+ {$endif}
+ 
++function llvm_experimental_constrained_fptosi_i64_f32(a: single; exceptions: LLVMMetadata): int64; compilerproc; external name 'llvm.experimental.constrained.fptosi.i64.f32';
++function llvm_experimental_constrained_fptosi_i64_f64(a: double; exceptions: LLVMMetadata): int64; compilerproc; external name 'llvm.experimental.constrained.fptosi.i64.f64';
++function llvm_fabs_f32(a: single): single; compilerproc; external name 'llvm.fabs.f32';
++function llvm_fabs_f64(a: double): double; compilerproc; external name 'llvm.fabs.f64';
++{$ifdef SUPPORT_EXTENDED}
++function llvm_fabs_f80(a: cextended): cextended; compilerproc; external name 'llvm.fabs.f80';
++{$endif}
++{$ifdef SUPPORT_FLOAT128}
++function llvm_fabs_f128(a: float128): float128; compilerproc; external name 'llvm.fabs.f128';
++{$endif}
++function llvm_lrint_i64_f32(a: single): int64; compilerproc; external name 'llvm.lrint.i64.f32';
++function llvm_lrint_i64_f64(a: double): int64; compilerproc; external name 'llvm.lrint.i64.f64';
++
+ { only include the cases that may trigger rounding }
+ function llvm_experimental_constrained_sitofp_f32_i32(val: longint; rounding, exceptions: LLVMMetadata): single; compilerproc; external name 'llvm.experimental.constrained.sitofp.f32.i32';
+ function llvm_experimental_constrained_sitofp_f32_i64(val: int64; rounding, exceptions: LLVMMetadata): single; compilerproc; external name 'llvm.experimental.constrained.sitofp.f32.i64';
+--- a/rtl/inc/objpas.inc
++++ b/rtl/inc/objpas.inc
+@@ -36,11 +36,75 @@
+ ****************************************************************************}
+ 
+     { the reverse order of the parameters make code generation easier }
++{$ifdef cpu64}
++    { The answers to the questions "is an object of this class one of that class" that came last. A program asks the
++      same few over and over, and following the parents reads memory in two places for each of them.
++      An answer is one QWord: how far both classes are from TObject, 32 bits each, and the answer in the lowest bit,
++      which is free as the addresses are multiples of 8. So threads can use the table without a lock. }
++    const
++      IsAnswerBits = 10;
++      { half of what 32 bits can tell, as classes are on both sides of TObject }
++      IsAnswerMiddle = PtrUInt($80000000);
++    var
++      IsAnswers : array[0..1 shl IsAnswerBits-1] of qword;
++
++    function fpc_do_is(aclass : tclass;aobject : tobject) : boolean;[public,alias: 'FPC_DO_IS']; compilerproc;
++      var
++        vmt : pvmt;
++        parent : ppvmt;
++        a,b : ptruint;
++        key,entry : qword;
++        index : longint;
++      begin
++        if not assigned(aobject) then
++          exit(false);
++        vmt:=pvmt(pointer(aobject)^);
++        if vmt=pvmt(aclass) then
++          exit(true);
++        if not assigned(aclass) then
++          exit(false);
++        a:=ptruint(vmt)-ptruint(tobject)+IsAnswerMiddle;
++        b:=ptruint(aclass)-ptruint(tobject)+IsAnswerMiddle;
++        { a class of another library may be too far away }
++        if (a or b)<=high(longword) then
++          begin
++            key:=qword(a) shl 32 or b;
++            index:=dword(dword(a+b*5)*dword($9E3779B1)) shr (32-IsAnswerBits);
++            entry:=IsAnswers[index] xor key;
++            if entry<=1 then
++              exit(entry<>0);
++          end
++        else
++          index:=-1;
++        fpc_do_is:=false;
++        repeat
++          parent:=vmt^.vparentref;
++          if parent=nil then
++            break;
++          vmt:=parent^;
++          if vmt=pvmt(aclass) then
++            fpc_do_is:=true;
++        until fpc_do_is or (vmt=nil);
++        if index>=0 then
++          IsAnswers[index]:=key or ord(fpc_do_is);
++      end;
++{$else cpu64}
+     function fpc_do_is(aclass : tclass;aobject : tobject) : boolean;[public,alias: 'FPC_DO_IS']; compilerproc;
++      var
++        vmt : pvmt;
+       begin
+-         fpc_do_is:=assigned(aobject) and assigned(aclass) and
+-           aobject.inheritsfrom(aclass);
++        fpc_do_is:=false;
++        if not assigned(aobject) or not assigned(aclass) then
++          exit;
++        { the same as inheritsfrom, without a second call }
++        vmt:=pvmt(pointer(aobject)^);
++        repeat
++          if vmt=pvmt(aclass) then
++            exit(true);
++          vmt:=vmt^.vparent;
++        until vmt=nil;
+       end;
++{$endif cpu64}
+ 
+ type
+   TCastErrorFromMode = (CastErrorFromNA, CastErrorFromClass, CastErrorFromExternalInterface);
+@@ -68,7 +132,7 @@
+     { the reverse order of the parameters make code generation easier }
+     function fpc_do_as(aclass : tclass;aobject : tobject): tobject;[public,alias: 'FPC_DO_AS']; compilerproc;
+       begin
+-         if assigned(aobject) and not(aobject.inheritsfrom(aclass)) then
++         if assigned(aobject) and not(aobject is aclass) then
+            begin
+            CastError.From.Mode:=CastErrorFromClass;
+            CastError.From._Class:=aObject.ClassType;
+--- a/rtl/x86_64/math.inc
++++ b/rtl/x86_64/math.inc
+@@ -140,8 +140,14 @@
+ {$else not cpullvm}
+     assembler;
+     asm
++{$ifdef FPC_HAS_TYPE_EXTENDED}
+       fldt d
+       fabs
++{$else}
++      { the sign is the highest bit }
++      psllq $1,%xmm0
++      psrlq $1,%xmm0
++{$endif}
+ {$endif not cpullvm}
+     end;
+     {$endif FPC_SYSTEM_HAS_ABS}
+@@ -170,8 +176,12 @@
+ {$else not cpullvm}
+     assembler;
+     asm
++{$ifdef FPC_HAS_TYPE_EXTENDED}
+       fldt d
+       fsqrt
++{$else}
++      sqrtsd %xmm0,%xmm0
++{$endif}
+ {$endif not cpullvm}
+     end;
+     {$endif FPC_SYSTEM_HAS_SQRT}

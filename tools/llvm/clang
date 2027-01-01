@@ -1,0 +1,5 @@
+#!/bin/sh
+# clang - Free Pascal calls this for each unit, as build.sh puts its folder first in the path. It adds what build.sh wants
+# to say to the real one and for which Free Pascal has no option.
+PATH=${PATH#*:}
+exec clang $BLAISE_CLANG_FLAGS "$@"

@@ -198,7 +198,8 @@ begin
     end
     else if Order = 'number' then Halt(42)
     else if Order = 'hang' then
-      while True do Inc(Shared[1])
+      { the test waits for the first one, so each has to be written at once }
+      while True do InterlockedIncrement(PLongInt(@Shared[4])^)
     else if Order = 'cage' then
     begin
       Port := StrToInt(Hear(Channel, kPatience));
@@ -288,7 +289,7 @@ begin
   { by force, in the middle of something that never ends }
   Start(Child);
   Say(Child.Channel, 'hang');
-  while PByte(Child.Shared)[1] = 0 do PlatformSleep(1000);
+  while PLongInt(@PByte(Child.Shared)[4])^ = 0 do PlatformSleep(1000);
   EXPECT_FALSE(PlatformHasEnded(Child));
   PlatformEndChild(Child);
   EXPECT_TRUE(PlatformHasEnded(Child));

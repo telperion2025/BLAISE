@@ -8,8 +8,9 @@
 
   Every thread needs its own copy of the threadvars, among them the free blocks of the heap and the exceptions that are
   being handled. The compiler calls a function that says where they are, and that one finds them with a register whose
-  value the kernel keeps for each thread: fs on x86_64 and tpidr_el0 on ARM. They are there for this purpose. The C
-  library would use them itself, so this unit cannot be in one program with it.
+  value the kernel keeps for each thread: gs on x86_64 and tpidr_el0 on ARM. The C library has fs on x86_64, and is left
+  alone: a program that was built through LLVM has that library for starting, ending and exceptions. On ARM both would
+  want the same register, so there this unit cannot be in one program with it.
 
   What is not here: suspending and killing threads, priorities, and names. Free Pascal then says that threads are not
   supported, as it did before. }
@@ -93,7 +94,7 @@ end;
 { ---- threadvars ---- }
 
 const
-  { the copy begins with its own address, which x86_64 needs, as a program cannot simply read what fs is }
+  { the copy begins with its own address, which x86_64 needs, as a program cannot simply read what gs is }
   kHead = 16;
 
 {$ifdef CPUAARCH64}
@@ -113,10 +114,10 @@ end;
 {$else}
 procedure SetVars(Block: Pointer);
 const
-  ARCH_SET_FS = $1002;
+  ARCH_SET_GS = $1001;
 begin
   PPointer(Block)^ := Block;
-  do_syscall(syscall_nr_arch_prctl, ARCH_SET_FS, TSysParam(Block));
+  do_syscall(syscall_nr_arch_prctl, ARCH_SET_GS, TSysParam(Block));
 end;
 
 { as above }
@@ -124,7 +125,7 @@ function Relocate(Offset: DWord): Pointer; assembler; nostackframe;
 {$asmmode intel}
 asm
   mov eax, edi
-  add rax, qword ptr fs:[0]
+  add rax, qword ptr gs:[0]
 end;
 {$endif}
 

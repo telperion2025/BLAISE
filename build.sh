@@ -1,10 +1,12 @@
 #!/bin/bash
 # build.sh - compile one program of BLAISE:
-#   ./build.sh [linux|gioconda|windows|macos] [x86_64|aarch64] [program.pas]
+#   ./build.sh [linux|linux-llvm|gioconda|windows|macos] [x86_64|aarch64] [program.pas]
 # Without a program: the tests. It ends up in build/<system>-<processor>/.
-# For linux, tools/setup.sh first; for windows and macos, name them behind it. For gioconda, GIOCONDA names the folder
+# For linux, tools/setup.sh first; for windows, macos and llvm, name them behind it. For gioconda, GIOCONDA names the folder
 # with Gioconda's source, built for that processor; GIOCONDA_FPC is where
 # its own tools/setup.sh has put its compiler.
+# linux-llvm is for 64-bit Intel: the same source, but LLVM writes the code for the processor. That takes ten minutes, and
+# the browser is a good deal faster. tools/train.sh makes it faster still, and is best done before.
 set -eo pipefail
 cd "$(dirname "$0")"
 OS=${1:-linux}; ARCH=${2:-x86_64}; PROG=${3:-tests/unittests.pas}
@@ -15,7 +17,7 @@ U=$O/o/$N
 mkdir -p "$U"
 # it is compared with a build of Chromium whose Skia is slightly older: skia.scan says more
 [ "$N" != page_picture ] || EXTRA=-dSK_LEGACY_ALPHA_RUNS
-UNITS="-Fusrc/platform/$OS -Fisrc/platform/posix -Futests"
+UNITS="-Fusrc/platform/${OS%-llvm} -Fisrc/platform/posix -Futests"
 # the compiler wants every folder with units by its name
 for d in $(find src -type d -not -path 'src/platform*' | sort); do UNITS="$UNITS -Fu$d -Fi$d"; done
 case $ARCH in
@@ -29,6 +31,27 @@ case $OS in
     D=${BLAISE_FPC:-$HOME/.blaise-fpc}
     [ -x "$D/$PC" ] || { echo "build.sh: run tools/setup.sh first" >&2; exit 1; }
     "$D/$PC" -n -l- -vew -vm6060 -O2 $EXTRA "-XP$X" "-Fu$D/units/$ARCH-linux/*" $UNITS "-FU$U" "-FE$O" "$PROG"
+    ;;
+  linux-llvm)
+    D=${BLAISE_FPC:-$HOME/.blaise-fpc}/llvm
+    [ "$ARCH" = x86_64 ] || { echo "build.sh: linux-llvm is only for x86_64" >&2; exit 1; }
+    [ -x "$D/$PC" ] || { echo "build.sh: run tools/setup.sh llvm first" >&2; exit 1; }
+    BLAISE_CLANG_FLAGS=-Wno-unused-command-line-argument COUNTS=$PWD/$O/blaise.counts
+    if [ "$BLAISE_COUNTS" = make ]; then
+      # see tools/train.sh. The counters are in the file itself. Which routines are called through pointers isn't noted,
+      # as that needs memory of its own
+      O=$O/counting U=$O/o; mkdir -p "$U"
+      BLAISE_CLANG_FLAGS="$BLAISE_CLANG_FLAGS -fprofile-generate -mllvm -runtime-counter-relocation -mllvm -disable-vp"
+      EXTRA="$EXTRA -Fablaise_count -Futools/llvm -Fl$(clang -print-runtime-dir)"
+    elif [ -f "$COUNTS" ]; then
+      BLAISE_CLANG_FLAGS="$BLAISE_CLANG_FLAGS -fprofile-use=$COUNTS -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date"
+    fi
+    export BLAISE_CLANG_FLAGS
+    # these are only called from routines in assembler, where LLVM doesn't see them, and would be left out
+    for s in FILLXXXX_MORETHANTWOXMMS FILLXXXX_REPSTOS MOVE_REPMOVSF MOVE_REPMOVSB \
+      'SIGNALTOALIGNEDHANDLEERRORADDRFRAME$LONGINT$POINTER$POINTER'; do EXTRA="$EXTRA -k-u -kSYSTEM_\$\$_$s"; done
+    PATH=$PWD/tools/llvm:$PATH "$D/$PC" -n -l- -vew -vm6060 -O3 -Clv18.0 -Clflto -XLL $EXTRA "-Fu$D/rtl" "-Fu$D/packages" \
+      "-Fl$(dirname "$(gcc -print-libgcc-file-name)")" $UNITS "-FU$U" "-FE$O" "$PROG"
     ;;
   windows)
     D=${BLAISE_FPC:-$HOME/.blaise-fpc}
@@ -66,7 +89,7 @@ case $OS in
     fpc -v0 -O2 "-Fu$G/lib" "-Fi$G/lib" "-FU$O" "-FE$O" "$G/cmd/ld.pas" >/dev/null
     "$O/ld" -Map "$O/$N.map" -o "$O/$N" "$R/crt0.o" $OBJS
     ;;
-  *) echo "build.sh: linux, gioconda, windows or macos?" >&2; exit 1 ;;
+  *) echo "build.sh: linux, linux-llvm, gioconda, windows or macos?" >&2; exit 1 ;;
 esac
 # the scripts that call this read here where the program is
 echo "$O/$N"

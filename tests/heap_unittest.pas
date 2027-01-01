@@ -38,14 +38,14 @@ begin
 end;
 
 { overwrites what is left on the stack from others }
-procedure ClearStack;
+procedure ClearStack; noinline;
 var
   Waste: array[0..4095] of LongWord;
   I: LongInt;
 begin
-  { the sum is looked at, so that the compiler does not leave all of this out }
+  { "volatile" says that every number has to be written, although nobody looks at most of them. LLVM would leave it out }
   for I := 0 to High(Waste) do
-    Waste[I] := I * 2;
+    volatile(Waste[I]) := I * 2;
   if Waste[17] = 1 then
     WriteLn;
 end;
@@ -94,7 +94,8 @@ begin
 end;
 
 { each entry holds the one before it, and a number }
-procedure MakeList(Count: LongInt);
+{ "noinline", as what this one still has on the stack must be gone when it returns }
+procedure MakeList(Count: LongInt); noinline;
 var
   I: LongInt;
 begin
@@ -105,7 +106,7 @@ end;
 
 { is the list as it was made? Its last entry is the target of the weak cell then. On its own, so that nothing of it
   is left on the stack of the one who asks }
-function IsListGood(Count: LongInt): Boolean;
+function IsListGood(Count: LongInt): Boolean; noinline;
 var
   I: LongInt;
   V: TTagged;

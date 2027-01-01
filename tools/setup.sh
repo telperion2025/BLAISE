@@ -2,9 +2,12 @@
 # setup.sh - build the pinned Free Pascal, once: a compiler for 64-bit Intel
 # and a cross compiler for 64-bit ARM, both for Linux. They go in
 # ~/.blaise-fpc (or $BLAISE_FPC). tools/fpc.patch says what is changed in it.
-# Other systems are named behind it: tools/setup.sh windows macos
+# Other systems are named behind it: tools/setup.sh windows macos llvm
 # The compiler can write programs for Windows by itself; it only lacks its own library for it. For macOS it also needs
 # an assembler and a linker, which are those of LLVM: apt install clang lld llvm
+# "llvm" builds a second compiler, which hands its work to LLVM: programs for Linux on 64-bit Intel get much faster, but
+# take ten minutes to compile. What is ported stays Pascal, and the ordinary compiler does not need it:
+# apt install clang-18 lld-18 llvm-18 libclang-rt-18-dev
 # First install, on Debian or Ubuntu:
 #   apt install fpc binutils binutils-aarch64-linux-gnu make curl patch qemu-user-static
 set -eo pipefail
@@ -15,7 +18,7 @@ PATCH=$PWD/tools/fpc.patch
 # the pinned version and the sum of the patch: if one of them changes, the compiler is built again
 WANTED="$FPC_COMMIT $(sha256sum < "$PATCH" | cut -c1-16)"
 for other in "$@"; do
-  case $other in windows|macos) ;; *) echo "setup.sh: windows or macos?" >&2; exit 1 ;; esac
+  case $other in windows|macos|llvm) ;; *) echo "setup.sh: windows, macos or llvm?" >&2; exit 1 ;; esac
 done
 # those that are there already are built again too, if the compiler is
 OTHERS=$(printf '%s\n' "$@" $(cat "$D/others" 2>/dev/null) | sort -u | xargs)
@@ -47,6 +50,31 @@ library() {
 for other in $OTHERS; do
   case $other in
     windows) library win64 x86_64 ;;
+    llvm)
+      # a copy of the source, so that nothing of the two compilers gets mixed up
+      V=$W/llvm L=$W/inst-llvm P="$(ls "$W"/inst/lib/fpc/3*/ppcx64)"
+      mkdir -p "$V" "$L/rtl" "$L/packages"
+      cp -r "$W/compiler" "$W/rtl" "$W/packages" "$V/"
+      find "$V" \( -name '*.ppu' -o -name '*.o' \) -delete
+      run "Building the compiler for LLVM" make -C "$V/compiler" ppcx64 LLVM=1 NOWERROR=1 ALLOW_WARNINGS=1 FPC="$P" PP="$P" \
+        OVERRIDEVERSIONCHECK=1 OPT="-n -O2 -Fu$(dirname "$P")/units/x86_64-linux/*"
+      cp "$V/compiler/ppcx64" "$L/"
+      # -Clflto: LLVM gets to see the library together with the program, and can put the one into the other
+      FLAGS="-Clv18.0 -O3 -Clflto -XLL"
+      run "Building its library" make -C "$V/rtl/linux" all LLVM=1 FPC="$L/ppcx64" PP="$L/ppcx64" OPT="$FLAGS"
+      cp -r "$V"/rtl/units/x86_64-linux/. "$L/rtl/"
+      # the lines in assembler that start a program speak of the C library, which is not there when LLVM looks at all
+      # of it together. So this one is compiled in the ordinary way
+      run "Building how programs start" "$L/ppcx64" -n -Clv18.0 -O3 "-Fu$L/rtl" "-Fi$V/rtl/linux/x86_64" "-Fi$V/rtl/inc" \
+        "-Fi$V/rtl/x86_64" "-Fi$V/rtl/linux" "-FU$L/rtl" "$V/rtl/linux/si_c.pp"
+      rm -f "$L/rtl/si_c.bc"
+      # the few units of the packages that are used
+      for unit in rtl-extra/src/unix/sockets.pp rtl-objpas/src/inc/strutils.pp fcl-base/src/contnrs.pp; do
+        run "Building $unit" "$L/ppcx64" -n $FLAGS "-Fu$L/rtl" "-Fu$L/packages" "-FU$L/packages" \
+          "-Fi$V/packages/rtl-extra/src/inc" "-Fi$V/packages/rtl-extra/src/linux" "-Fi$V/packages/rtl-extra/src/unix" \
+          "-Fi$V/packages/rtl-objpas/src/inc" "$V/packages/$unit"
+      done
+      ;;
     macos)
       # the tools of LLVM know both processors, but the compiler wants each under a name of its own
       L=$(llvm-config --bindir 2>/dev/null || dirname "$(readlink -f "$(command -v clang)")")
@@ -67,6 +95,7 @@ done
 rm -rf "$D"
 mkdir -p "$D"
 cp -r "$W"/inst/lib/fpc/3*/. "$D/"
+[ ! -d "$W/inst-llvm" ] || cp -r "$W/inst-llvm" "$D/llvm"
 [ ! -d "$W/darwin" ] || cp -rP "$W/darwin" "$D/"
 # last, so that an installation that was broken off does not count
 echo "$OTHERS" > "$D/others"
