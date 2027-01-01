@@ -258,18 +258,23 @@ var
   M: TMessageWriter;
   R: TMessageReader;
   Got: UnicodeString;
+  Shared: PByte;
+
+  function WaitForOne: TMessageReader;
+  begin
+    repeat
+      Result := Channel.Next;
+      if Result <> nil then Exit;
+      if Channel.HasEnded then Halt(0);
+      Channel.Wait(-1);
+    until False;
+  end;
 
   { waits for an answer of that kind }
   function Wait(Kind: TToPage): TMessageReader;
   begin
     repeat
-      Result := Channel.Next;
-      if Result = nil then
-      begin
-        if Channel.HasEnded then Halt(0);
-        Channel.Wait(-1);
-        Continue;
-      end;
+      Result := WaitForOne;
       if KindToPage(Result) = Kind then Exit;
       Result.Free;
     until False;
@@ -307,6 +312,156 @@ var
     if IsThere then Result := UTF8Decode(Answer.Body) else Result := 'nothing';
   end;
 
+  { It shows a frame within a page of a.test, in which there is also one of c.test. Tree is the first that it has heard
+    of them. What it has got it sends to the page around it, as every frame may. }
+  procedure BadPart(Serial: Int64; Tree: TMessageReader);
+  const
+    { the first two frames that the page around it has made }
+    kOwn = 1;
+    kOther = 2;
+  var
+    Top, Own, Other: Int64;
+    What: RawByteString;
+    Got: UnicodeString;
+    Keys, Values: TNameArray;
+    Request: TFetchRequest;
+    I: LongInt;
+
+    procedure Post(Target, Source: Int64; const Origin, Text: UnicodeString; Port: Int64);
+    var
+      Bytes: RawByteString;
+      Count: Int64;
+    begin
+      { as blink.serialized_value writes a text. With an empty one it is something that means nothing }
+      Count := Length(Text);
+      SetLength(Bytes, 9 + Length(Text) * 2);
+      Bytes[1] := #5;
+      Move(Count, Bytes[2], 8);
+      if Count > 0 then Move(Text[1], Bytes[10], Count * 2)
+      else
+        for Count := 1 to 9 do Bytes[Count] := AnsiChar(Random(22));
+      M := NewMessage(TFromPage.kPost);
+      M.Int(Target);
+      M.Int(Source);
+      M.Text(Origin);
+      M.Text('*');
+      M.Bytes(Bytes);
+      M.Int(Ord(Port <> 0));
+      if Port <> 0 then M.Int(Port);
+      Channel.Send(M);
+    end;
+
+    function Area(const Key: UnicodeString): UnicodeString;
+    begin
+      M := NewMessage(TFromPage.kLoadArea);
+      M.Int(0);
+      M.Text(Key);
+      Channel.Send(M);
+      ReadArea(Wait(TToPage.kReply), Keys, Values);
+      Result := UnicodeString(IntToStr(Length(Keys)));
+    end;
+
+    { the frames that are in one of its places }
+    procedure Frames(Place: Int64; const Origin: UnicodeString; Count: LongInt);
+    begin
+      M := NewMessage(TFromPage.kFrames);
+      M.Int(Place);
+      M.Text('');
+      M.Text(Origin);
+      M.Text('https://b.test/');
+      M.Int(Count);
+      Channel.Send(M);
+    end;
+
+    procedure Picture(Place: Int64; Holes: Int64);
+    begin
+      FillChar(Shared^, 200 * 100 * 4, $FF);
+      M := NewMessage(TFromPage.kPainted);
+      M.Int(Place);
+      M.Int(0);
+      M.Int(0);
+      M.Int(200);
+      M.Int(100);
+      M.Int(Holes);
+      Channel.Send(M);
+    end;
+
+  begin
+    Tree.Int;
+    Top := Tree.Int;
+    R := Wait(TToPage.kTakeAnswer);
+    Own := R.Int;
+    Other := Own + kOther - kOwn;
+    Request := ReadRequest(R);
+    What := Copy(RawByteString(Request.Url.Path), 6, 100);
+    Got := '';
+    if What = 'others' then
+    begin
+      { it says things about the page around it, and about the one beside it }
+      for I := 0 to 1 do
+      begin
+        if I = 0 then Frame := Top else Frame := Other;
+        M := NewMessage(TFromPage.kClaim);
+        M.Int(Frame);
+        M.Int(1000);
+        Channel.Send(M);
+        Say('https://b.test/', 'bad');
+        Frames(Frame, 'https://b.test', 0);
+        Picture(Frame, 0);
+        M := NewMessage(TFromPage.kGoToPlace);
+        M.Int(Frame);
+        M.Int(1);
+        M.Text('https://b.test/');
+        Channel.Send(M);
+        M := NewMessage(TFromPage.kTraverseGoes);
+        M.Int(Frame);
+        M.Int(-1);
+        M.Flag(False);
+        Channel.Send(M);
+      end;
+      Request := TFetchRequest.Get(TGURL.Create(SV(RawByteString('https://b.test/secret'))));
+      Request.Destination := 'iframe';
+      Request.Frame := Other;
+      Got := Take(Request);
+    end
+    else if What = 'post' then
+    begin
+      { in the name of a window of somebody else: nobody gets that }
+      Post(Top, Top, 'https://b.test', 'bad', 0);
+      Post(Top, Other, 'https://b.test', 'bad', 0);
+    end
+    else if What = 'bytes' then
+      for I := 1 to 500 do Post(Top, Own, 'https://b.test', '', 0)
+    else if What = 'store' then
+      Got := Area('https://a.test') + Area('https://a.test^https://a.test') + Area('https://b.test^https://c.test') +
+        Area('https://c.test^https://a.test')
+    { all of these end the process }
+    else if What = 'origin' then Post(Top, Own, 'https://a.test', 'bad', 0)
+    else if What = 'port' then Post(Top, Own, 'https://b.test', 'bad', Own)
+    else if What = 'frames' then Frames(Own, 'https://a.test', 0)
+    else if What = 'many' then Frames(Own, 'https://b.test', 1000000)
+    else if What = 'holes' then Picture(Own, 1000000000)
+    else if What = 'place' then
+    begin
+      M := NewMessage(TFromPage.kPlaceMade);
+      M.Int(Own);
+      M.Int(Own);
+      M.Text('https://b.test/');
+      M.Flag(True);
+      Channel.Send(M);
+    end
+    else if What = 'history' then
+    begin
+      M := NewMessage(TFromPage.kHistory);
+      M.Int(Own);
+      WritePlaces(M, nil);
+      Channel.Send(M);
+    end;
+    Post(Top, Own, 'https://b.test', 'got ' + Got, 0);
+    Wait(TToPage.kFinish);
+    Halt(0);
+  end;
+
   function SomethingOf(const Address: RawByteString): TFetchRequest;
   begin
     Result := TFetchRequest.Get(TGURL.Create(SV(Address)));
@@ -316,7 +471,6 @@ var
 
 var
   Socket: TPlatformSocket;
-  Shared: PByte;
   Size: PtrUInt;
   Request: TFetchRequest;
   Asker: TCookieAsker;
@@ -333,7 +487,10 @@ begin
   M.Bytes('');
   Channel.Send(M);
   Serial := Wait(TToPage.kHello).Int;
-  R := Wait(TToPage.kNavigate);
+  repeat
+    R := WaitForOne;
+  until KindToPage(R) in [TToPage.kNavigate, TToPage.kTree];
+  if KindToPage(R) = TToPage.kTree then BadPart(Serial, R);
   Frame := R.Int;
   Url := ReadUrl(R);
   Request := TFetchRequest.Get(Url);
@@ -619,6 +776,14 @@ begin
   Tab.Current.SendEvent(Event);
   Event.Kind := kMouseUp;
   Tab.Current.SendEvent(Event);
+end;
+
+{ A tab of a.test with a page that runs this }
+function Run(const Script: RawByteString): TWebContents;
+begin
+  Watcher.Color := '';
+  Result := NewTab;
+  Go(Result, 'https://a.test/run?' + EncodeUriComponent(SV(Script)));
 end;
 
 { --- the tests --- }
@@ -947,6 +1112,37 @@ procedure BreaksOut;
     StopPageProcesses;
   end;
 
+  { The same as a frame in a page of a.test, where there is also one of c.test. Gives what the page says in the end.
+    Neither that nor the frame of c.test may be any worse for it. }
+  function TryPart(const What: RawByteString): string;
+  var
+    Tab: TWebContents;
+    Until_: Int64;
+    Count: SizeInt;
+  begin
+    Trouble := '';
+    RoleOfPages := '--page';
+    { the process of c.test is there already, and stays in the right hands }
+    Tab := Run('onmousedown = () => { onmousedown = null; frame("b").src = "https://b.test/bad/' + What + '"; ' +
+      'frame("c", "color(`#00ff00`)") }; localStorage.x = 1; frame("c", "localStorage.x = 1; tell(`1`)")');
+    WaitForTitle(Tab, '1;');
+    Count := Length(PageProcesses);
+    RoleOfPages := kRoleOfHostile;
+    Press(Tab, 10, 10);
+    Until_ := PlatformMicros + kPatience;
+    while (PlatformMicros < Until_) and (Tab.State.Title = '1;') and not Tab.IsCrashed and (Trouble = '') do
+      StepAll(Tab);
+    Result := string(Tab.State.Title);
+    if Trouble <> '' then Result := Result + 'ended';
+    EXPECT_FALSE(Tab.IsCrashed);
+    EXPECT_EQ('https://a.test/run', Copy(string(Tab.Address), 1, 18));
+    { the other frame lies above it, and is still there }
+    EXPECT_EQ('00ff00', WaitForColor(Tab, '00ff00'));
+    EXPECT_EQ(2, Count);
+    Tab.Free;
+    StopPageProcesses;
+  end;
+
 var
   Tab: TWebContents;
   I: SizeInt;
@@ -978,6 +1174,17 @@ begin
   EXPECT_EQ('ended', Try_('places'));
   for I := 0 to High(Opened) do Opened[I].Free;
   Opened := nil;
+  EXPECT_EQ('1;got nothing;', TryPart('others'));
+  EXPECT_EQ('1;got ;', TryPart('post'));
+  EXPECT_EQ('1;got ;', TryPart('bytes'));
+  EXPECT_EQ('1;got 0000;', TryPart('store'));
+  EXPECT_EQ('1;ended', TryPart('origin'));
+  EXPECT_EQ('1;ended', TryPart('port'));
+  EXPECT_EQ('1;ended', TryPart('frames'));
+  EXPECT_EQ('1;ended', TryPart('many'));
+  EXPECT_EQ('1;ended', TryPart('holes'));
+  EXPECT_EQ('1;ended', TryPart('place'));
+  EXPECT_EQ('1;ended', TryPart('history'));
   RoleOfPages := '--page';
   { and the other site has kept what it had }
   Tab := NewTab;
@@ -1024,14 +1231,6 @@ begin
   EXPECT_EQ(Trouble, '');
 end;
 
-{ A tab of a.test with a page that runs this }
-function Run(const Script: RawByteString): TWebContents;
-begin
-  Watcher.Color := '';
-  Result := NewTab;
-  Go(Result, 'https://a.test/run?' + EncodeUriComponent(SV(Script)));
-end;
-
 { it has to say this }
 procedure Says(const Script: RawByteString; const What: UnicodeString);
 var
@@ -1070,6 +1269,13 @@ begin
   { a page that does not want to be there. The one around it is not told }
   Says('let f = frame("b", "tell(1)"); f.src = f.src.replace("run", "deny"); ' +
     'f.onload = () => say("loaded " + f.contentDocument)', 'loaded null;');
+  { back to the first page that a frame had, which is of another site than the second one }
+  Says('frame("b", () => tell("other")); let n = 0; frame("b", () => { onload = () => setTimeout(() => ' +
+    'tell("first " + history.length)); onmessage = () => location.href = page("a", "parent.second()") }).name = "x"; ' +
+    'addEventListener("message", e => { if (e.data == "first 1") frames[1].postMessage("go", "*") }); ' +
+    'function second() { say("second " + ' +
+    'history.length); setTimeout(() => history.back(), 50); }',
+    'other;first 1;go;second 2;first 2;');
   { a page that leads the one around it elsewhere }
   Says('frame("b", "top.location = page(\"a\", \"say(`moved`)\")")', 'moved;');
   { the size of the frame, and pictures that come one after the other }
@@ -1094,6 +1300,9 @@ begin
   Go(Tab, 'https://b.test/run?say(localStorage.x)');
   EXPECT_EQ('undefined;', WaitForTitle(Tab, 'undefined;'));
   Tab.Free;
+  { the other tests count the cookies }
+  Says('frame("b", "document.cookie = `c=; SameSite=None; Secure; max-age=0`; tell(`now ` + document.cookie)")',
+    'now ;');
   End_;
   EXPECT_EQ('', string(Trouble));
 end;
@@ -1166,13 +1375,14 @@ begin
   Said := '';
   { something of the page lies over the frame, and the frame is twice as large as it thinks }
   Tab := Run('let f = frame("b", "onmousedown = e => tell(`in ${e.clientX},${e.clientY}`); onmouseout = e => ' +
-    '{ if (!e.relatedTarget) tell(`left`) }; tell(`there`)"); f.style.cssText += ";width:100px;height:50px;' +
-    'transform-origin:0 0;transform:scale(2)"; let d = document.createElement("div"); d.style.cssText = ' +
+    '{ if (!e.relatedTarget) tell(`left`) }; color(`#00ff00`); tell(`there`)"); ' +
+    'f.style.cssText += ";width:100px;height:50px;transform-origin:0 0;transform:scale(2)"; ' +
+    'let d = document.createElement("div"); d.style.cssText = ' +
     '"position:absolute;left:60px;top:60px;width:20px;height:20px;background:red"; document.body.append(d); ' +
     'onmousedown = e => say("out " + e.target.localName)');
   Expect('there;');
-  WaitForPicture(Tab);
-  RunFor(Tab, 100000);
+  { what nobody sees yet cannot be met by the mouse }
+  EXPECT_EQ('00ff00', WaitForColor(Tab, '00ff00'));
   Send(kMouseMove, 150, 100);
   Send(kMouseDown, 150, 100);
   Send(kMouseUp, 150, 100);
@@ -1187,9 +1397,9 @@ begin
   Said := '';
   Tab := Run('document.body.style.height = "1000px"; onscroll = () => say("page " + (scrollY > 0)); ' +
     'frame("b", "document.body.style.height = `110px`; onscroll = () => { if (scrollY == 10) tell(`frame`) }; ' +
-    'requestAnimationFrame(() => tell(`there`))")');
+    'color(`#00ff00`); tell(`there`)")');
   Expect('there;');
-  RunFor(Tab, 100000);
+  EXPECT_EQ('00ff00', WaitForColor(Tab, '00ff00'));
   Send(kMouseMove, 150, 100);
   Send(kMouseWheel, 150, 100, '', 100);
   Expect('frame;');
@@ -1217,12 +1427,11 @@ begin
   { a list that hangs over the page, and a question }
   Said := '';
   Watcher.HasQuestion := False;
-  Tab := Run('frame("b", () => { document.body.innerHTML = `<select style="display:block;width:200px;height:100px">' +
-    '<option>one<option>two</select>`; document.querySelector("select").onchange = e => { alert("hello"); tell(e.target.value) }; ' +
-    'tell("there") })');
+  Tab := Run('frame("b", () => { document.body.innerHTML = `<select style="display:block;width:200px;' +
+    'height:100px;background:#00ff00"><option>one<option>two</select>`; ' +
+    'document.querySelector("select").onchange = e => { alert("hello"); tell(e.target.value) }; tell("there") })');
   Expect('there;');
-  WaitForPicture(Tab);
-  RunFor(Tab, 100000);
+  EXPECT_EQ('00ff00', WaitForColor(Tab, '00ff00'));
   Press(Tab);
   WaitForChoice(Tab);
   EXPECT_TRUE(Watcher.HasQuestion);

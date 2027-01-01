@@ -45,23 +45,25 @@ type
     Place: TObject;
     { who was told to give this frame away, and which message of that kind it was for him, counted from 1 }
     Left: array of record
-      By: TObject;
-      At_: Int64;
+      By, At_: Int64;
     end;
+    { Number of a process that was asked to show here once more what it did before. Or 0 }
+    Called: Int64;
     constructor Create(ATree: TFrameTree; AParent: TFrameNode; AId: Int64);
     { all within it go as well }
     destructor Destroy; override;
     function Child(AId: Int64): TFrameNode;
-    { is it, or something around it, of this owner? Then a page of that one may send it elsewhere }
-    function IsUnder(AOwner: TObject): Boolean;
+    { is it, or something around it, of this owner? Then a page of that one may send it elsewhere. So may the one that
+      was called, whose number is Serial }
+    function IsUnder(AOwner: TObject; Serial: Int64): Boolean;
     { how many are around it }
     function Depth: LongInt;
     { how often a page of this address, without what is behind #, is around it }
     function CountAround(const AAddress: UnicodeString): LongInt;
     procedure DropChildren;
-    procedure NoteLeft(By: TObject; At_: Int64);
+    procedure NoteLeft(By, At_: Int64);
     { 0 if he was never told }
-    function LeftAt(By: TObject): Int64;
+    function LeftAt(By: Int64): Int64;
   end;
 
   TNodeProcedure = procedure(Node: TFrameNode) of object;
@@ -155,7 +157,7 @@ begin
   while Children <> nil do Children[High(Children)].Free;
 end;
 
-procedure TFrameNode.NoteLeft(By: TObject; At_: Int64);
+procedure TFrameNode.NoteLeft(By, At_: Int64);
 var
   I: SizeInt;
 begin
@@ -166,7 +168,7 @@ begin
   Left[I].At_ := At_;
 end;
 
-function TFrameNode.LeftAt(By: TObject): Int64;
+function TFrameNode.LeftAt(By: Int64): Int64;
 var
   I: SizeInt;
 begin
@@ -182,13 +184,13 @@ begin
   Result := nil;
 end;
 
-function TFrameNode.IsUnder(AOwner: TObject): Boolean;
+function TFrameNode.IsUnder(AOwner: TObject; Serial: Int64): Boolean;
 var
   Node: TFrameNode;
 begin
   Node := Self;
   while (Node <> nil) and (Node.Owner <> AOwner) do Node := Node.Parent;
-  Result := Node <> nil;
+  Result := (Node <> nil) or (Called = Serial);
 end;
 
 function TFrameNode.Depth: LongInt;

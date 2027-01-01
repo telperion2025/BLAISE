@@ -613,6 +613,9 @@ begin
   else
   begin
     { there is no line, but a place for one }
+    { on a computer without any fonts }
+    if Style.Font.PrimaryFont = nil then
+      Exit;
     Metrics := Style.Font.PrimaryFont.FontMetrics;
     Room := Fragment.Size.Width - Caret.Width;
     X := LayoutUnit(0);

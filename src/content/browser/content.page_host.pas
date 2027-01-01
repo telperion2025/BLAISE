@@ -616,6 +616,8 @@ begin
   if not FPicture.ToFrame(Frame, X, Y) then Exit;
   Event.X := Round(EnsureRange(X * Zoom, -1E6, 1E6));
   Event.Y := Round(EnsureRange(Y * Zoom, -1E6, 1E6));
+  { What is typed next belongs to it. The process says so too, but that could come later than the next key }
+  if Event.Kind = kMouseDown then Page_.FFocused := Frame;
   Part.PassOn(Event);
 end;
 
@@ -1166,7 +1168,7 @@ begin
     Node := FindNode(Request.Frame, Place);
     { The page itself, or one within it. And a page can only send those elsewhere that are in it, and the page itself }
     if (Node <> nil) and (((Node.Parent = nil) <> (Request.Destination = 'document')) or (Node.Parent <> nil) and
-      not Node.IsUnder(Self)) then Node := nil;
+      not Node.IsUnder(Self, FSerial)) then Node := nil;
   end;
   if (Node <> nil) and (Node.Parent <> nil) then Request.Sandbox := Request.Sandbox or Node.Sandbox;
   if not Lock.CheckRequest(Request) or IsOfFrame and (Node = nil) then
@@ -1668,7 +1670,7 @@ begin
   { what was within another page has nobody here who wants to hear of it }
   for Place in Places do
     if Place.FHost = nil then Insert(Place, Gone, Length(Gone));
-  if Assigned(OnProcessTrouble) and not FIsEnding and (Gone <> nil) then
+  if Assigned(OnProcessTrouble) and not FIsEnding and (Places <> nil) then
     if FIsBad then OnProcessTrouble('a page process has said something wrong')
     else if PlatformHasEnded(FChild) then
       OnProcessTrouble('a page process has ended with ' + IntToStr(FChild.ExitCode));
@@ -1808,6 +1810,7 @@ begin
   if (Outer <> nil) and (Outer <> Old) and (Outer <> Process) then Outer.SendLeave(Node);
   if Node.Place <> nil then TPagePlace(Node.Place).Unlink(False);
   Node.Owner := Process;
+  Node.Called := 0;
   Node.Origin := 'null';
   Node.Address := '';
   { what it keeps within this page is kept apart }
@@ -2020,7 +2023,7 @@ var
   M: TMessageWriter;
 begin
   Inc(FLeaves);
-  Node.NoteLeft(Self, FLeaves);
+  Node.NoteLeft(FSerial, FLeaves);
   M := NewMessage(TToPage.kLeaveFrame);
   M.Int(Node.Id);
   Send(M);
@@ -2048,7 +2051,7 @@ var
 
 begin
   Node := FindNode(Request.Frame, Page);
-  if (Node = nil) or (Node.Parent = nil) or not Node.IsUnder(Self) then
+  if (Node = nil) or (Node.Parent = nil) or not Node.IsUnder(Self, FSerial) then
   begin
     { it was taken out meanwhile }
     MakeEmpty(Answer, Request.Url);
@@ -2285,8 +2288,8 @@ begin
       begin
         Number := M.Int;
         { It was told meanwhile that somebody else has it, and will hear that in a moment. }
-        if M.IsBad or (Node.Parent = nil) or (Node.Owner = Self) or not Node.IsUnder(Self) or
-          (Node.LeftAt(Self) > Number) then Exit;
+        if M.IsBad or (Node.Parent = nil) or (Node.Owner = Self) or not Node.IsUnder(Self, FSerial) or
+          (Node.LeftAt(FSerial) > Number) then Exit;
         Page.GiveFrame(Node, Self);
       end;
     TFromPage.kFocused:
@@ -2354,6 +2357,7 @@ begin
         for Process in Page.FMembers do
           if Process.FSerial = Number shr 32 then Target := Process;
         if Target = nil then Target := Self;
+        Node.Called := Target.FSerial;
         W := NewMessage(TToPage.kShowPlace);
         W.Int(Frame);
         W.Int(Number);
