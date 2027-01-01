@@ -35,6 +35,8 @@ type
 var
   { functions of the engine are known by their number here }
   Builtins: array of TBuiltin;
+  { Function.prototype.call and apply. Whoever calls one of them may as well call the function that is meant. }
+  CodeOfCall, CodeOfApply: TBuiltin;
 
 { gives a function of the engine its number }
 function RegisterBuiltin(Code: TBuiltin): LongInt;

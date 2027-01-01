@@ -22,7 +22,7 @@ type
     hStep,
     hLoadGlobal, hLoadNamed, hLoadKeyed, hStoreNamed, hStoreKeyed,
     hAdd, hSub, hMul, hAddSmi, hSubSmi, hDiv, hNegate, hBitwise,
-    hTypeOf, hInstanceOf, hStoreGlobal, hDefineNamed,
+    hInstanceOf, hStoreGlobal, hDefineNamed,
     hEqual, hEqualStrict, hLess, hGreater, hLessOrEqual, hGreaterOrEqual,
     { 0 or 1. The accumulator stays as it is }
     hToBoolean,
@@ -36,7 +36,13 @@ type
     { These are pieces of machine code, which call one of the helpers above if they do not know what to do. They get
       something in registers too. }
     hLoadHandler, hLoadOther, hLoadElement, hStoreElement,
-    hEnterProperty0, hEnterProperty1, hEnterProperty2, hEnterUndefined0, hEnterUndefined1, hEnterUndefined2);
+    { as hLoadHandler, for a[name]; and for writing a property that is new, or beside the object }
+    hLoadKeyedHandler, hStoreHandler, hDefineHandler,
+    { a === b and "if" for values that are no small numbers, and which word typeof gives, as a TTypeOfFlag in rT0 }
+    hQuickStrict, hQuickBoolean, hTypeIndex,
+    { Calls with so many arguments. The last two take any number of them. }
+    hEnterProperty0, hEnterProperty1, hEnterProperty2, hEnterUndefined0, hEnterUndefined1, hEnterUndefined2,
+    hEnterProperty, hEnterUndefined);
   TBaselineHelpers = array[TBaselineHelper] of Pointer;
 
 const
@@ -280,20 +286,36 @@ end;
 
 { A property that is not in the object itself. The map was the right one, the object is in rT1, and what the feedback has
   for that map is in rT3: see LoadNamed of v8.ic. }
-procedure MakeLoadHandlerStub;
+procedure MakeLoadHandlerStub(Helper: TBaselineHelper);
 var
-  Slow, IsObject, InObject: TLabel;
+  Slow, IsObject, InObject, Beside, IsNowhere: TLabel;
 begin
+  Beside := M.NewLabel;
+  IsNowhere := M.NewLabel;
   Slow := M.NewLabel;
   IsObject := M.NewLabel;
   InObject := M.NewLabel;
   M.TestImm(TMachineRegister.rT3, 1);
   M.JumpIf(TCondition.cNotEqual, IsObject);
-  { a small number: here only the array beside the object is of interest }
+  { a small number: the array beside the object, or the length of an array or a string }
   M.Move(TMachineRegister.rT2, TMachineRegister.rT3);
   M.AndImm(TMachineRegister.rT2, 15);
   M.CompareImm(TMachineRegister.rT2, kOutOfObject shl 1);
+  M.JumpIf(TCondition.cEqual, Beside);
+  M.CompareImm(TMachineRegister.rT2, kStringLength shl 1);
+  M.JumpIf(TCondition.cAbove, Slow);
+  M.JumpIf(TCondition.cEqual, IsNowhere);
+  M.CompareImm(TMachineRegister.rT2, kArrayLength shl 1);
   M.JumpIf(TCondition.cNotEqual, Slow);
+  M.Load(TMachineRegister.rAcc, TMachineRegister.rT1, PtrInt(PtrUInt(@PJSArray(nil).Length)) - 1);
+  M.ReturnFromCode;
+  { of a string it is a plain number }
+  M.Bind(IsNowhere);
+  M.Load(TMachineRegister.rAcc, TMachineRegister.rT1, PtrInt(PtrUInt(@PString(nil).Length)) - 1);
+  M.ShiftLeft(TMachineRegister.rAcc, 1);
+  M.ReturnFromCode;
+  IsNowhere := M.NewLabel;
+  M.Bind(Beside);
   M.Load(TMachineRegister.rT1, TMachineRegister.rT1, PtrInt(PtrUInt(@PJSObject(nil).Properties)) - 1);
   ToPointer(TMachineRegister.rT1);
   M.ShiftRight(TMachineRegister.rT3, 4);
@@ -317,7 +339,7 @@ begin
   M.JumpIfZero(TMachineRegister.rT2, InObject);
   { the two others that it can be have the same place for the value }
   M.CompareImm(TMachineRegister.rT2, kInDictionary shl 1);
-  M.JumpIf(TCondition.cAbove, Slow);
+  M.JumpIf(TCondition.cAbove, IsNowhere);
   M.Load(TMachineRegister.rT1, TMachineRegister.rT1, PtrInt(PtrUInt(@PJSObject(nil).Properties)) - 1);
   ToPointer(TMachineRegister.rT1);
   M.LoadIndexed(TMachineRegister.rAcc, TMachineRegister.rT1, TMachineRegister.rT4, OfItem(0));
@@ -325,9 +347,260 @@ begin
   M.Bind(InObject);
   M.LoadIndexed(TMachineRegister.rAcc, TMachineRegister.rT1, TMachineRegister.rT4, -1);
   M.ReturnFromCode;
+  { it is known that nobody has it }
+  M.Bind(IsNowhere);
+  M.CompareImm(TMachineRegister.rT2, kNowhere shl 1);
+  M.JumpIf(TCondition.cNotEqual, Slow);
+  M.MoveImm(TMachineRegister.rAcc, UndefinedValue);
+  M.ReturnFromCode;
 
   M.Bind(Slow);
-  M.JumpToCode(HelperStubs[TBaselineHelper.hLoadNamed]);
+  M.JumpToCode(HelperStubs[Helper]);
+end;
+
+{ Looks for a name in the table that all places with many kinds of objects share: see PlaceInMany of v8.ic. The map is in
+  rT2, the name in rT4, and the object, as an address, in rT1. What is known comes into rT3. }
+procedure FindInTable(Slow: TLabel);
+begin
+  M.Move(TMachineRegister.rT3, TMachineRegister.rT2);
+  M.ShiftRight(TMachineRegister.rT3, 10);
+  M.Xor_(TMachineRegister.rT3, TMachineRegister.rT2);
+  M.Xor_(TMachineRegister.rT3, TMachineRegister.rT4);
+  M.ShiftRight(TMachineRegister.rT3, 3);
+  M.AndImm(TMachineRegister.rT3, kManyCount - 1);
+  M.ShiftLeft(TMachineRegister.rT3, 2);
+  M.Load64(TMachineRegister.rT6, TMachineRegister.rRoot, PtrUInt(@Root.Many) - PtrUInt(@Root));
+  M.AddressOf(TMachineRegister.rT6, TMachineRegister.rT6, TMachineRegister.rT3);
+  M.CompareAt(TMachineRegister.rT2, TMachineRegister.rT6, PtrUInt(@TManyEntry(nil^).Map));
+  M.JumpIf(TCondition.cNotEqual, Slow);
+  M.CompareAt(TMachineRegister.rT4, TMachineRegister.rT6, PtrUInt(@TManyEntry(nil^).Name));
+  M.JumpIf(TCondition.cNotEqual, Slow);
+  M.Load(TMachineRegister.rT3, TMachineRegister.rT6, PtrUInt(@TManyEntry(nil^).Handler));
+end;
+
+{ A property is written. The map was the right one, the object is in rT1, and what the feedback has for that map in rT3:
+  see StoreNamed of v8.ic. Either it has a place beside the object, or the object does not have it yet and gets another
+  map. Helper does what is not done here. }
+procedure MakeStoreHandlerStub(Helper: TBaselineHelper);
+var
+  Slow, IsObject, InObject: TLabel;
+begin
+  Slow := M.NewLabel;
+  IsObject := M.NewLabel;
+  InObject := M.NewLabel;
+  M.TestImm(TMachineRegister.rT3, 1);
+  M.JumpIf(TCondition.cNotEqual, IsObject);
+  M.Move(TMachineRegister.rT2, TMachineRegister.rT3);
+  M.AndImm(TMachineRegister.rT2, 15);
+  M.CompareImm(TMachineRegister.rT2, kOutOfObject shl 1);
+  M.JumpIf(TCondition.cNotEqual, Slow);
+  M.Load(TMachineRegister.rT1, TMachineRegister.rT1, PtrInt(PtrUInt(@PJSObject(nil).Properties)) - 1);
+  ToPointer(TMachineRegister.rT1);
+  M.ShiftRight(TMachineRegister.rT3, 4);
+  M.StoreIndexed(TMachineRegister.rAcc, TMachineRegister.rT1, TMachineRegister.rT3, OfItem(0));
+  M.ReturnFromCode;
+
+  { a new property. That holds as long as no prototype has changed }
+  M.Bind(IsObject);
+  ToPointer(TMachineRegister.rT3);
+  M.Load64(TMachineRegister.rT2, TMachineRegister.rRoot, PtrUInt(@Root.Epoch) - PtrUInt(@Root));
+  M.Load(TMachineRegister.rT2, TMachineRegister.rT2, 0);
+  M.ShiftLeft(TMachineRegister.rT2, 1);
+  M.CompareAt(TMachineRegister.rT2, TMachineRegister.rT3, OfField(kHandlerEpoch));
+  M.JumpIf(TCondition.cNotEqual, Slow);
+  M.Load(TMachineRegister.rT4, TMachineRegister.rT3, OfField(kHandlerPlace));
+  { the new map }
+  M.Load(TMachineRegister.rT3, TMachineRegister.rT3, OfField(kHandlerHolder));
+  M.Move(TMachineRegister.rT2, TMachineRegister.rT4);
+  M.ShiftRight(TMachineRegister.rT4, 4);
+  M.AndImm(TMachineRegister.rT2, 15);
+  M.JumpIfZero(TMachineRegister.rT2, InObject);
+  { setters are for the helper }
+  M.CompareImm(TMachineRegister.rT2, kOutOfObject shl 1);
+  M.JumpIf(TCondition.cNotEqual, Slow);
+  { the array beside it may have to grow }
+  M.Load(TMachineRegister.rT2, TMachineRegister.rT1, PtrInt(PtrUInt(@PJSObject(nil).Properties)) - 1);
+  ToPointer(TMachineRegister.rT2);
+  M.CompareAt(TMachineRegister.rT4, TMachineRegister.rT2, PtrInt(PtrUInt(@PFixedArray(nil).Length)) - 1);
+  M.JumpIf(TCondition.cAboveEqual, Slow);
+  M.Store(TMachineRegister.rT3, TMachineRegister.rT1, -1);
+  M.StoreIndexed(TMachineRegister.rAcc, TMachineRegister.rT2, TMachineRegister.rT4, OfItem(0));
+  M.ReturnFromCode;
+  M.Bind(InObject);
+  M.Store(TMachineRegister.rT3, TMachineRegister.rT1, -1);
+  M.StoreIndexed(TMachineRegister.rAcc, TMachineRegister.rT1, TMachineRegister.rT4, -1);
+  M.ReturnFromCode;
+
+  M.Bind(Slow);
+  M.JumpToCode(HelperStubs[Helper]);
+end;
+
+{ The type of the object in S comes into D, which may be the same register. }
+procedure LoadTypeOf(D, S: TMachineRegister);
+begin
+  if D <> S then
+    M.Move(D, S);
+  ToPointer(D);
+  M.Load(D, D, -1);
+  ToPointer(D);
+  LoadInstanceType(D, D);
+end;
+
+{ a === b, where a is in rT1 and b in the accumulator, and not both are small numbers. The result is true or false in the
+  accumulator. What is left for the helper: numbers with a fraction, BigInts, and strings with the same length of which
+  not each is there only once. }
+procedure MakeStrictStub;
+var
+  Slow, IsSame, IsFalse, LeftIsSmi, LeftIsString: TLabel;
+begin
+  Slow := M.NewLabel;
+  IsSame := M.NewLabel;
+  IsFalse := M.NewLabel;
+  LeftIsSmi := M.NewLabel;
+  LeftIsString := M.NewLabel;
+  M.Compare(TMachineRegister.rT1, TMachineRegister.rAcc);
+  M.JumpIf(TCondition.cEqual, IsSame);
+  M.TestImm(TMachineRegister.rT1, 1);
+  M.JumpIf(TCondition.cEqual, LeftIsSmi);
+  LoadTypeOf(TMachineRegister.rT2, TMachineRegister.rT1);
+  M.CompareImm(TMachineRegister.rT2, Ord(FIRST_NONSTRING));
+  M.JumpIf(TCondition.cBelow, LeftIsString);
+  M.CompareImm(TMachineRegister.rT2, Ord(TInstanceType.HEAP_NUMBER));
+  M.JumpIf(TCondition.cEqual, Slow);
+  M.CompareImm(TMachineRegister.rT2, Ord(TInstanceType.BIGINT));
+  M.JumpIf(TCondition.cEqual, Slow);
+  { an object, undefined and so on are the same as nothing else }
+  M.Bind(IsFalse);
+  M.MoveImm(TMachineRegister.rAcc, FalseValue);
+  M.ReturnFromCode;
+
+  { the other one is no small number, so only one with a fraction could be the same: 1.0 is written in either way }
+  M.Bind(LeftIsSmi);
+  LoadTypeOf(TMachineRegister.rT2, TMachineRegister.rAcc);
+  M.CompareImm(TMachineRegister.rT2, Ord(TInstanceType.HEAP_NUMBER));
+  M.JumpIf(TCondition.cEqual, Slow);
+  M.Jump(IsFalse);
+
+  M.Bind(LeftIsString);
+  M.TestImm(TMachineRegister.rAcc, 1);
+  M.JumpIf(TCondition.cEqual, IsFalse);
+  LoadTypeOf(TMachineRegister.rT3, TMachineRegister.rAcc);
+  M.CompareImm(TMachineRegister.rT3, Ord(FIRST_NONSTRING));
+  M.JumpIf(TCondition.cAboveEqual, IsFalse);
+  { Two that are both there only once are different, as they are not the same. These two types are 0 and 1. }
+  M.Or_(TMachineRegister.rT3, TMachineRegister.rT2);
+  M.CompareImm(TMachineRegister.rT3, Ord(TInstanceType.INTERNALIZED_TWO_BYTE_STRING));
+  M.JumpIf(TCondition.cBelowEqual, IsFalse);
+  M.Move(TMachineRegister.rT3, TMachineRegister.rAcc);
+  ToPointer(TMachineRegister.rT3);
+  ToPointer(TMachineRegister.rT1);
+  M.Load(TMachineRegister.rT3, TMachineRegister.rT3, PtrInt(PtrUInt(@PString(nil).Length)) - 1);
+  M.CompareAt(TMachineRegister.rT3, TMachineRegister.rT1, PtrInt(PtrUInt(@PString(nil).Length)) - 1);
+  M.JumpIf(TCondition.cNotEqual, IsFalse);
+  M.Jump(Slow);
+
+  { NaN is not the same as itself }
+  M.Bind(IsSame);
+  LoadTypeOf(TMachineRegister.rT1, TMachineRegister.rT1);
+  M.CompareImm(TMachineRegister.rT1, Ord(TInstanceType.HEAP_NUMBER));
+  M.JumpIf(TCondition.cEqual, Slow);
+  M.MoveImm(TMachineRegister.rAcc, TrueValue);
+  M.ReturnFromCode;
+
+  M.Bind(Slow);
+  M.JumpToCode(HelperStubs[TBaselineHelper.hEqualStrict]);
+end;
+
+{ What "if" makes of the accumulator, which stays: 0 or 1 in rT0. Numbers that are not small are for the helper. }
+procedure MakeBooleanStub;
+var
+  Slow, IsTrue, IsFalse, IsSmi, IsString: TLabel;
+begin
+  Slow := M.NewLabel;
+  IsTrue := M.NewLabel;
+  IsFalse := M.NewLabel;
+  IsSmi := M.NewLabel;
+  IsString := M.NewLabel;
+  M.TestImm(TMachineRegister.rAcc, 1);
+  M.JumpIf(TCondition.cEqual, IsSmi);
+  M.CompareImm(TMachineRegister.rAcc, NullValue);
+  M.JumpIf(TCondition.cEqual, IsFalse);
+  M.Move(TMachineRegister.rT1, TMachineRegister.rAcc);
+  ToPointer(TMachineRegister.rT1);
+  M.Load(TMachineRegister.rT2, TMachineRegister.rT1, -1);
+  ToPointer(TMachineRegister.rT2);
+  LoadInstanceType(TMachineRegister.rT3, TMachineRegister.rT2);
+  M.CompareImm(TMachineRegister.rT3, Ord(FIRST_NONSTRING));
+  M.JumpIf(TCondition.cBelow, IsString);
+  M.CompareImm(TMachineRegister.rT3, Ord(FIRST_JS_RECEIVER));
+  M.JumpIf(TCondition.cBelow, Slow);
+  { an object, unless it acts as if it were undefined }
+  M.LoadByte(TMachineRegister.rT2, TMachineRegister.rT2, PtrInt(PtrUInt(@PMap(nil).Flags)) - 1);
+  M.TestImm(TMachineRegister.rT2, 1 shl Ord(TMapFlag.kIsUndetectable));
+  M.JumpIf(TCondition.cNotEqual, IsFalse);
+  M.Bind(IsTrue);
+  M.MoveImm(TMachineRegister.rT0, 1);
+  M.ReturnFromCode;
+  M.Bind(IsSmi);
+  M.CompareImm(TMachineRegister.rAcc, 0);
+  M.JumpIf(TCondition.cNotEqual, IsTrue);
+  M.Bind(IsFalse);
+  M.MoveImm(TMachineRegister.rT0, 0);
+  M.ReturnFromCode;
+  M.Bind(IsString);
+  M.Load(TMachineRegister.rT1, TMachineRegister.rT1, PtrInt(PtrUInt(@PString(nil).Length)) - 1);
+  M.JumpIfZero(TMachineRegister.rT1, IsFalse);
+  M.Jump(IsTrue);
+  M.Bind(Slow);
+  M.JumpToCode(HelperStubs[TBaselineHelper.hToBoolean]);
+end;
+
+{ Which word typeof has for the accumulator, which stays: see HasTypeOf of v8.runtime_object. }
+procedure MakeTypeStub;
+var
+  Labels: array[TTypeOfFlag] of TLabel;
+  Flag: TTypeOfFlag;
+begin
+  for Flag := Low(Flag) to High(Flag) do
+    Labels[Flag] := M.NewLabel;
+  M.TestImm(TMachineRegister.rAcc, 1);
+  M.JumpIf(TCondition.cEqual, Labels[TTypeOfFlag.kNumber]);
+  M.CompareImm(TMachineRegister.rAcc, UndefinedValue);
+  M.JumpIf(TCondition.cEqual, Labels[TTypeOfFlag.kUndefined]);
+  { the word for null is object }
+  M.CompareImm(TMachineRegister.rAcc, NullValue);
+  M.JumpIf(TCondition.cEqual, Labels[TTypeOfFlag.kObject]);
+  M.CompareImm(TMachineRegister.rAcc, TrueValue);
+  M.JumpIf(TCondition.cEqual, Labels[TTypeOfFlag.kBoolean]);
+  M.CompareImm(TMachineRegister.rAcc, FalseValue);
+  M.JumpIf(TCondition.cEqual, Labels[TTypeOfFlag.kBoolean]);
+  M.Move(TMachineRegister.rT2, TMachineRegister.rAcc);
+  ToPointer(TMachineRegister.rT2);
+  M.Load(TMachineRegister.rT2, TMachineRegister.rT2, -1);
+  ToPointer(TMachineRegister.rT2);
+  LoadInstanceType(TMachineRegister.rT1, TMachineRegister.rT2);
+  M.CompareImm(TMachineRegister.rT1, Ord(FIRST_NONSTRING));
+  M.JumpIf(TCondition.cBelow, Labels[TTypeOfFlag.kString]);
+  M.CompareImm(TMachineRegister.rT1, Ord(TInstanceType.SYMBOL));
+  M.JumpIf(TCondition.cEqual, Labels[TTypeOfFlag.kSymbol]);
+  M.CompareImm(TMachineRegister.rT1, Ord(TInstanceType.HEAP_NUMBER));
+  M.JumpIf(TCondition.cEqual, Labels[TTypeOfFlag.kNumber]);
+  M.CompareImm(TMachineRegister.rT1, Ord(TInstanceType.BIGINT));
+  M.JumpIf(TCondition.cEqual, Labels[TTypeOfFlag.kBigInt]);
+  M.CompareImm(TMachineRegister.rT1, Ord(FIRST_JS_RECEIVER));
+  M.JumpIf(TCondition.cBelow, Labels[TTypeOfFlag.kOther]);
+  M.LoadByte(TMachineRegister.rT2, TMachineRegister.rT2, PtrInt(PtrUInt(@PMap(nil).Flags)) - 1);
+  M.TestImm(TMachineRegister.rT2, 1 shl Ord(TMapFlag.kIsUndetectable));
+  M.JumpIf(TCondition.cNotEqual, Labels[TTypeOfFlag.kUndefined]);
+  M.TestImm(TMachineRegister.rT2, 1 shl Ord(TMapFlag.kIsCallable));
+  M.JumpIf(TCondition.cNotEqual, Labels[TTypeOfFlag.kFunction]);
+  M.Jump(Labels[TTypeOfFlag.kObject]);
+  for Flag := Low(Flag) to High(Flag) do
+  begin
+    M.Bind(Labels[Flag]);
+    M.MoveImm(TMachineRegister.rT0, Ord(Flag));
+    M.ReturnFromCode;
+  end;
 end;
 
 { The map, in rT2, is not the one that the feedback has. rT1 has the object, rT3 where the feedback is, in bytes from
@@ -375,20 +648,7 @@ begin
 
   { see PlaceInMany }
   M.Bind(InTable);
-  M.Move(TMachineRegister.rT3, TMachineRegister.rT2);
-  M.ShiftRight(TMachineRegister.rT3, 10);
-  M.Xor_(TMachineRegister.rT3, TMachineRegister.rT2);
-  M.Xor_(TMachineRegister.rT3, TMachineRegister.rT4);
-  M.ShiftRight(TMachineRegister.rT3, 3);
-  M.AndImm(TMachineRegister.rT3, kManyCount - 1);
-  M.ShiftLeft(TMachineRegister.rT3, 2);
-  M.Load64(TMachineRegister.rT6, TMachineRegister.rRoot, PtrUInt(@Root.Many) - PtrUInt(@Root));
-  M.AddressOf(TMachineRegister.rT6, TMachineRegister.rT6, TMachineRegister.rT3);
-  M.CompareAt(TMachineRegister.rT2, TMachineRegister.rT6, PtrUInt(@TManyEntry(nil^).Map));
-  M.JumpIf(TCondition.cNotEqual, Slow);
-  M.CompareAt(TMachineRegister.rT4, TMachineRegister.rT6, PtrUInt(@TManyEntry(nil^).Name));
-  M.JumpIf(TCondition.cNotEqual, Slow);
-  M.Load(TMachineRegister.rT3, TMachineRegister.rT6, PtrUInt(@TManyEntry(nil^).Handler));
+  FindInTable(Slow);
   M.Jump(Simple);
   M.Bind(Slow);
   M.JumpToCode(HelperStubs[TBaselineHelper.hLoadNamed]);
@@ -405,16 +665,23 @@ const
   rFree = TMachineRegister.rT8;
 var
   Count, Size: LongInt;
-  IsUndefined: Boolean;
+  IsUndefined, IsAny: Boolean;
   Slow, IsPlain, IsSloppy, Enough, Again, Done: TLabel;
 begin
-  IsUndefined := Helper >= TBaselineHelper.hEnterUndefined0;
-  if IsUndefined then
+  { any number of arguments. Then rT3 has how many, and rT4 where the first one is }
+  IsAny := Helper >= TBaselineHelper.hEnterProperty;
+  IsUndefined := (Helper >= TBaselineHelper.hEnterUndefined0) and (Helper <> TBaselineHelper.hEnterProperty);
+  if IsAny then
+    Count := 0
+  else if IsUndefined then
     Count := Ord(Helper) - Ord(TBaselineHelper.hEnterUndefined0)
   else
     Count := Ord(Helper) - Ord(TBaselineHelper.hEnterProperty0);
   { of the bytecode }
-  Size := Count + 4 - Ord(IsUndefined);
+  if IsAny then
+    Size := 5
+  else
+    Size := Count + 4 - Ord(IsUndefined);
   Slow := M.NewLabel;
   IsPlain := M.NewLabel;
   IsSloppy := M.NewLabel;
@@ -458,7 +725,10 @@ begin
   M.LoadWord(rFree, rNew, PtrInt(PtrUInt(@PSharedFunctionInfo(nil).FormalParameterCount)) - 1);
   M.Load64(rNew, TMachineRegister.rRoot, PtrUInt(@Root.ValueTop) - PtrUInt(@Root));
   M.Load64(rNew, rNew, 0);
-  M.AddImm(rFree, -Count);
+  if IsAny then
+    M.Sub(rFree, TMachineRegister.rT3)
+  else
+    M.AddImm(rFree, -Count);
   M.JumpIf(TCondition.cLessEqual, Enough);
   Again := M.NewLabel;
   M.Bind(Again);
@@ -467,6 +737,23 @@ begin
   M.AddImm(rFree, -1);
   M.JumpIf(TCondition.cGreater, Again);
   M.Bind(Enough);
+  if IsAny then
+  begin
+    { the others, the last one first. rT4 is behind it then }
+    Again := M.NewLabel;
+    Done := M.NewLabel;
+    M.AddressOf(TMachineRegister.rT4, TMachineRegister.rT4, TMachineRegister.rT3);
+    M.Move(rFree, TMachineRegister.rT3);
+    M.JumpIfZero(rFree, Done);
+    M.Bind(Again);
+    M.AddImm64(TMachineRegister.rT4, -kTaggedSize);
+    M.Load(TMachineRegister.rT5, TMachineRegister.rT4, 0);
+    M.Store(TMachineRegister.rT5, rNew, 0);
+    M.AddImm64(rNew, kTaggedSize);
+    M.AddImm(rFree, -1);
+    M.JumpIf(TCondition.cGreater, Again);
+    M.Bind(Done);
+  end;
   { where the registers of the new frame begin }
   M.AddImm64(rNew, (Count + kFrameFixedSize) * kTaggedSize);
   M.Load(rFree, rCode, PtrInt(PtrUInt(@PBytecodeArray(nil).RegisterCount)) - 1);
@@ -493,7 +780,13 @@ begin
   M.AddImm(rFree, Size shl (kLinkLengthShift + 1));
   M.Store(rFree, rNew, kFrameLink * kTaggedSize);
   M.Store(rClosure, rNew, kFrameClosure * kTaggedSize);
-  M.StoreImm(Smi(Count), rNew, kFrameArgumentCount * kTaggedSize);
+  if IsAny then
+  begin
+    M.ShiftLeft(TMachineRegister.rT3, 1);
+    M.Store(TMachineRegister.rT3, rNew, kFrameArgumentCount * kTaggedSize);
+  end
+  else
+    M.StoreImm(Smi(Count), rNew, kFrameArgumentCount * kTaggedSize);
   M.StoreImm(0, rNew, kFrameOffset * kTaggedSize);
   { rCode is an address, whose lower half is the value }
   {$ifdef V8_CAGE_BASE}
@@ -578,8 +871,14 @@ begin
   end;
   M.Jump(IsPlain);
   M.Bind(Slow);
-  M.JumpToCode(HelperStubs[TBaselineHelper(Ord(TBaselineHelper.hCallProperty0) + Ord(Helper) -
-    Ord(TBaselineHelper.hEnterProperty0))]);
+  if IsAny then
+    if IsUndefined then
+      M.JumpToCode(HelperStubs[TBaselineHelper.hCall])
+    else
+      M.JumpToCode(HelperStubs[TBaselineHelper.hCallProperty])
+  else
+    M.JumpToCode(HelperStubs[TBaselineHelper(Ord(TBaselineHelper.hCallProperty0) + Ord(Helper) -
+      Ord(TBaselineHelper.hEnterProperty0))]);
 end;
 
 { a[i], where a is in rT1. For reading, i is in the accumulator; for writing it is in rT2, and the value in the
@@ -588,11 +887,44 @@ procedure MakeElementStub(IsStore: Boolean);
 const
   kHelperOf: array[Boolean] of TBaselineHelper = (TBaselineHelper.hLoadKeyed, TBaselineHelper.hStoreKeyed);
 var
-  Slow: TLabel;
+  Slow, IsIndex, Other: TLabel;
 begin
   Slow := M.NewLabel;
   if not IsStore then
+  begin
+    { o[name]. If the string is there only once, and is known not to be the number of an element, the table for all
+      kinds of objects may have it. }
+    IsIndex := M.NewLabel;
+    Other := M.NewLabel;
+    M.TestImm(TMachineRegister.rAcc, 1);
+    M.JumpIf(TCondition.cEqual, IsIndex);
+    M.TestImm(TMachineRegister.rT1, 1);
+    M.JumpIf(TCondition.cEqual, Slow);
+    M.Move(TMachineRegister.rT4, TMachineRegister.rAcc);
     M.Move(TMachineRegister.rT2, TMachineRegister.rAcc);
+    ToPointer(TMachineRegister.rT2);
+    M.Load(TMachineRegister.rT3, TMachineRegister.rT2, PtrInt(PtrUInt(@PName(nil).Hash)) - 1);
+    M.AndImm(TMachineRegister.rT3, kHashIsKnown or kHashIsIndex);
+    M.CompareImm(TMachineRegister.rT3, kHashIsKnown);
+    M.JumpIf(TCondition.cNotEqual, Slow);
+    M.Load(TMachineRegister.rT2, TMachineRegister.rT2, -1);
+    ToPointer(TMachineRegister.rT2);
+    LoadInstanceType(TMachineRegister.rT2, TMachineRegister.rT2);
+    M.CompareImm(TMachineRegister.rT2, Ord(TInstanceType.INTERNALIZED_TWO_BYTE_STRING));
+    M.JumpIf(TCondition.cAbove, Slow);
+    ToPointer(TMachineRegister.rT1);
+    M.Load(TMachineRegister.rT2, TMachineRegister.rT1, -1);
+    FindInTable(Slow);
+    M.TestImm(TMachineRegister.rT3, 15);
+    M.JumpIf(TCondition.cNotEqual, Other);
+    M.ShiftRight(TMachineRegister.rT3, 4);
+    M.LoadIndexed(TMachineRegister.rAcc, TMachineRegister.rT1, TMachineRegister.rT3, -1);
+    M.ReturnFromCode;
+    M.Bind(Other);
+    M.JumpToCode(HelperStubs[TBaselineHelper.hLoadKeyedHandler]);
+    M.Bind(IsIndex);
+    M.Move(TMachineRegister.rT2, TMachineRegister.rAcc);
+  end;
   { below 0 the highest bit is 1 }
   M.TestImm(TMachineRegister.rT2, LongWord($80000001));
   M.JumpIf(TCondition.cNotEqual, Slow);
@@ -656,14 +988,26 @@ begin
     MakeHelperStub(Helper);
   end;
   HelperStubs[TBaselineHelper.hLoadHandler] := Here;
-  MakeLoadHandlerStub;
+  MakeLoadHandlerStub(TBaselineHelper.hLoadNamed);
+  HelperStubs[TBaselineHelper.hLoadKeyedHandler] := Here;
+  MakeLoadHandlerStub(TBaselineHelper.hLoadKeyed);
+  HelperStubs[TBaselineHelper.hStoreHandler] := Here;
+  MakeStoreHandlerStub(TBaselineHelper.hStoreNamed);
+  HelperStubs[TBaselineHelper.hDefineHandler] := Here;
+  MakeStoreHandlerStub(TBaselineHelper.hDefineNamed);
+  HelperStubs[TBaselineHelper.hQuickStrict] := Here;
+  MakeStrictStub;
+  HelperStubs[TBaselineHelper.hQuickBoolean] := Here;
+  MakeBooleanStub;
+  HelperStubs[TBaselineHelper.hTypeIndex] := Here;
+  MakeTypeStub;
   HelperStubs[TBaselineHelper.hLoadOther] := Here;
   MakeLoadOtherStub;
   HelperStubs[TBaselineHelper.hLoadElement] := Here;
   MakeElementStub(False);
   HelperStubs[TBaselineHelper.hStoreElement] := Here;
   MakeElementStub(True);
-  for Helper := TBaselineHelper.hEnterProperty0 to TBaselineHelper.hEnterUndefined2 do
+  for Helper := TBaselineHelper.hEnterProperty0 to TBaselineHelper.hEnterUndefined do
   begin
     HelperStubs[Helper] := Here;
     MakeEnterStub(Helper);
@@ -840,7 +1184,11 @@ var
   Place: LongWord;
 begin
   { this piece of code knows how long the bytecode is }
-  if (Scale > 1) and (Helper >= TBaselineHelper.hEnterProperty0) then
+  if (Scale > 1) and (Helper = TBaselineHelper.hEnterProperty) then
+    Helper := TBaselineHelper.hCallProperty
+  else if (Scale > 1) and (Helper = TBaselineHelper.hEnterUndefined) then
+    Helper := TBaselineHelper.hCall
+  else if (Scale > 1) and (Helper >= TBaselineHelper.hEnterProperty0) then
     Helper := TBaselineHelper(Ord(Helper) - Ord(TBaselineHelper.hEnterProperty0) + Ord(TBaselineHelper.hCallProperty0));
   { only the lower half of the address, which is all there is: see MakeHelperStub }
   Place := LongWord(PtrUInt(@Source.Bytes[Current]));
@@ -882,7 +1230,7 @@ begin
       M.MoveImm(TMachineRegister.rT4, ConstantAt(1));
     end;
     CallHelper(Slow[I].Helper);
-    if Slow[I].Helper = TBaselineHelper.hToBoolean then
+    if Slow[I].Helper = TBaselineHelper.hQuickBoolean then
     begin
       M.TestImm(TMachineRegister.rT0, 1);
       M.JumpIf(TCondition.cNotEqual, Slow[I].WhenTrue);
@@ -1051,7 +1399,7 @@ begin
   M.CompareImm(rAcc, UndefinedValue);
   M.JumpIf(TCondition.cEqual, WhenFalse);
   Index := SlowCount;
-  M.Jump(SlowWay(TBaselineHelper.hToBoolean, 0));
+  M.Jump(SlowWay(TBaselineHelper.hQuickBoolean, 0));
   Slow[Index].WhenTrue := WhenTrue;
   Slow[Index].WhenFalse := WhenFalse;
 end;
@@ -1238,7 +1586,7 @@ begin
       begin
         Back := M.NewLabel;
         L := SlowWay(TBaselineHelper.hStoreNamed, Back);
-        FindField(L, L, L);
+        FindField(L, L, SlowWay(TBaselineHelper.hStoreHandler, Back));
         M.StoreIndexed(rAcc, rT1, rT3, -1);
         M.Bind(Back);
       end;
@@ -1254,7 +1602,15 @@ begin
         CallHelper(TBaselineHelper.hStoreElement);
       end;
 
-    TBytecode.kDefineNamedOwnProperty: CallHelper(TBaselineHelper.hDefineNamed);
+    { in a literal. The next object takes the same way from map to map }
+    TBytecode.kDefineNamedOwnProperty:
+      begin
+        Back := M.NewLabel;
+        L := SlowWay(TBaselineHelper.hDefineNamed, Back);
+        FindField(L, L, SlowWay(TBaselineHelper.hDefineHandler, Back));
+        M.Jump(L);
+        M.Bind(Back);
+      end;
     TBytecode.kStaGlobal: CallHelper(TBaselineHelper.hStoreGlobal);
 
     { --- operators --- }
@@ -1539,14 +1895,20 @@ begin
         M.Bind(Back);
       end;
     TBytecode.kTestEqual: CompareQuickly(TCondition.cEqual, TBaselineHelper.hEqual, Next);
-    TBytecode.kTestEqualStrict: CompareQuickly(TCondition.cEqual, TBaselineHelper.hEqualStrict, Next);
+    TBytecode.kTestEqualStrict: CompareQuickly(TCondition.cEqual, TBaselineHelper.hQuickStrict, Next);
     TBytecode.kTestLessThan: CompareQuickly(TCondition.cLess, TBaselineHelper.hLess, Next);
     TBytecode.kTestGreaterThan: CompareQuickly(TCondition.cGreater, TBaselineHelper.hGreater, Next);
     TBytecode.kTestLessThanOrEqual: CompareQuickly(TCondition.cLessEqual, TBaselineHelper.hLessOrEqual, Next);
     TBytecode.kTestGreaterThanOrEqual:
       CompareQuickly(TCondition.cGreaterEqual, TBaselineHelper.hGreaterOrEqual, Next);
 
-    TBytecode.kTestTypeOf: CallHelper(TBaselineHelper.hTypeOf);
+    TBytecode.kTestTypeOf:
+      begin
+        Value := Source.Bytes[Current + 1];
+        CallHelper(TBaselineHelper.hTypeIndex);
+        M.CompareImm(rT0, Value);
+        MakeBoolean(TCondition.cEqual, Next, -1);
+      end;
     TBytecode.kTestInstanceOf: CallHelper(TBaselineHelper.hInstanceOf);
 
     { --- jumps --- }
@@ -1633,7 +1995,24 @@ begin
     TBytecode.kSwitchOnSmiNoFeedback, TBytecode.kSwitchOnGeneratorState: CallHelper(TBaselineHelper.hJump);
 
     { --- calls --- }
-    TBytecode.kCallProperty, TBytecode.kCallAnyReceiver: CallHelper(TBaselineHelper.hCallProperty);
+    { what is before the dot is the first one of the list }
+    TBytecode.kCallProperty, TBytecode.kCallAnyReceiver:
+      begin
+        M.Load(rT1, rBase, RegisterAt(0));
+        M.Load(rT2, rBase, RegisterAt(1));
+        M.MoveImm(rT3, Unsigned(2) - 1);
+        M.Move64(TMachineRegister.rT4, rBase);
+        M.AddImm64(TMachineRegister.rT4, RegisterAt(1) + kTaggedSize);
+        CallHelper(TBaselineHelper.hEnterProperty);
+      end;
+    TBytecode.kCallUndefinedReceiver:
+      begin
+        M.Load(rT1, rBase, RegisterAt(0));
+        M.MoveImm(rT3, Unsigned(2));
+        M.Move64(TMachineRegister.rT4, rBase);
+        M.AddImm64(TMachineRegister.rT4, RegisterAt(1));
+        CallHelper(TBaselineHelper.hEnterUndefined);
+      end;
     TBytecode.kCallProperty0, TBytecode.kCallProperty1, TBytecode.kCallProperty2:
       begin
         M.Load(rT1, rBase, RegisterAt(0));
@@ -1655,7 +2034,7 @@ begin
           M.Load(TMachineRegister.rT4, rBase, RegisterAt(2));
         CallHelper(TBaselineHelper(Ord(TBaselineHelper.hEnterUndefined0) + Value));
       end;
-    TBytecode.kCallUndefinedReceiver, TBytecode.kCallWithSpread, TBytecode.kCallJSRuntime,
+    TBytecode.kCallWithSpread, TBytecode.kCallJSRuntime,
     TBytecode.kConstructWithSpread, TBytecode.kConstructForwardAllArgs:
       CallHelper(TBaselineHelper.hCall);
     TBytecode.kConstruct: CallHelper(TBaselineHelper.hConstruct);

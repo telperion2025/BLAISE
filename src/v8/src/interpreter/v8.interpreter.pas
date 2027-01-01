@@ -228,6 +228,7 @@ var
   F: PSharedFunctionInfo;
   Trap, Handler: TTagged;
   Three: array[0..2] of TTagged;
+  Code: TBuiltin;
 begin
   repeat
     if Callee and 1 <> 0 then
@@ -239,6 +240,40 @@ begin
               ThrowClassConstructorCalled(Callee);
             if (F.FunctionData and 1 = 0) and ((F.FunctionData <> 0) or (F.Script = 0)) then
             begin
+              { f.call(this, ...) and f.apply(this, [...]) are common in libraries. The function that is meant is entered
+                right away, so that its frame is on the same stack, and its machine code can be reached with a jump. }
+              Code := Builtins[SmiValue(F.FunctionData)];
+              if (@Code = @CodeOfCall) and IsCallable(Receiver) then
+              begin
+                Callee := Receiver;
+                if Count > 0 then
+                begin
+                  Receiver := Args^;
+                  Inc(Args);
+                  Dec(Count);
+                end
+                else
+                  Receiver := UndefinedValue;
+                Continue;
+              end;
+              if (@Code = @CodeOfApply) and IsCallable(Receiver) then
+              begin
+                Callee := Receiver;
+                if Count > 0 then
+                  Receiver := Args^
+                else
+                  Receiver := UndefinedValue;
+                if (Count < 2) or IsNullOrUndefined(Args[1]) then
+                  Count := 0
+                else
+                begin
+                  { This may run scripts, if the list has getters. They have activations of their own. }
+                  S.List := ListFromArrayLike(Args[1]);
+                  Args := @FixedArray(S.List).Items[0];
+                  Count := FixedArray(S.List).Length;
+                end;
+                Continue;
+              end;
               S.Accumulator := CallBuiltin(Callee, Receiver, UndefinedValue, Args, Count);
               Exit(False);
             end;
@@ -835,11 +870,6 @@ begin
   Result := NewNumberFromInt(Left);
 end;
 
-function TypeOfHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
-begin
-  Result := ToBoolean_(HasTypeOf(Acc, TTypeOfFlag(PC[1])));
-end;
-
 function InstanceOfHelper(var S: TActivation; PC: PByte; Acc: TTagged): TTagged;
 begin
   Result := ToBoolean_(InstanceOf(RegisterOf(S, PC, 0)^, Acc));
@@ -930,13 +960,13 @@ end;
 const
   kHelpers: TBaselineHelpers = (@StepHelper, @LoadGlobalHelper, @LoadNamedHelper, @LoadKeyedHelper,
     @StoreNamedHelper, @StoreKeyedHelper, @AddHelper, @SubHelper, @MulHelper, @AddSmiHelper, @SubSmiHelper,
-    @DivHelper, @NegateHelper, @BitwiseHelper, @TypeOfHelper, @InstanceOfHelper, @StoreGlobalHelper,
+    @DivHelper, @NegateHelper, @BitwiseHelper, @InstanceOfHelper, @StoreGlobalHelper,
     @DefineNamedHelper, @EqualHelper, @EqualStrictHelper, @LessHelper, @GreaterHelper, @LessOrEqualHelper,
       @GreaterOrEqualHelper,
     @ToBooleanHelper, @CallHelper, @JumpHelper, @ConstructHelper, @CallPropertyHelper, @CallProperty0Helper,
       @CallProperty1Helper,
     @CallProperty2Helper, @CallUndefined0Helper, @CallUndefined1Helper, @CallUndefined2Helper, @ReturnHelper,
-    nil, nil, nil, nil, nil, nil, nil, nil, nil, nil);
+    nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil);
 
 { where a frame goes on after something was thrown, or nil }
 function FindHandler(Base: PTagged; Offset: LongInt): PHandlerEntry;

@@ -287,6 +287,8 @@ begin
   P := Native(TNativeSlot.sFunctionPrototype);
   F := InstallConstructor(Global, 'Function', FunctionConstructor, 1, P);
   SetNative(TNativeSlot.sFunctionFunction, F);
+  CodeOfCall := ProtoCall;
+  CodeOfApply := ProtoApply;
   { calls through these two do not show in a stack }
   HideInStacks(InstallFunction(P, 'apply', ProtoApply, 2));
   { bind makes a new function, so it stays visible }
