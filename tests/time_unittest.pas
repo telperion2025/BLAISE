@@ -1976,6 +1976,31 @@ begin
   Expect('-inf s', Low(Int64));
 end;
 
+{ The clock of the system never goes back, and while the program sleeps for 20 milliseconds it goes on by at least as
+  much. That it is not a minute shows that seconds and parts of them are put together rightly. }
+procedure PlatformTest_Clock;
+var
+  First, Last, Now_: Int64;
+  I: LongInt;
+  GoesBack: Boolean;
+begin
+  First := PlatformMicros;
+  Last := First;
+  GoesBack := False;
+  for I := 1 to 10000 do
+  begin
+    Now_ := PlatformMicros;
+    if Now_ < Last then GoesBack := True;
+    Last := Now_;
+  end;
+  EXPECT_FALSE(GoesBack);
+  First := PlatformMicros;
+  PlatformSleep(20000);
+  Last := PlatformMicros;
+  EXPECT_TRUE(Last - First >= 20000);
+  EXPECT_TRUE(Last - First < 60000000);
+end;
+
 procedure RegisterTests;
 begin
   TEST('TimeTestOutOfBounds', 'FromExplodedOutOfBoundsTime', @TimeTestOutOfBounds_FromExplodedOutOfBoundsTime);
@@ -2064,6 +2089,7 @@ begin
   TEST('TimeTicksLogging', 'ZeroTime', @TimeTicksLogging_ZeroTime);
   TEST('TimeTicksLogging', 'FortyYearsLater', @TimeTicksLogging_FortyYearsLater);
   TEST('TimeDelta', 'ToStringOfAnySize', @TimeDelta_ToStringOfAnySize);
+  TEST('PlatformTest', 'Clock', @PlatformTest_Clock);
 end;
 
 end.

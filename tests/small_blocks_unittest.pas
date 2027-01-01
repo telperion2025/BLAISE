@@ -742,7 +742,9 @@ begin
   EXPECT_EQ(0, T^.Wrong);
   { the records of the ended threads are taken over with their free lists full, so the number of
     pieces may not grow with the number of threads }
-  EXPECT_TRUE(PiecesAfter <= PiecesBefore + 8,
+  { The first of them may have had to make a record of its own, if none was left by an earlier thread, and that gets a
+    piece for each of the 32 sizes. All others must do with it. }
+  EXPECT_TRUE(PiecesAfter <= PiecesBefore + 32,
     'pieces: ' + IntToStr(PiecesBefore) + ' -> ' + IntToStr(PiecesAfter));
   Dispose(T);
 end;

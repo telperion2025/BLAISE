@@ -135,11 +135,138 @@ implementation
 { blaise.threads is only named: with it, Free Pascal can start threads }
 uses blaise.threads, Math, BaseUnix, Unix, UnixType, Linux, Sockets;
 
+{ --- the clock without a system call --- }
+
+{$push}{$pointermath on}
+
+type
+  TClockGetTime = function(Which: clockid_t; Time: PTimeSpec): LongInt; cdecl;
+
+  { What is needed of the format ELF, with 64 bits }
+  PElfHeader = ^TElfHeader;
+  TElfHeader = record
+    Ident: array[0..15] of Byte;
+    Kind, Machine: Word;
+    Version: LongWord;
+    Entry, ProgramOffset, SectionOffset: QWord;
+    Flags: LongWord;
+    HeaderSize, ProgramSize, ProgramCount, SectionSize, SectionCount, NameSection: Word;
+  end;
+  PElfProgram = ^TElfProgram;
+  TElfProgram = record
+    Kind, Flags: LongWord;
+    Offset, Address, Physical, FileSize, MemorySize, Alignment: QWord;
+  end;
+  PElfSymbol = ^TElfSymbol;
+  TElfSymbol = record
+    Name: LongWord;
+    Info, Other: Byte;
+    Section: Word;
+    Value, Size: QWord;
+  end;
+
+const
+  { the kinds of parts and of entries that are looked for }
+  kPartLoad = 1;
+  kPartDynamic = 2;
+  kEntryHash = 4;
+  kEntryStrings = 5;
+  kEntrySymbols = 6;
+  { behind what the environment says: where the kernel's own library lies }
+  kSystemLibrary = 33;
+  kNameOfClock = {$ifdef CPUAARCH64}'__kernel_clock_gettime'{$else}'__vdso_clock_gettime'{$endif};
+
+var
+  { nil if the kernel has none, and then it is asked with a system call }
+  QuickClock: TClockGetTime;
+
+{ Linux puts a small library of its own (the "vDSO") into each process. Its clock reads the counter of the processor and
+  calculates the time from it, without going into the kernel, so it takes a tenth of the time. Scripts and the browser
+  itself ask for the time very often. C libraries find it in this way too: behind the environment of a process there is
+  a list of pairs of numbers, and one of them says where the library lies. It is an ordinary file in the format ELF, in
+  which the name has to be looked up. The cage of a page process changes nothing about it, as no system call is made. }
+procedure FindQuickClock;
+var
+  Each: PPointer;
+  Pair, Entry: PQWord;
+  Base, Symbols, Strings: PByte;
+  Parts: PElfProgram;
+  Symbol: PElfSymbol;
+  Hash: PLongWord;
+  Shift: PtrInt;
+  I, Count: LongInt;
+
+  { Linux leaves these as they are in the file, and others may have added the address already }
+  function Placed(Value: QWord): PByte;
+  begin
+    if Value < PtrUInt(Base) then
+      Result := PByte(PtrUInt(Value) + PtrUInt(Shift))
+    else
+      Result := PByte(PtrUInt(Value));
+  end;
+
+begin
+  { the environment ends with nil, and the pairs begin behind it }
+  Each := PPointer(envp);
+  if Each = nil then Exit;
+  while Each^ <> nil do Inc(Each);
+  Pair := PQWord(Each + 1);
+  while (Pair^ <> 0) and (Pair^ <> kSystemLibrary) do Inc(Pair, 2);
+  if Pair^ = 0 then Exit;
+  Base := PByte(PtrUInt(Pair[1]));
+  if (Base = nil) or (PLongWord(Base)^ <> $464C457F) then Exit;
+  Parts := PElfProgram(Base + PElfHeader(Base).ProgramOffset);
+  Entry := nil;
+  Shift := 0;
+  for I := 0 to PElfHeader(Base).ProgramCount - 1 do
+    case Parts[I].Kind of
+      kPartLoad: Shift := PtrInt(Base) + PtrInt(Parts[I].Offset) - PtrInt(Parts[I].Address);
+      kPartDynamic: Entry := PQWord(Base + Parts[I].Offset);
+    end;
+  if Entry = nil then Exit;
+  Symbols := nil;
+  Strings := nil;
+  Hash := nil;
+  while Entry^ <> 0 do
+  begin
+    case Entry^ of
+      kEntryHash: Hash := PLongWord(Placed(Entry[1]));
+      kEntryStrings: Strings := Placed(Entry[1]);
+      kEntrySymbols: Symbols := Placed(Entry[1]);
+    end;
+    Inc(Entry, 2);
+  end;
+  if (Symbols = nil) or (Strings = nil) then Exit;
+  { The old kind of table for looking up says how many names there are. Newer kernels may leave it out, but there the
+    names come right behind the symbols. }
+  if Hash <> nil then
+    Count := Hash[1]
+  else if Strings > Symbols then
+    Count := (Strings - Symbols) div SizeOf(TElfSymbol)
+  else
+    Exit;
+  if Count > 1000 then Exit;
+  Symbol := PElfSymbol(Symbols);
+  for I := 0 to Count - 1 do
+  begin
+    { one that is there, and not only named }
+    if (Symbol.Section <> 0) and (RawByteString(PAnsiChar(Strings + Symbol.Name)) = kNameOfClock) then
+    begin
+      QuickClock := TClockGetTime(Pointer(PtrUInt(Symbol.Value) + PtrUInt(Shift)));
+      Exit;
+    end;
+    Inc(Symbol);
+  end;
+end;
+
+{$pop}
+
 { one of the kernel's clocks, in microseconds }
 function Clock(Which: clockid_t): Int64;
 var t: TTimeSpec;
 begin
-  clock_gettime(Which, @t);
+  if not Assigned(QuickClock) or (QuickClock(Which, @t) <> 0) then
+    clock_gettime(Which, @t);
   Result := Int64(t.tv_sec) * 1000000 + t.tv_nsec div 1000;
 end;
 
@@ -259,4 +386,5 @@ initialization
   { as in C++, x / 0 is infinity and 0 / 0 no number, and not an error. Holds
     for the threads made later too }
   SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
+  FindQuickClock;
 end.
