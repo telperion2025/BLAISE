@@ -734,6 +734,89 @@ begin
   Cosine := Add(Pair(1, 0), Cosine);
 end;
 
+const
+  { how many parts an angle of one is divided into for QuickSine }
+  kSineParts = 64;
+  kMostSineParts = 51;
+
+var
+  { of the angles I / kSineParts }
+  Sines, Cosines: array[0..kMostSineParts] of TPair;
+  HasSines: Boolean;
+
+procedure MakeSines;
+var
+  I: LongInt;
+begin
+  for I := 0 to High(Sines) do
+    SineAndCosine(Pair(I / kSineParts, 0), Sines[I], Cosines[I]);
+  HasSines := True;
+end;
+
+{ The sine of X and so many quarters of a circle, with an error of less than its 2 ** -63th part. That is enough for
+  nearly all numbers, and charts ask for it a hundred thousand times. False if X is too large for the way in which the
+  quarters are taken away here.
+  The rest is c + d, where c is in the table and d is small:
+  sin(c + d) = sin c + cos c * d - sin c * (1 - cos d) - cos c * (d - sin d) }
+function QuickSine(X: Double; Quarters: LongInt; out Value: TPair): Boolean;
+const
+  { pi / 2 in parts of 33 bits, so that the product of a part with a count of 20 bits is exact }
+  kHalfPi1: Double = 1.57079632673412561417;
+  kHalfPi2: Double = 6.07710050630396597660e-11;
+  kHalfPi3: Double = 2.02226624879595063154e-21;
+  kMostQuarters = 500000;
+var
+  Count, Square, ByCosine, BySine: Double;
+  Rest, Near, Slope: TPair;
+  Part: LongInt;
+  IsNegative: Boolean;
+begin
+  if Abs(X) <= 0.78539816339744828 then
+    Rest := Pair(X, 0)
+  else
+  begin
+    Count := X * 0.63661977236758134;
+    if Abs(Count) > kMostQuarters then
+      Exit(False);
+    Part := Round(Count);
+    Count := Part;
+    Quarters := Quarters + Part;
+    Rest := Sum(X - Count * kHalfPi1, -Count * kHalfPi2);
+    Rest := QuickSum(Rest.High, Rest.Low - Count * kHalfPi3);
+  end;
+  if not HasSines then
+    MakeSines;
+  Quarters := Quarters and 3;
+  { the table has only angles above 0; sin -x = -sin x, and cos -x = cos x }
+  IsNegative := Rest.High < 0;
+  if IsNegative then
+    Rest := Pair(-Rest.High, -Rest.Low);
+  Part := Round(Rest.High * kSineParts);
+  Rest := QuickSum(Rest.High - Part / kSineParts, Rest.Low);
+  if Odd(Quarters) then
+  begin
+    { the same for the cosine: cos(c + d) = cos c - sin c * d - cos c * (1 - cos d) + sin c * (d - sin d) }
+    Near := Cosines[Part];
+    Slope := Pair(-Sines[Part].High, -Sines[Part].Low);
+  end
+  else
+  begin
+    Near := Sines[Part];
+    Slope := Cosines[Part];
+  end;
+  Square := Rest.High * Rest.High;
+  { sin d - d and cos d - 1. For these 53 bits are enough }
+  BySine := Rest.High * Square * (-1 / 6 + Square * (1 / 120 - Square * (1 / 5040)));
+  ByCosine := Square * (-1 / 2 + Square * (1 / 24 - Square * (1 / 720 - Square * (1 / 40320))));
+  Value := Product(Slope.High, Rest.High);
+  Value.Low := Value.Low + Slope.Low * Rest.High + Slope.High * Rest.Low;
+  Value := Add(Near, Value);
+  Value := QuickSum(Value.High, Value.Low + (Slope.High * BySine + Near.High * ByCosine));
+  if (Quarters >= 2) <> (IsNegative and not Odd(Quarters)) then
+    Value := Pair(-Value.High, -Value.Low);
+  Result := True;
+end;
+
 { of X and so many quarters of a circle }
 function SineOf(X: Double; Quarters: LongInt): Double;
 var
@@ -741,6 +824,8 @@ var
 begin
   if IsNan(X) or IsInfinite(X) then
     Exit(NaN);
+  if QuickSine(X, Quarters, Sine) and IsRounded(Sine, 1 / QWord($8000000000000000), Result) then
+    Exit;
   Quarters := (TakeQuarters(X, Rest) + Quarters) and 3;
   SineAndCosine(Rest, Sine, Cosine);
   { in each second quarter the two are exchanged }

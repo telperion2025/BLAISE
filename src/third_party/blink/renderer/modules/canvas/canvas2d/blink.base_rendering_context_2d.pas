@@ -875,11 +875,35 @@ begin
     ParseColorText(Properties.GetPropertyCSSValue(TCSSPropertyID.kColor).CssText, Result, Result);
 end;
 
+const
+  kColorPlaces = 256;
+
+var
+  { The colours that were set last, each at a place that its text gives. A chart sets the same few again for each of its
+    thousands of points, and to read one as a style sheet does takes longer than to draw a point. }
+  ColorPlaces: array[0..kColorPlaces - 1] of record
+    Text: UnicodeString;
+    Color: TColor;
+  end;
+
 { Reads a colour as style sheets have it. False for what is none. }
 function ParseCanvasColor(T: TRenderingContext2D; const Text: UnicodeString; out Color: TColor): Boolean;
 var
   S: UnicodeString;
+  Place: LongWord;
+  I: SizeInt;
 begin
+  Place := Length(Text);
+  for I := 1 to Length(Text) do
+    {$push}{$R-}{$Q-}
+    Place := Place * 31 + Ord(Text[I]);
+    {$pop}
+  Place := (Place xor (Place shr 8)) and (kColorPlaces - 1);
+  if (Text <> '') and (ColorPlaces[Place].Text = Text) then
+  begin
+    Color := ColorPlaces[Place].Color;
+    Exit(True);
+  end;
   S := StripLeadingAndTrailingHTMLSpaces(Text);
   if S = '' then
     Exit(False);
@@ -889,6 +913,12 @@ begin
     Exit(True);
   end;
   Result := ParseColorText(S, CurrentColorOf(T), Color);
+  { one with other colours in it, such as color-mix(), may mean something else the next time }
+  if Result and (Pos('current', ToAsciiLowerString(S)) = 0) then
+  begin
+    ColorPlaces[Place].Text := Text;
+    ColorPlaces[Place].Color := Color;
+  end;
 end;
 
 { fillStyle and strokeStyle: a text, a gradient or a pattern. }
