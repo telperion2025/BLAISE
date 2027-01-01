@@ -69,7 +69,7 @@ for the debugger could not be worked out. "x * x" with an inlined function for x
 ended in an internal error. Abs(-0.0) was -0.0. An anonymous procedure in a
 nested one got a wrong pointer for what it used of the outermost. LLVM was told
 that nobody keeps the address of a parameter passed by reference, which a record
-may do in its own methods. And calculating with fractions
+may do in its own methods. Prefetch did nothing. And calculating with fractions
 took the way for programs that change how numbers are rounded, or that wait for
 exceptions; now only those take it that ask for it with $IEEEERRORS ON. That way
 kept LLVM from optimising such code at all.
@@ -581,7 +581,7 @@ kept LLVM from optimising such code at all.
         { no actual int -> floating point conversion }
 --- a/compiler/llvm/nllvminl.pas
 +++ b/compiler/llvm/nllvminl.pas
-@@ -40,6 +40,7 @@
+@@ -40,9 +40,11 @@
          function first_fma: tnode; override;
          function first_sqr_real: tnode; override;
          function first_sqrt_real: tnode; override;
@@ -589,7 +589,16 @@ kept LLVM from optimising such code at all.
          function first_trunc_real: tnode; override;
          function first_popcnt: tnode; override;
         public
-@@ -61,7 +62,7 @@
++        function pass_1: tnode; override;
+         procedure second_length; override;
+         procedure second_high; override;
+         procedure second_sqr_real; override;
+@@ -57,11 +59,11 @@
+        aasmbase, aasmdata,
+        symconst,symtype,symdef,defutil,
+        compinnr,
+-       nutils,nadd,nbas,ncal,ncnv,ncon,nflw,ninl,nld,nmat,
++       nutils,nadd,nmem,nbas,ncal,ncnv,ncon,nflw,ninl,nld,nmat,
         pass_2,
         cgbase,cgutils,tgobj,hlcgobj,
         cpubase,
@@ -598,7 +607,34 @@ kept LLVM from optimising such code at all.
  
       procedure tllvminlinenode.maybe_remove_round_trunc_typeconv;
         var
-@@ -103,51 +104,10 @@
+@@ -89,7 +91,25 @@
+        end;
+ 
+ 
+-     function tllvminlinenode.first_get_frame: tnode;
++     function tllvminlinenode.pass_1: tnode;
++      begin
++        if inlinenumber=in_prefetch_var then
++          begin
++            { to read from, to be kept in all caches, and data rather than instructions }
++            result:=ccallnode.createintern('llvm_prefetch',
++              ccallparanode.create(cordconstnode.create(1,s32inttype,false),
++                ccallparanode.create(cordconstnode.create(3,s32inttype,false),
++                  ccallparanode.create(cordconstnode.create(0,s32inttype,false),
++                    ccallparanode.create(
++                      ctypeconvnode.create_internal(caddrnode.create_internal(left),voidpointertype),nil)))));
++            left:=nil;
++          end
++        else
++          result:=inherited;
++      end;
++
++
++    function tllvminlinenode.first_get_frame: tnode;
+        begin
+          result:=ccallnode.createintern('llvm_frameaddress',
+            ccallparanode.create(genintconstnode(0),nil));
+@@ -103,51 +123,10 @@
        the intrinsics itself late in the optimization pipeline." }
  
      function tllvminlinenode.first_abs_real: tnode;
@@ -653,7 +689,7 @@ kept LLVM from optimising such code at all.
          left:=nil;
        end;
  
-@@ -223,7 +183,7 @@
+@@ -223,7 +202,7 @@
          exceptmode: ansistring;
          procname: string[40];
        begin
@@ -662,7 +698,7 @@ kept LLVM from optimising such code at all.
            begin
              case inlinenumber of
                in_fma_single:
-@@ -280,7 +240,7 @@
+@@ -280,7 +259,7 @@
        begin
          if left.resultdef.typ<>floatdef then
            internalerror(2018121601);
@@ -671,7 +707,7 @@ kept LLVM from optimising such code at all.
            begin
              case tfloatdef(left.resultdef).floattype of
                s32real:
-@@ -321,6 +281,8 @@
+@@ -321,6 +300,8 @@
  
  
      function tllvminlinenode.first_trunc_real: tnode;
@@ -680,7 +716,7 @@ kept LLVM from optimising such code at all.
        begin
          { fptosi is undefined if the value is out of range -> only generate
            in cast of fastmath }
-@@ -331,9 +293,43 @@
+@@ -331,9 +312,43 @@
              result:=nil;
            end
          else
@@ -724,7 +760,7 @@ kept LLVM from optimising such code at all.
      function tllvminlinenode.first_popcnt: tnode;
        begin
          result:=ctypeconvnode.create(ccallnode.createintern('LLVM_CTPOP', ccallparanode.create(left,nil)),resultdef);
-@@ -412,8 +408,12 @@
+@@ -412,8 +427,12 @@
      procedure tllvminlinenode.second_sqr_real;
        begin
          secondpass(left);
@@ -1444,7 +1480,16 @@ kept LLVM from optimising such code at all.
    {$endif CPUAARCH64_HAS_LSE}
 --- a/rtl/inc/llvmintr.inc
 +++ b/rtl/inc/llvmintr.inc
-@@ -106,6 +106,19 @@
+@@ -18,6 +18,8 @@
+ { LLVM 7.0+, alignment specified as part of the dest and source parameters }
+ procedure llvm_memcpy64_indivalign(dest, source: pointer; len: qword; isvolatile: LLVMBool1); compilerproc; external name 'llvm.memcpy.p0i8.p0i8.i64';
+ 
++procedure llvm_prefetch(p: pointer; rw, locality, cachetype: longint); compilerproc; external name 'llvm.prefetch';
++
+ function llvm_frameaddress(level: longint): pointer; compilerproc; external name 'llvm.frameaddress';
+ 
+ function llvm_eh_typeid_for(sym: pointer): longint; compilerproc; external name 'llvm.eh.typeid.for';
+@@ -106,6 +108,19 @@
  function llvm_experimental_constrained_fpext_f128_f64(a: double; exceptions: LLVMMetadata): float128; compilerproc; external name 'llvm.experimental.constrained.fpext.f128.f64';
  {$endif}
  

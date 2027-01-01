@@ -575,21 +575,43 @@ begin
 end;
 
 { Takes one object after the other from the list, and marks all that it refers to, until nothing is left. The map of an
-  object says where its fields are. }
+  object says where its fields are.
+  Most objects are not in the cache of the processor, and to wait for one from the memory takes as long as a hundred
+  instructions. So what comes from the list first goes onto a short belt, Coming, and the processor is told that it will
+  be needed. Looked at is the one that was put on the belt eight rounds ago, which has arrived by then. }
 procedure MarkPending;
+const
+  kAhead = 8;
 var
-  V: TTagged;
+  Coming: array[0..kAhead - 1] of TTagged;
+  { how many are on the belt, and where the next one goes, which is where the oldest one is }
+  OnBelt, Next: LongInt;
+  V, Newest: TTagged;
   P: PByte;
   Map: PMap;
 begin
   { Blink's objects and those of V8 refer to each other. Blink goes on with its own list here, which can bring new ones
     for this one. }
-  while (PendingCount > 0) or (Assigned(EmbedderHooks.MarkMore) and EmbedderHooks.MarkMore()) do
+  FillChar(Coming, SizeOf(Coming), 0);
+  OnBelt := 0;
+  Next := 0;
+  while (PendingCount > 0) or (OnBelt > 0) or (Assigned(EmbedderHooks.MarkMore) and EmbedderHooks.MarkMore()) do
   begin
-    if PendingCount = 0 then
+    { 0 is no object. With nothing left in the list the belt only runs empty }
+    Newest := 0;
+    if PendingCount > 0 then
+    begin
+      Dec(PendingCount);
+      Newest := TTagged(Pending[PendingCount]);
+      Prefetch(At(Newest)^);
+      Inc(OnBelt);
+    end;
+    V := Coming[Next];
+    Coming[Next] := Newest;
+    Next := (Next + 1) and (kAhead - 1);
+    if V = 0 then
       Continue;
-    Dec(PendingCount);
-    V := TTagged(Pending[PendingCount]);
+    Dec(OnBelt);
     P := At(V);
     if FollowsKeys then
       MarkDependents(V);
