@@ -8,7 +8,11 @@
   - only the usual style, with both sides of the edge blurred, is here;
   - a wide blur goes over a row once, not from both ends: the sums are whole numbers, so that
     the result is the same;
-  - nothing is kept for the next time. }
+  - the blurred masks of the last shapes are kept for the next time, 32 of them and 4 MB in all.
+    Everything that a mask depends on is its key, and every number of the key is compared in
+    full, never by a hash. A lock goes around the store, because tiles are drawn by several
+    threads at once, but not around the blurring. A mask that is being drawn stays until its
+    last user is done, also when it is thrown out of the store. }
 unit skia.mask_blur;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
@@ -52,9 +56,18 @@ type
     function BlurMask(const Src: TSkOwnMask; const CTM: TSkMatrix; out Dst: TSkOwnMask): Boolean;
   end;
 
+{ for the test: whether blurred masks are kept for the next time. Turning it off empties the store }
+procedure UseMaskStore(On: Boolean);
+{ for the test: throw all kept masks away }
+procedure ClearMaskStore;
+{ for the test: how often a kept mask was found }
+function MaskStoreHits: QWord;
+{ for the test: how many masks are kept, and how many bytes they have together }
+procedure MaskStoreKept(out Masks: LongInt; out Bytes: Int64);
+
 implementation
 
-uses Math, skia.a8_blitter, skia.geometry, skia.pixmap, skia.scan_hair;
+uses Math, base.threading.worker_pool, skia.a8_blitter, skia.geometry, skia.pixmap, skia.scan_hair;
 
 const
   { of the short blurs: how far they can reach }
@@ -395,6 +408,209 @@ begin
   Blitter.Free;
 end;
 
+{ ---- masks that are kept for the next time ------------------------------------------ }
+
+const
+  { how many blurred masks are kept, and how many bytes they may have together }
+  kKeptMasks = 32;
+  kKeptBytes = 4 * 1024 * 1024;
+
+type
+  { which way a kept mask was made, so that masks of different ways are not taken for each other }
+  TKeptMaskKind = (kKeptRRect, kKeptRect, kKeptRectHole);
+
+  { everything that the bytes of a kept mask depend on. Every number of the key is compared in
+    full, never by a hash. What a kind does not need stays 0. }
+  TKeptMaskKey = record
+    Kind: TKeptMaskKind;
+    { the blur in pixels of the device }
+    Sigma: Single;
+    { kKeptRRect: the size of the small shape, which is laid at 0, 0. kKeptRect: the size of the
+      blurred bounds, which is all that the bytes of a rectangle's mask depend on }
+    Width, Height: LongInt;
+    { kKeptRRect: its radii in pixels of the device }
+    Radii: TSkRadii;
+    { kKeptRectHole: the small shape, with the part of its position behind the point, which does
+      change the mask here }
+    Rect: TSkRect;
+    { kKeptRectHole: the hole in it }
+    Hole: TSkRect;
+  end;
+
+  { a kept mask, with what it depends on }
+  TKeptMask = record
+    Key: TKeptMaskKey;
+    Mask: TSkOwnMask;
+    { when it was used last, so that the one used longest ago is thrown out first }
+    Used: QWord;
+  end;
+
+var
+  { the masks that are kept }
+  KeptMasks: array[0..kKeptMasks - 1] of TKeptMask;
+  { how many of them there are, and how many bytes they have together }
+  KeptCount: LongInt;
+  KeptBytes: Int64;
+  { counts up with every use, to find the one that was used longest ago }
+  KeptClock: QWord;
+  { how often a kept mask was found }
+  KeptFound: QWord;
+  { whether masks are kept at all. It is asked without the lock: a stale answer costs a blur or
+    a kept mask, and never changes what is drawn }
+  KeptOn: Boolean;
+  { around all of it, because tiles are drawn by several threads at once }
+  KeptLock: TPieceLock;
+
+{ two numbers are the same only bit for bit, so that never two different ones are taken as the same }
+function SameSingle(A, B: Single): Boolean;
+begin
+  Result := PLongWord(@A)^ = PLongWord(@B)^;
+end;
+
+function SameRect(const A, B: TSkRect): Boolean;
+begin
+  Result := SameSingle(A.Left, B.Left) and SameSingle(A.Top, B.Top) and
+    SameSingle(A.Right, B.Right) and SameSingle(A.Bottom, B.Bottom);
+end;
+
+{ all the numbers of the key, compared in full }
+function SameKey(const A, B: TKeptMaskKey): Boolean;
+var
+  Corner: TSkRRectCorner;
+begin
+  Result := (A.Kind = B.Kind) and (A.Width = B.Width) and (A.Height = B.Height) and
+    SameSingle(A.Sigma, B.Sigma) and SameRect(A.Rect, B.Rect) and SameRect(A.Hole, B.Hole);
+  if not Result then
+    Exit;
+  for Corner := kSkUpperLeft to kSkLowerLeft do
+    if not (SameSingle(A.Radii[Corner].X, B.Radii[Corner].X) and
+      SameSingle(A.Radii[Corner].Y, B.Radii[Corner].Y)) then
+      Exit(False);
+end;
+
+{ looks for a mask that was made for the same numbers. False: there is none, and it must be made.
+  The lock is not held while it is made }
+function FindKeptMask(const Key: TKeptMaskKey; out Mask: TSkOwnMask): Boolean;
+var
+  I: LongInt;
+begin
+  Result := False;
+  if not KeptOn then
+    Exit;
+  KeptLock.Enter;
+  for I := 0 to KeptCount - 1 do
+    if SameKey(KeptMasks[I].Key, Key) then
+    begin
+      { the bytes count their own users, which is safe between threads while IsMultiThread is
+        set, and no piece runs without it }
+      Mask := KeptMasks[I].Mask;
+      Inc(KeptClock);
+      KeptMasks[I].Used := KeptClock;
+      Inc(KeptFound);
+      Result := True;
+      Break;
+    end;
+  KeptLock.Leave;
+end;
+
+{ throws out the mask that was used longest ago. It stays alive while somebody is still drawing
+  with it, because the bytes count their own users }
+procedure DropOldestKeptMask;
+var
+  I, Oldest: LongInt;
+  Bytes: Int64;
+begin
+  Oldest := 0;
+  for I := 1 to KeptCount - 1 do
+    if KeptMasks[I].Used < KeptMasks[Oldest].Used then
+      Oldest := I;
+  Bytes := Int64(Length(KeptMasks[Oldest].Mask.Bytes));
+  { the last one takes its place }
+  Dec(KeptCount);
+  if Oldest <> KeptCount then
+    KeptMasks[Oldest] := KeptMasks[KeptCount];
+  { the slot that is free now must not keep its mask }
+  KeptMasks[KeptCount] := Default(TKeptMask);
+  KeptBytes := KeptBytes - Bytes;
+end;
+
+{ keeps a mask for the next time, if there is room for it }
+procedure KeepMask(const Key: TKeptMaskKey; const Mask: TSkOwnMask);
+var
+  I: LongInt;
+  Bytes: Int64;
+begin
+  if not KeptOn then
+    Exit;
+  Bytes := Int64(Length(Mask.Bytes));
+  { one on its own may not take more than all of them may }
+  if Bytes > kKeptBytes then
+    Exit;
+  KeptLock.Enter;
+  { another thread may have kept a mask for the same numbers while this one blurred. One of them
+    is kept, and this one is thrown away. They are the same bit for bit, so it does not matter
+    which one is drawn. It is not counted as found: the mask was blurred here }
+  for I := 0 to KeptCount - 1 do
+    if SameKey(KeptMasks[I].Key, Key) then
+    begin
+      Inc(KeptClock);
+      KeptMasks[I].Used := KeptClock;
+      KeptLock.Leave;
+      Exit;
+    end;
+  { room must be made, and the ones used longest ago go first }
+  while (KeptCount = kKeptMasks) or (KeptBytes + Bytes > kKeptBytes) do
+    DropOldestKeptMask;
+  KeptMasks[KeptCount].Key := Key;
+  KeptMasks[KeptCount].Mask := Mask;
+  Inc(KeptClock);
+  KeptMasks[KeptCount].Used := KeptClock;
+  Inc(KeptCount);
+  KeptBytes := KeptBytes + Bytes;
+  KeptLock.Leave;
+end;
+
+{ for the test: whether masks are kept at all. Turning it off empties the store }
+procedure UseMaskStore(On: Boolean);
+begin
+  KeptLock.Enter;
+  KeptOn := On;
+  KeptLock.Leave;
+  if not On then
+    ClearMaskStore;
+end;
+
+{ for the test: throw all kept masks away }
+procedure ClearMaskStore;
+var
+  I: LongInt;
+begin
+  KeptLock.Enter;
+  for I := 0 to KeptCount - 1 do
+    KeptMasks[I] := Default(TKeptMask);
+  KeptCount := 0;
+  KeptBytes := 0;
+  KeptLock.Leave;
+end;
+
+{ for the test: how often a kept mask was found. Only what FindKeptMask finds is counted; a mask
+  that another thread kept while this one was blurring was blurred here, and is not counted }
+function MaskStoreHits: QWord;
+begin
+  KeptLock.Enter;
+  Result := KeptFound;
+  KeptLock.Leave;
+end;
+
+{ for the test: how many masks are kept, and how many bytes they have together }
+procedure MaskStoreKept(out Masks: LongInt; out Bytes: Int64);
+begin
+  KeptLock.Enter;
+  Masks := KeptCount;
+  Bytes := KeptBytes;
+  KeptLock.Leave;
+end;
+
 { ---- blurred rectangles ------------------------------------------------------------ }
 
 { of a parabola put together of three pieces, which is close to the bell curve }
@@ -613,11 +829,12 @@ function DrawRects(const Outer, Hole: TSkRect; Count: LongInt; Sigma: Single; va
   Blitter: TSkBlitter): TRectsResult;
 var
   Src, Blurred: TSkOwnMask;
-  Dst, Inner: TSkIRect;
+  Dst, Inner, SmallBounds: TSkIRect;
   Margin, CX, CY, SmallW, SmallH: LongInt;
   DX, DY: Single;
   Small, SmallHole: TSkRect;
   Builder: TSkPathBuilder;
+  Key: TKeptMaskKey;
 begin
   { too far away for the whole numbers of the scan }
   if Exceeds(Outer, 32767) then
@@ -664,20 +881,49 @@ begin
     Exit(kNotForRects);
   if Count = 2 then
   begin
+    { with a hole the small shape keeps its position, so the part of it behind the point changes
+      the mask and belongs in the key }
     SmallHole := TSkRect.MakeLTRB(Hole.Left, Hole.Top, Hole.Right - DX, Hole.Bottom - DY);
-    Builder.AddRect(Small);
-    Builder.AddRect(SmallHole);
-    { what is in both is the hole }
-    Builder.FillType := kSkEvenOdd;
-    Src.Bounds := Small.RoundOut;
-    if Src.Bounds.IsEmpty then
-      Exit(kFailed);
-    DrawIntoMask(Src, Builder.Detach, True);
-    if not BlurBySigma(Src, Sigma, Blurred) then
-      Exit(kFailed);
+    Key := Default(TKeptMaskKey);
+    Key.Kind := kKeptRectHole;
+    Key.Sigma := Sigma;
+    Key.Rect := Small;
+    Key.Hole := SmallHole;
+    if not FindKeptMask(Key, Blurred) then
+    begin
+      Builder.AddRect(Small);
+      Builder.AddRect(SmallHole);
+      { what is in both is the hole }
+      Builder.FillType := kSkEvenOdd;
+      Src.Bounds := Small.RoundOut;
+      if Src.Bounds.IsEmpty then
+        Exit(kFailed);
+      DrawIntoMask(Src, Builder.Detach, True);
+      if not BlurBySigma(Src, Sigma, Blurred) then
+        Exit(kFailed);
+      KeepMask(Key, Blurred);
+    end;
   end
-  else if not BlurRect(Small, Sigma, Blurred) then
-    Exit(kFailed);
+  else
+  begin
+    { one rectangle: BlurRect makes the bytes only from the width and height of the blurred
+      bounds and from the sigma, and DrawNine uses only that width and height, so these three
+      numbers are the whole key. The position, also the part behind the point, matters only
+      through them. A tile moves the same shadow by whole pixels, and then they are the same }
+    if not BlurredRectBounds(Small, Sigma, SmallBounds) or SmallBounds.IsEmpty then
+      Exit(kFailed);
+    Key := Default(TKeptMaskKey);
+    Key.Kind := kKeptRect;
+    Key.Sigma := Sigma;
+    Key.Width := SmallBounds.Width;
+    Key.Height := SmallBounds.Height;
+    if not FindKeptMask(Key, Blurred) then
+    begin
+      if not BlurRect(Small, Sigma, Blurred) then
+        Exit(kFailed);
+      KeepMask(Key, Blurred);
+    end;
+  end;
   { corners from the small mask, and the rest stretched }
   DrawNine(Blurred.AsMask, Dst, CX, CY, Count = 1, Clip, Blitter);
   Result := kDrawn;
@@ -776,6 +1022,7 @@ var
   Radii: TSkRadii;
   Small: TSkRRect;
   Src, Blurred: TSkOwnMask;
+  Key: TKeptMaskKey;
 begin
   S := DeviceSigma(CTM);
   Bounds := R.Rect;
@@ -795,11 +1042,23 @@ begin
     Exit(False);
   { one pixel between the corners, which is stretched }
   Small := TSkRRect.MakeRectRadii(TSkRect.MakeWH(Left + Right + 1, Top + Bottom + 1), Radii);
-  Src.Bounds := Small.Rect.RoundOut;
-  { blurred while it is small }
-  DrawIntoMask(Src, TSkPath.MakeRRect(Small), True);
-  if not BlurBySigma(Src, S, Blurred) then
-    Exit(False);
+  { the small shape is laid at 0, 0, so the mask does not depend on where the shape lies, but on
+    its size, its radii and the sigma }
+  Key := Default(TKeptMaskKey);
+  Key.Kind := kKeptRRect;
+  Key.Sigma := S;
+  Key.Width := Left + Right + 1;
+  Key.Height := Top + Bottom + 1;
+  Key.Radii := Radii;
+  if not FindKeptMask(Key, Blurred) then
+  begin
+    Src.Bounds := Small.Rect.RoundOut;
+    { blurred while it is small }
+    DrawIntoMask(Src, TSkPath.MakeRRect(Small), True);
+    if not BlurBySigma(Src, S, Blurred) then
+      Exit(False);
+    KeepMask(Key, Blurred);
+  end;
   DrawNine(Blurred.AsMask, Bounds.RoundOut.MakeOutset(Margin, Margin), Margin + Left, Margin + Top, True,
     Clip, Blitter);
   Result := True;
@@ -810,5 +1069,15 @@ function TSkMaskBlur.BlurMask(const Src: TSkOwnMask; const CTM: TSkMatrix; out D
 begin
   Result := BlurBySigma(Src, DeviceSigma(CTM), Dst);
 end;
+
+initialization
+  KeptLock.Init;
+  KeptOn := True;
+
+finalization
+  { no mask is kept once the unit is through }
+  KeptOn := False;
+  ClearMaskStore;
+  KeptLock.Done;
 
 end.
