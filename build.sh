@@ -42,7 +42,10 @@ case $OS in
       # as that needs memory of its own
       O=$O/counting U=$O/o; mkdir -p "$U"
       BLAISE_CLANG_FLAGS="$BLAISE_CLANG_FLAGS -fprofile-generate -mllvm -runtime-counter-relocation -mllvm -disable-vp"
-      EXTRA="$EXTRA -Fablaise_count -Futools/llvm -Fl$(clang -print-runtime-dir)"
+      EXTRA="$EXTRA -Fablaise_count -Fl$(clang -print-runtime-dir)"
+      # a unit that is loaded before the program must have been compiled already
+      export BLAISE_CLANG_FLAGS
+      PATH=$PWD/tools/llvm:$PATH "$D/$PC" -n -l- -v0e -O3 -Clv18.0 -Clflto -XLL "-Fu$D/rtl" "-FU$U" tools/llvm/blaise_count.pas
     elif [ -f "$COUNTS" ]; then
       BLAISE_CLANG_FLAGS="$BLAISE_CLANG_FLAGS -fprofile-use=$COUNTS -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date"
     fi

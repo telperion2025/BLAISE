@@ -56,16 +56,21 @@ for other in $OTHERS; do
       mkdir -p "$V" "$L/rtl" "$L/packages"
       cp -r "$W/compiler" "$W/rtl" "$W/packages" "$V/"
       find "$V" \( -name '*.ppu' -o -name '*.o' \) -delete
+      rm -f "$V/compiler/ppcx64"
       run "Building the compiler for LLVM" make -C "$V/compiler" ppcx64 LLVM=1 NOWERROR=1 ALLOW_WARNINGS=1 FPC="$P" PP="$P" \
         OVERRIDEVERSIONCHECK=1 OPT="-n -O2 -Fu$(dirname "$P")/units/x86_64-linux/*"
       cp "$V/compiler/ppcx64" "$L/"
+      # building the compiler leaves a library behind that was made in the ordinary way, and that must not be taken for
+      # the one of LLVM
+      rm -rf "$V/rtl/units"
       # -Clflto: LLVM gets to see the library together with the program, and can put the one into the other
-      FLAGS="-Clv18.0 -O3 -Clflto -XLL"
+      # -Ur: what is compiled is complete, and is not compiled again because a source seems to be newer
+      FLAGS="-Ur -Clv18.0 -O3 -Clflto -XLL"
       run "Building its library" make -C "$V/rtl/linux" all LLVM=1 FPC="$L/ppcx64" PP="$L/ppcx64" OPT="$FLAGS"
       cp -r "$V"/rtl/units/x86_64-linux/. "$L/rtl/"
       # the lines in assembler that start a program speak of the C library, which is not there when LLVM looks at all
       # of it together. So this one is compiled in the ordinary way
-      run "Building how programs start" "$L/ppcx64" -n -Clv18.0 -O3 "-Fu$L/rtl" "-Fi$V/rtl/linux/x86_64" "-Fi$V/rtl/inc" \
+      run "Building how programs start" "$L/ppcx64" -n -Ur -Clv18.0 -O3 "-Fu$L/rtl" "-Fi$V/rtl/linux/x86_64" "-Fi$V/rtl/inc" \
         "-Fi$V/rtl/x86_64" "-Fi$V/rtl/linux" "-FU$L/rtl" "$V/rtl/linux/si_c.pp"
       rm -f "$L/rtl/si_c.bc"
       # the few units of the packages that are used

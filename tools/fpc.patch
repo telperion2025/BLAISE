@@ -61,7 +61,8 @@ The rest is for programs that are compiled through LLVM (tools/setup.sh llvm).
 With link time optimisation the routines in assembler of all units get into one
 file, where the names of their labels were no longer unique, and the addresses
 for the debugger could not be worked out. "x * x" with an inlined function for x
-ended in an internal error. Abs(-0.0) was -0.0. And calculating with fractions
+ended in an internal error. Abs(-0.0) was -0.0. An anonymous procedure in a
+nested one got a wrong pointer for what it used of the outermost. And calculating with fractions
 took the way for programs that change how numbers are rounded, or that wait for
 exceptions; now only those take it that ask for it with $IEEEERRORS ON. That way
 kept LLVM from optimising such code at all.
@@ -1058,6 +1059,36 @@ kept LLVM from optimising such code at all.
                          if useaddr then
                            begin
                              tempnode:=ctempcreatenode.create(voidpointertype,voidpointertype.size,tt_persistent,true);
+--- a/compiler/procdefutil.pas
++++ b/compiler/procdefutil.pas
+@@ -57,6 +57,7 @@
+     ngenutil,
+     symbase,symsym,symtable,defutil,defcmp,
+     htypechk,
++    systems,symcreat,
+     pparautl,psub;
+ 
+ 
+@@ -674,6 +675,19 @@
+                       sym:=get_or_create_capturer(curpd);
+                       { ensure that the outer capturer isn't put into a register anymore }
+                       make_not_regable_sym(tabstractvarsym(sym),[ra_different_scope]);
++                      { where nested routines get the locals of the outer one in a struct, the
++                        capturer and its keep alive symbol have to be in there before code is
++                        generated for the outer routine. The nested one, whose entry code loads
++                        them, comes too late for that }
++                      if (target_info.system in systems_fpnestedstruct) and (sym.typ=localvarsym) then
++                        begin
++                          if not assigned(curpd.parentfpstruct) then
++                            build_parentfpstruct(curpd);
++                          maybe_add_sym_to_parentfpstruct(curpd,sym,tabstractvarsym(sym).vardef,false);
++                          sym:=get_capturer_alive(curpd);
++                          maybe_add_sym_to_parentfpstruct(curpd,sym,tabstractvarsym(sym).vardef,false);
++                          sym:=get_capturer(curpd);
++                        end;
+                     end
+                   else
+                     begin
 --- a/compiler/psystem.pas
 +++ b/compiler/psystem.pas
 @@ -325,7 +325,7 @@
