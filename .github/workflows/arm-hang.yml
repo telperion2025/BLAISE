@@ -1,0 +1,45 @@
+# Only for finding out why the unit tests hang now and then on a real ARM processor.
+name: arm-hang
+on: push
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-aarch64
+          run-id: 53170047718
+          github-token: ${{ github.token }}
+      - run: sudo apt-get update -q && sudo apt-get install -qy gdb
+      - name: Many times
+        run: |
+          chmod +x unittests
+          hangs=0
+          for i in $(seq 1 14); do
+            ./unittests > out.txt 2>&1 & p=$!
+            for s in $(seq 1 150); do kill -0 $p 2>/dev/null || break; sleep 1; done
+            if kill -0 $p 2>/dev/null; then
+              hangs=$((hangs + 1))
+              {
+                echo "round $i hangs"; tail -n 3 out.txt | cut -c1-200
+                for q in $(pgrep unittests); do
+                  echo "--- $q of $(ps -o ppid= -p $q) $(ps -o stat=,time= -p $q) $(sudo cat /proc/$q/wchan)"
+                  sudo gdb -q -batch -p $q -ex "thread apply all bt 14" 2>/dev/null | grep '^#' | cut -c1-130
+                done
+              } > report.txt
+              echo "::error::$(head -c 3800 report.txt | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+              pkill -9 unittests; sleep 1
+              [ $hangs = 2 ] && break
+            else
+              wait $p || echo "::error::round $i failed: $(grep -a 'FAIL\|check' out.txt | head -n 6 | tr '\n' ' ' | cut -c1-900)"
+            fi
+          done
+          echo "::notice::$hangs hangs in $i rounds"
