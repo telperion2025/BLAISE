@@ -31,8 +31,8 @@ uses
   pr_time_unittest, rand_util_unittest, rect_unittest, run_loop_unittest, run_segmenter_unittest,
   safe_numerics_unittest, scanner_unittest, scheme_host_port_unittest, scoped_refptr_unittest, scripts_unittest,
   scrolled_boxes_unittest,
-  selector_checker_unittest, shape_result_unittest, shaping_line_breaker_unittest, skia_aaclip_unittest,
-    skia_mask_blur_unittest, skia_opts_unittest, worker_pool_unittest,
+  selector_checker_unittest, selector_query_unittest, shape_result_unittest, shaping_line_breaker_unittest,
+    skia_aaclip_unittest, skia_mask_blur_unittest, skia_opts_unittest, worker_pool_unittest,
   skia_path_unittest, skia_region_unittest, skia_shapes_unittest, skrifa_bitmap_unittest, skrifa_cff_unittest,
   skrifa_unittest, span_reader_unittest, span_writer_unittest, string_number_conversions_unittest,
   string_split_unittest, string_unittest, string_util_unittest, style_cascade_unittest, style_engine_unittest,
@@ -139,6 +139,7 @@ begin
   scripts_unittest.RegisterTests;
   scrolled_boxes_unittest.RegisterTests;
   selector_checker_unittest.RegisterTests;
+  selector_query_unittest.RegisterTests;
   shape_result_unittest.RegisterTests;
   shaping_line_breaker_unittest.RegisterTests;
   skia_aaclip_unittest.RegisterTests;
