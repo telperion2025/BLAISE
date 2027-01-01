@@ -47,7 +47,7 @@ type
     has to be compared, so whoever makes one from something else must set IsForThisElement of TStyleResolverState. }
   TStyleCache = class(TGarbageCollected)
   private const
-    kPlaces = 1024;
+    kPlaces = 4096;
   private type
     TEntry = record
       Hash: LongWord;
@@ -122,7 +122,8 @@ type
 implementation
 
 uses
-  blink.text_direction, blink.css_value_keywords, blink.css_value, blink.css_color_value,
+  blink.atomic_string, blink.string_functions, blink.text_direction, blink.css_value_keywords, blink.css_value,
+  blink.css_color_value,
   blink.css_property_value, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
   blink.css_default_style_sheets, blink.element_language, blink.presentation_attributes,
   blink.style_adjuster, blink.shadow_elements, blink.shadow_part_styles, blink.html_srcset_parser,
@@ -304,23 +305,69 @@ begin
     end;
 end;
 
+const
+  kKeptTexts = 256;
+
+type
+  { What was read from style attributes last. Lists often have the same one on each of their elements, which then can
+    also share one style, see FindShared. }
+  TKeptInlineStyles = class(TGarbageCollected)
+  public
+    Places: array[0..kKeptTexts - 1] of record
+      Text: TAtomicString;
+      Mode: TCSSParserMode;
+      Style: TCSSPropertyValueSet;
+    end;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+var
+  KeptInlineStyles: TPersistent<TKeptInlineStyles>;
+
+procedure TKeptInlineStyles.Trace(Visitor: TVisitor);
+var
+  I: LongInt;
+begin
+  inherited Trace(Visitor);
+  for I := 0 to kKeptTexts - 1 do Visitor.Trace(Places[I].Style);
+end;
+
+{ The declarations of a style attribute. }
+function InlineStyleOf(const Text: TAtomicString; Context: TCSSParserContext): TCSSPropertyValueSet;
+var
+  Place: LongInt;
+begin
+  if KeptInlineStyles.Obj = nil then KeptInlineStyles.Obj := TKeptInlineStyles.Create;
+  {$push}{$Q-}{$R-}
+  Place := LongWord(LongWord(PtrUInt(Pointer(Text.Text)) shr 4) * LongWord($9E3779B1)) shr 24;
+  {$pop}
+  with KeptInlineStyles.Obj do
+    if (Places[Place].Text = Text) and (Places[Place].Mode = Context.Mode) and (Places[Place].Style <> nil) then
+      Exit(Places[Place].Style);
+  Result := ParseInlineStyle(Text, Context);
+  { addresses in it are completed by the document }
+  if Pos('(', Text.Text) > 0 then
+    if (Pos('url', ToAsciiLowerString(Text.Text)) > 0) or (Pos('image', ToAsciiLowerString(Text.Text)) > 0) then Exit;
+  KeptInlineStyles.Obj.Places[Place].Text := Text;
+  KeptInlineStyles.Obj.Places[Place].Mode := Context.Mode;
+  KeptInlineStyles.Obj.Places[Place].Style := Result;
+end;
+
 { Finds all declarations that are for this element. Which of them win is only decided afterwards, by the cascade. }
 procedure TStyleResolver.MatchAll(Element: TElement; PseudoId: TPseudoId);
 var
   Collector: TElementRuleCollector;
   Context: TCSSParserContext;
-  Text: UnicodeString;
   Inline_: TCSSPropertyValueSet;
   IsBefore: Boolean;
 begin
   Inline_ := nil;
   if (PseudoId = kPseudoIdNone) and Element.HasAttribute(TQualifiedName(kStyleAttr)) then
   begin
-    Text := UnicodeString(Element.GetAttribute(TQualifiedName(kStyleAttr)));
     Context := FSettings.ParserContext;
     { what is not HTML knows no quirks }
     if not Element.IsHTMLElement then Context := Context.WithMode(kHTMLStandardMode);
-    Inline_ := ParseInlineStyle(Text, Context);
+    Inline_ := InlineStyleOf(Element.GetAttribute(TQualifiedName(kStyleAttr)), Context);
   end;
   Collector := TElementRuleCollector.Create(Element, PseudoId, FChecker, FFilter, FCascade.MatchResult);
   try

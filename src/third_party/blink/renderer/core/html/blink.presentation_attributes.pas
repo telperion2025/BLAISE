@@ -43,7 +43,7 @@ function ParseLegacyColor(const Text: UnicodeString; out Color: TColor): Boolean
 implementation
 
 uses
-  blink.vector, blink.atomic_string, blink.string_view, blink.string_functions, blink.qualified_name, blink.attribute,
+  blink.heap, blink.vector, blink.atomic_string, blink.string_view, blink.string_functions, blink.qualified_name, blink.attribute,
   blink.css_value_keywords, blink.css_property_names, blink.css_unit_type, blink.css_value,
   blink.css_primitive_value, blink.css_values, blink.css_color_value, blink.css_image_values, blink.css_markup,
   blink.css_property_value, blink.css_parser_mode, blink.css_tokenizer, blink.css_property_parser,
@@ -1013,7 +1013,7 @@ end;
 { --- what others see }
 
 { All that the attributes of an element say, as a list of properties. Nil if they say nothing. }
-function PresentationAttributeStyle(Element: TElement; Context: TCSSParserContext): TCSSPropertyValueSet;
+function ReadAttributes(Element: TElement; Context: TCSSParserContext): TCSSPropertyValueSet;
 var
   Collector: TCollector;
   I: SizeInt;
@@ -1032,6 +1032,90 @@ begin
     else if Element.IsMathMLElement then Collector.CollectMathML(Attributes.Peek(I)^);
   if Collector.Style.Count = 0 then Exit(nil);
   Result := TCSSPropertyValueSet.Create(Collector.Style, Collector.Context.Mode);
+end;
+
+const
+  kKept = 1024;
+
+type
+  PKeptStyle = ^TKeptStyle;
+  TKeptStyle = record
+    Tag: PQualifiedNameImpl;
+    { is it an svg element that is within another one? }
+    IsNested, IsUsed: Boolean;
+    Attributes: TAttributes;
+    { nil if they say nothing }
+    Style: TCSSPropertyValueSet;
+  end;
+
+  { What the attributes of elements of SVG said, each at a place that their names and values give. A page may show the
+    same icon a thousand times. Besides the time for reading the attributes this saves most of the work for the style:
+    elements with the very same declarations can share one. Chromium has a like table for all elements. }
+  TKeptStyles = class(TGarbageCollected)
+  public
+    Places: array[0..kKept - 1] of TKeptStyle;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+var
+  KeptStyles: TPersistent<TKeptStyles>;
+
+procedure TKeptStyles.Trace(Visitor: TVisitor);
+var
+  I: LongInt;
+begin
+  inherited Trace(Visitor);
+  for I := 0 to kKept - 1 do Visitor.Trace(Places[I].Style);
+end;
+
+{ Texts of attributes are atoms, so they are the same if they are at the same address. }
+function AreSameAttributes(const A, B: TAttributes): Boolean;
+var
+  I: SizeInt;
+begin
+  if A.Size <> B.Size then Exit(False);
+  for I := 0 to A.Size - 1 do
+    if (A.Peek(I).Name.Impl <> B.Peek(I).Name.Impl) or (A.Peek(I).Value <> B.Peek(I).Value) then Exit(False);
+  Result := True;
+end;
+
+{ The style of an element of SVG depends on nothing but its tag and its attributes, except for what CollectSVG says
+  about an svg within another one, and for addresses, which the document may complete. }
+function PresentationAttributeStyle(Element: TElement; Context: TCSSParserContext): TCSSPropertyValueSet;
+var
+  Attributes: PAttributes;
+  Tag: PQualifiedNameImpl;
+  Kept: PKeptStyle;
+  Place: LongWord;
+  I: SizeInt;
+  IsNested: Boolean;
+begin
+  Attributes := Element.AttributeList;
+  if Attributes.Size = 0 then Exit(nil);
+  if not Element.IsSVGElement then Exit(ReadAttributes(Element, Context));
+  Tag := Element.TagQName.Impl;
+  IsNested := (Element.ParentElement <> nil) and Element.ParentElement.IsSVGElement;
+  { the hash may overflow }
+  {$push}{$Q-}{$R-}
+  Place := LongWord(PtrUInt(Tag) shr 4);
+  for I := 0 to Attributes.Size - 1 do
+    Place := LongWord((Place xor LongWord(PtrUInt(Attributes.Peek(I).Name.Impl) shr 4)) * 16777619) xor
+      LongWord(PtrUInt(Pointer(Attributes.Peek(I).Value.Text)) shr 4);
+  Place := LongWord(Place * LongWord($9E3779B1)) shr 22;
+  {$pop}
+  if KeptStyles.Obj = nil then KeptStyles.Obj := TKeptStyles.Create;
+  Kept := @KeptStyles.Obj.Places[Place];
+  if Kept.IsUsed and (Kept.Tag = Tag) and (Kept.IsNested = IsNested) and
+    AreSameAttributes(Kept.Attributes, Attributes^) then Exit(Kept.Style);
+  Result := ReadAttributes(Element, Context);
+  for I := 0 to Attributes.Size - 1 do
+    if Pos('(', Attributes.Peek(I).Value.Text) > 0 then
+      if Pos('url', ToAsciiLowerString(Attributes.Peek(I).Value.Text)) > 0 then Exit;
+  Kept.Tag := Tag;
+  Kept.IsNested := IsNested;
+  Kept.IsUsed := True;
+  Kept.Attributes := Attributes^;
+  Kept.Style := Result;
 end;
 
 { The width and height of the <source> that a <picture> has chosen. They take the place of those of its <img>. }
