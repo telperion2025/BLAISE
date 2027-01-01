@@ -56,6 +56,8 @@ Windows and on ARM. Free Pascal calculated "A * B + C" with three numbers of the
 type Double in the old x87 unit otherwise (in Delphi mode, with $EXCESSPRECISION
 ON, its default). That is slow, and the last digit could be another one than on
 all other processors. Speedometer gained 7 %.
+On a Mac the constant that makes a number negative was then no longer always at
+a multiple of 16 bytes, which the processor wants.
 
 The rest is for programs that are compiled through LLVM (tools/setup.sh llvm).
 With link time optimisation the routines in assembler of all units get into one
@@ -1189,6 +1191,32 @@ kept LLVM from optimising such code at all.
                    { mov reg1, mem1     or     mov mem1, reg1
                      mov mem2, reg1            mov reg2, mem1}
                    begin
+--- a/compiler/x86/nx86mat.pas
++++ b/compiler/x86/nx86mat.pas
+@@ -57,7 +57,7 @@
+   implementation
+ 
+     uses
+-      globtype,
++      systems,globtype,
+       constexp,
+       cutils,verbose,globals,
+       symconst,symdef,
+@@ -187,7 +187,13 @@
+               begin
+                 location_reset(location,LOC_MMREGISTER,def_cgsize(resultdef));
+ 
+-                current_asmdata.getdatalabel(l1);
++                { the linker for Darwin moves what belongs to a symbol in one piece, and a local
++                  label would belong to whatever symbol is before it, which need not stay
++                  aligned to 16 bytes }
++                if target_info.system in systems_darwin then
++                  current_asmdata.getstaticdatalabel(l1)
++                else
++                  current_asmdata.getdatalabel(l1);
+                 new_section(current_asmdata.asmlists[al_typedconsts],sec_rodata_norel,l1.name,const_align(16));
+                 current_asmdata.asmlists[al_typedconsts].concat(Tai_label.Create(l1));
+                 case def_cgsize(resultdef) of
 --- a/rtl/aarch64/aarch64.inc
 +++ b/rtl/aarch64/aarch64.inc
 @@ -266,7 +266,13 @@
