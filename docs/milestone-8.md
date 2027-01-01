@@ -9,7 +9,7 @@ Each site has a process of its own, and that process has hardly any rights: it c
 | The browser checks whatever a page process asks for | done |
 | A page that crashes or hangs leaves the others alone | done |
 | Tests that try to break out | done |
-| A page of another site within a page | shares the process of the page around it, see "Known gaps" |
+| A page of another site within a page | has the process of its own site since [milestone 9](milestone-9.md) |
 | Outside review | open |
 
 ## Why
@@ -76,10 +76,9 @@ Speedometer 3.1 gives 5.1 and 5.3 now, and 5.5 and 5.6 for milestone 7, on the s
 
 ## Known gaps
 
-- **A page within a page (`<iframe>`) is in the process of the page around it**, also if it is of another site. A bad page that has taken over its process could read what is in such a frame. Its server gets no cookies then that are only for its own pages, which is what most sites use, and it can forbid to be shown there. Chromium has separate processes for these too.
+- A page within a page (`<iframe>`) was in the process of the page around it when this milestone was finished. It is in one of its own now, see [milestone-9.md](milestone-9.md).
 - Windows that have opened each other cannot send messages (`postMessage`) once one of them has gone to another site.
 - `window.name` is not carried to another site.
 - All files of the computer are one site. A page that is opened from the disk could read others if it took over its process.
-- Whether a page lets itself be shown within others is only compared with the outermost page, not with those between.
 - On Windows the part of the system that draws windows can still be called. Chromium forbids that too.
 - `location.replace` to another site also takes away the entries after the present one in the history.

@@ -461,6 +461,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `bindings/core/v8/blink.idl.pas` | written for BLAISE. BSD |
 | `bindings/core/v8/blink.v8_binding.pas` | bindings/core/v8/ of Blink, Chromium 150.0.7871.323: `v8_binding_for_core.*`, `idl_types.h`, `native_value_traits_impl.h`, v8_interface_*, `script_state.*` and what bind_gen writes. BSD |
 | `bindings/core/v8/blink.script_controller.pas` | `bindings/core/v8/script_controller.*`, `v8_script_runner.*`, `v8_initializer.*`, `js_event_handler_for_content_attribute.*`, `rejected_promises.*` and `core/execution_context/execution_context.*`. BSD |
+| `bindings/core/v8/serialization/blink.serialized_value.pas` | `v8/src/objects/value-serializer.*` and bindings/core/v8/serialization. BSD |
 | `bindings/core/v8/serialization/blink.structured_clone.pas` | bindings/core/v8/serialization, `v8/src/objects/value-serializer.*` and the HTML standard. BSD |
 | `core/blink.core_initializer.pas` | `core/core_initializer.*`. BSD |
 | `core/html/blink.html_frame_elements.pas` | `core/html/html_frame_element_base.*`, `html_iframe_element.*`, `html_frame_owner_element.*` and `html_frame_element.*`. LGPL |
@@ -786,6 +787,8 @@ These come from `net/` of Chromium and are under its own licence, a BSD one: see
 | `src/net/base/net.directory_listing.pas` | `net/base/directory_listing.cc`, `dir_header.html` |
 | `src/content/browser/loader/content.file_url_loader_factory.pas` | `content/browser/loader/file_url_loader_factory.cc`, `net/base/mime_sniffer.cc` |
 | `src/content/browser/content.child_process_security_policy.pas` | `content/browser/child_process_security_policy_impl.*`, `site_info.*`, `renderer_host/ancestor_throttle.cc` |
+| `src/content/browser/content.frame_tree.pas` | in place of `content/browser/renderer_host/frame_tree.*`, `frame_tree_node.*` and `render_frame_proxy_host.*` |
+| `src/content/browser/content.page_compositor.pas` | in place of `components/viz/service/display/surface_aggregator.*` |
 | `src/content/browser/content.page_host.pas` | in place of `content/browser/renderer_host/render_process_host_impl.*`, `render_frame_host_impl.*` and `loader/navigation_url_loader_impl.*` |
 | `src/content/browser/content.web_contents.pas` | in place of `content/browser/web_contents/web_contents_impl.*`, `renderer_host/navigation_controller_impl.*` and `render_frame_host_manager.*` |
 | `src/content/common/content.page_messages.pas` | in place of the interfaces in `content/common/*.mojom` |
