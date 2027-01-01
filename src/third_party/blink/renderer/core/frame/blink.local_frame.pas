@@ -2546,6 +2546,7 @@ begin
     Done;
     Exit;
   end;
+  Answer := Default(TFetched);
   WasInitial := Frame.Window.IsInitial;
   { Navigate has mostly done that already, except for a javascript: address and for going back. }
   if not HasWarned and not IsWaiting then
