@@ -85,7 +85,7 @@ Other processor cores help in one way only: `ForAll` of `base.threading.worker_p
 - The result must not depend on which piece is first. Where it would, as with smaller versions of pictures, the piece gives up and the main thread does it afterwards.
 - `IsMultiThread` is only set while there are pieces. The counts of texts, arrays, interfaces and `TRefCounted` are safe then, and faster at all other times.
 
-`BLAISE_CORES=1` turns this off, and a picture must be the same to the pixel either way. On Linux threads come from `blaise.threads`, as Free Pascal's own need the C library. On macOS it is `cthreads`, and Windows and GIOCONDA bring theirs.
+`BLAISE_CORES=1` turns this off, and a picture must be the same to the pixel either way. On Linux threads come from `blaise.threads`, as Free Pascal's own need the C library. On Intel it keeps the variables of a thread behind the register GS. FS belongs to the C library, which is there too when the program went through LLVM (`./build.sh linux-llvm`). On macOS it is `cthreads`, and Windows and GIOCONDA bring theirs.
 
 ## Processes
 
@@ -116,6 +116,14 @@ The browser and the pages are in different processes, see [milestone-8.md](miles
 - Port the original's unit tests with the code, under their names. Say at the top of the file which ones are left out, and why.
 - A test that cannot pass on one system for a known reason stays, with `KNOWN_FAILURE` and the reason before it. It counts as failed once it does pass.
 - Before a commit, the unit tests pass on Linux for both processors, and on GIOCONDA for both.
+
+## LLVM
+
+`./build.sh linux-llvm` makes a faster program from the same source. Nothing may depend on it: whatever is written has to work with both. LLVM believes more of what the language promises, so three things matter that plain Free Pascal forgives:
+
+- What another thread or process changes in shared memory must be read and written with `Interlocked` functions or barriers. LLVM keeps an ordinary variable in a register for as long as it likes.
+- A variable in a test that only has to lie on the stack may be left out altogether. `volatile(X)` and the directive `noinline` keep it there.
+- A routine that only assembler calls is not seen, and is left out. `build.sh` names the few that there are.
 
 ## Changing a pinned version
 

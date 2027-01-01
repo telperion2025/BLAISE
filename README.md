@@ -33,6 +33,13 @@ The browser itself, and what it needs to know, is in `docs/milestone-6.md`:
     ./build.sh linux x86_64 src/chrome/app/blaise.pas
     build/linux-x86_64/blaise https://nodejs.org
 
+On Linux with 64-bit Intel there is a second way, which makes the browser half as fast again. The source is the same, and it is still Free Pascal that compiles it, but LLVM writes the code for the processor. It takes about ten minutes for each program, needs the packages that `tools/setup.sh` names for it, and the program then needs the C library of the system:
+
+    tools/setup.sh llvm
+    tools/train.sh                    # finds out what the browser does most; once is enough for a long time
+    ./build.sh linux-llvm x86_64 src/chrome/app/blaise.pas
+    build/linux-llvm-x86_64/blaise https://nodejs.org
+
 For GIOCONDA, with its source built and its image made by its own scripts:
 
     export GIOCONDA=path/to/gioconda
