@@ -1,6 +1,6 @@
 { chrome.browser - the window of the browser with all that is in it: the tabs and the toolbar, and the page of the tab
   that is chosen. In place of Chromium 150's chrome/browser/ui/browser.*, tabs/tab_strip_model.* and
-  views/frame/browser_view.*. Copyright 2012 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  views/frame/browser_view.*. Copyright 2012 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   The pages themselves are in other processes, see content.web_contents. The browser gets their pictures, and tells them

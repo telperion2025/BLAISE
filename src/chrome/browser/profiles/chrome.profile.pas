@@ -1,6 +1,6 @@
 { chrome.profile - what the browser remembers until the next time: cookies, and what pages have put into localStorage.
   For the same purpose as chrome/browser/profiles of Chromium 150.0.7871.323, but nothing is taken from there.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The folder has the file "Cookies", and in "Local Storage" one file for each origin. All of them are texts. What has
   changed is written half a minute later, as in Chromium, and when the program ends. If two of these programs run at the

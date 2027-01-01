@@ -6,7 +6,7 @@
 All other answers come without a network from tests/wpt.pas and tools/wpt_handlers.py. The names of the hosts have to
 lead to this computer: "python3 wpt make-hosts-file" in the folder of the tests writes the lines for /etc/hosts.
 
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import pathlib
 import sys
 import threading

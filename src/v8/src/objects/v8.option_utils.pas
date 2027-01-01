@@ -1,6 +1,6 @@
 { v8.option_utils - reading the objects with options that Temporal and Intl take. After Chromium 150's
   v8/src/objects/option-utils.h and .cc. Copyright 2021 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: a string that is one of several is given as its number among them. }
 unit v8.option_utils;
 

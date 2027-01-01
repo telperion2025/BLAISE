@@ -2,7 +2,7 @@
   Chromium 150's third_party/blink/renderer/platform/fonts/
   font_custom_platform_data.*. Copyright (C) 2007 Apple Computer, Inc.,
   Copyright (c) 2007-2009 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/blink-apple.txt and LICENSE.
+  Andrew Christison. BSD licence, see licences/blink-apple.txt and LICENSE.
 
   What is different here:
   - There are no palettes. }

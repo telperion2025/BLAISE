@@ -1,5 +1,5 @@
 { base.content_hash - a number that stands for the content of something, so that it is known whether it is still the same
-  without keeping all of it. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  without keeping all of it. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Whatever can be part of a picture adds itself to one of these. If two pictures end with the same number they look the
   same. Something that cannot say what it consists of calls Unknown, and then

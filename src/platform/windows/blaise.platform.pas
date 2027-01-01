@@ -3,7 +3,7 @@
 
   Windows offers no way in below its own libraries, so this calls them: kernel32, user32, bcrypt, iphlpapi and ws2_32.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blaise.platform;
 
 {$mode delphi}{$H+}{$asmmode intel}

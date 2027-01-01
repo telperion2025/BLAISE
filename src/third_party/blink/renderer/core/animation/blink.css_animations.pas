@@ -1,7 +1,7 @@
 { blink.css_animations - what the style of an element says about animations and transitions, and which ones there are
   because of that. After Chromium 150's third_party/blink/renderer/core/animation/css/css_animations.*,
   css_animation_data.*, css_transition_data.* and css_timing_data.*. Copyright (C) 2013 Google Inc. All rights reserved.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/chromium.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/chromium.txt.
 
   Each time that an element gets a new style it comes by here. The names in "animation" are compared with the animations
   that run already: new ones begin, those that are gone end. What the style had before is compared with what it has now:

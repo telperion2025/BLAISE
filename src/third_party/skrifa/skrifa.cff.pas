@@ -3,7 +3,7 @@
   0.39.2's src/ps/cs.rs, num.rs, transform.rs, encoding.rs and src/ps/cff/
   (blend.rs, charset.rs, dict.rs, fd_select.rs, index.rs, stack.rs) and skrifa
   0.42.1's src/outline/cff/mod.rs, which Chromium 150 has. Copyright 2022-2025
-  the Fontations project. Pascal version copyright (c) 2026 telperion2025. MIT
+  the Fontations project. Pascal version copyright (c) 2026 Andrew Christison. MIT
   licence, see licences/fontations.txt.
 
   What is different here:

@@ -1,6 +1,6 @@
 { temporal_rs.duration - lengths of time, as Temporal keeps them. After temporal_rs 0.2.3's builtins/core/duration.rs,
   duration/date.rs, duration/normalized.rs and primitive.rs. Copyright (c) the temporal_rs developers. Pascal version
-  copyright (c) 2026 telperion2025. MIT licence, see licences/temporal_rs.txt.
+  copyright (c) 2026 Andrew Christison. MIT licence, see licences/temporal_rs.txt.
   What needs a calendar is in temporal_rs.builtins. }
 unit temporal_rs.duration;
 

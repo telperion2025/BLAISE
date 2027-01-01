@@ -1,6 +1,6 @@
 { url.gurl - a web address in its canonical form, and where its parts are.
   Ported from url/gurl.h and .cc, Chromium 150.0.7871.323. Copyright 2013 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
     Url := GURL('http://www.google.com/search?q=a');

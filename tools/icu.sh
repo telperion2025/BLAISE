@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 # icu.sh - make the tables in src/third_party/icu again, from the data of the
 # pinned ICU:  tools/icu.sh [--check]
 # With --check it only says whether they are still the same. Needs

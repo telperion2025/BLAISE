@@ -1,7 +1,7 @@
 { v8.builtins_typed_array - Uint8Array and the other eleven, and what they have in common. After Chromium 150's
   v8/src/builtins/typed-array*.tq, builtins-typed-array.cc and builtins-typed-array-gen.cc, and
     v8/src/objects/elements.cc.
-  Copyright 2017 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2017 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt.
   What is different here: every array has its numbers in an ArrayBuffer from the beginning, where V8 keeps a few of them
   in the object. Sorting without a function goes by the bytes of the numbers. The texts of base 64 are read as the

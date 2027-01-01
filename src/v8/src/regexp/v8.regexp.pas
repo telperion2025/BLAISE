@@ -1,6 +1,6 @@
 { v8.regexp - regular expressions as objects of scripts, and what they match. After Chromium 150's
   v8/src/regexp/regexp.cc, regexp-utils.cc and v8/src/objects/js-regexp.cc. Copyright 2012 the V8 project authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.regexp;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}

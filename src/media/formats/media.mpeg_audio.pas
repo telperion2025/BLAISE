@@ -1,6 +1,6 @@
 { media.mpeg_audio - how long a sound in an MP3 file is. After Chromium 150's media/formats/mpeg/: the head of a frame
   as in mpeg1_audio_stream_parser.cc, and tags at the beginning as in mpeg_audio_stream_parser_base.cc. Copyright 2014
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: Chromium asks FFmpeg, which believes the number of frames that the first frame may tell. Here
   the frames are counted. }

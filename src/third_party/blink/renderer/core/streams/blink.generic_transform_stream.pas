@@ -1,7 +1,7 @@
 { blink.generic_transform_stream - what the classes have in common that are a TransformStream inside, with a transformer
   in Pascal: text as bytes and back, and compression. After the IDL files of core/streams/, modules/encoding/ and
   modules/compression/ of Blink, Chromium 150.0.7871.323, where each of these classes has its own two functions.
-  Copyright 2018 and 2019 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2018 and 2019 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE. }
 unit blink.generic_transform_stream;
 

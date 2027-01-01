@@ -4,7 +4,7 @@
   date_time_numeric_field_element.cc, date_time_symbolic_field_element.cc and
   multiple_fields_temporal_input_type_view.cc.
   Copyright (C) 2012-2013 Google Inc.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The input has a value only when all of its fields have something in them and that is a date. Until then the numbers
   that were typed are only here, and the value is empty.

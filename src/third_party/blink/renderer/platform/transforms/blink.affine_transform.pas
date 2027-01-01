@@ -1,7 +1,7 @@
 { blink.affine_transform - moving, scaling, turning and slanting, for SVG. After Chromium 150's
   third_party/blink/renderer/platform/transforms/affine_transform.* and parts of core/svg/svg_transform.* there.
   Copyright (C) 2005, 2006 Apple Computer, Inc., 2010 Dirk Schulze, 2013 Google Inc. All rights reserved. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt. What is different here:
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/blink-apple.txt. What is different here:
   - It is the matrix with the numbers in double precision. One that is flat but in single precision, or that leaves the
     plane, is a TTransform. }
 unit blink.affine_transform;

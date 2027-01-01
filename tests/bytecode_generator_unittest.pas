@@ -1,6 +1,6 @@
 { bytecode_generator_unittest - what scripts become as bytecode. What is expected comes from V8 itself, of Chromium
   150: the bytes of all functions in hexadecimal, with names in place of the numbers of runtime functions, and "|" in
-  between. tools/bytecode.py compares many more. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  between. tools/bytecode.py compares many more. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit bytecode_generator_unittest;
 
 {$mode delphi}{$H+}{$scopedenums on}

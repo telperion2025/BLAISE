@@ -5,7 +5,7 @@
   The tables are made from ICU's data by tools/icutables.pas. The code is
   written for this port, from the description in chapter 3.11 of the Unicode
   Standard; ICU's own is quicker and longer. Copyright (c) 1991 and later
-  Unicode, Inc.; Pascal version copyright (c) 2026 telperion2025. Unicode
+  Unicode, Inc.; Pascal version copyright (c) 2026 Andrew Christison. Unicode
   licence, see THIRD-PARTY.md. }
 unit icu.normalizer2;
 

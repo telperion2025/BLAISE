@@ -1,7 +1,7 @@
 { blink.custom_element - elements for which a script has a class. After core/html/custom/custom_element.*,
   custom_element_registry.*, custom_element_definition.*, script_custom_element_definition*.* and
   custom_element_reaction*.* and bindings/core/v8/v8_html_constructor.* of Blink, Chromium 150.0.7871.323. Copyright
-  2015-2017 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2015-2017 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: the elements that wait for a definition are searched in the documents, and not kept in a
     list. }
 unit blink.custom_element;

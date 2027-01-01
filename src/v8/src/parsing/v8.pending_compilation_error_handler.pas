@@ -1,6 +1,6 @@
 { v8.pending_compilation_error_handler - what is wrong with a script, until it can be thrown. After Chromium 150's
   v8/src/parsing/pending-compilation-error-handler.*. Copyright 2015 the V8 project authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: what is filled in are always strings, and there are no warnings, as those were about asm.js. }
 unit v8.pending_compilation_error_handler;
 

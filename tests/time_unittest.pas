@@ -1,6 +1,6 @@
 { time_unittest - ported from base/time/time_unittest.cc, Chromium
   150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out, besides the tests for single other systems:
   - MaybeHighRes: there is no MaybeTimeTicksNowIgnoringOverride, for code that

@@ -1,6 +1,6 @@
 { svg_parser_utilities_unittest - after Chromium 150's
   third_party/blink/renderer/core/svg/svg_parser_utilities_test.cc. Copyright 2025 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE. The test of the view box is written for BLAISE. }
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. The test of the view box is written for BLAISE. }
 unit svg_parser_utilities_unittest;
 
 {$mode delphi}{$H+}

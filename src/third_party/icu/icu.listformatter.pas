@@ -1,6 +1,6 @@
 { icu.listformatter - several things in a row, as each language writes them: A, B, and C or A, B und C. After
   listformatter.cpp and formattedval_sbimpl.cpp of ICU 78.3. Copyright (c) 2013 and later Unicode, Inc. and others.
-  Pascal version copyright (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here: the result is the list of its pieces and not a text with positions in it. }
 unit icu.listformatter;
 

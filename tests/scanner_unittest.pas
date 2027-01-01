@@ -1,6 +1,6 @@
 { scanner_unittest - after Chromium 150's v8/test/unittests/parser/scanner-unittest.cc and the tests of tokens and of
   the scanner in parsing-unittest.cc. Copyright 2018 the V8 project authors. Those of numbers, escape sequences and
-  comments are written for BLAISE. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  comments are written for BLAISE. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   Not here: tests of the kinds of streams, which are not there. }
 unit scanner_unittest;
 

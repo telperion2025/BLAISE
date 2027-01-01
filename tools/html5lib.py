@@ -2,7 +2,7 @@
 """html5lib.py - make tests/html5lib_data.inc, the tests for reading HTML of the
 web-platform-tests, from the pinned Chromium:  tools/html5lib.py [--check]
 With --check it only says whether they are still the same.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import os, re, subprocess, sys, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

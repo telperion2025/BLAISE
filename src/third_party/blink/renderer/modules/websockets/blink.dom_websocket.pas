@@ -1,7 +1,7 @@
 { blink.dom_websocket - WebSocket. After Chromium 150's third_party/blink/renderer/modules/websockets/dom_websocket.*,
   websocket_common.*, websocket_channel_impl.* and websocket.idl. Copyright 2009, 2011, 2012 Google Inc.,
     The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What happens on the connection comes in the middle of waiting for the network. So each thing becomes a task,
     which tells

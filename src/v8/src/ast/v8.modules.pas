@@ -1,6 +1,6 @@
 { v8.modules - what a module takes from others and gives to them. After Chromium 150's v8/src/ast/modules.* and
   v8/src/parsing/import-attributes.*. Copyright 2015 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: the maps are lists that are kept in order. }
 unit v8.modules;
 

@@ -2,7 +2,7 @@
   event_target.*, event_dispatcher.*, event_path.*, event_listener_map.*, registered_event_listener.*,
   core/dom/abort_signal.* and abort_controller.* of Blink, Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll,
   1999 Antti Koivisto, 2001 Peter Kelly, 2001 Tobias Anton, 2003-2011 Apple Inc., 2006 Alexey Proskuryakov and others.
-  Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
 

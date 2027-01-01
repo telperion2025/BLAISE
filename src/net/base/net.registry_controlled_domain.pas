@@ -4,7 +4,7 @@
   hosts are of the same owner decides who may see a cookie.
   Ported from net/base/registry_controlled_domains/registry_controlled_domain.h
   and .cc, Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The endings are Mozilla's Public Suffix List, and of three kinds:
     com        names are given out right under it

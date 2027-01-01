@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/svg/: svg_path_data.h, svg_path_string_source.*, svg_path_parser.*,
   svg_path_builder.* and svg_point_list.*. Copyright (C) 2002, 2003 The Karbon Developers, 2006 Alexander Kellett, Rob
   Buis, 2007, 2009 Apple Inc. All rights reserved. Copyright (C) Research In Motion Limited 2010. All rights reserved.
-  Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - The segments are kept as they are, and not packed into a string of bytes. }

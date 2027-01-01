@@ -1,5 +1,5 @@
 { web_contents_unittest - tabs whose pages are in processes of their own, without a window and without the network: the
-  servers are in this file. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  servers are in this file. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit web_contents_unittest;
 
 {$mode delphi}{$H+}

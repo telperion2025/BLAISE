@@ -1,7 +1,7 @@
 { harfbuzz_unittest - tests of harfbuzz.*, with a font of boxes and what HarfBuzz
   itself makes of the texts. HarfBuzz's own tests for shaping, which need many
   fonts, are run by tools/harfbuzz_shape.py.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit harfbuzz_unittest;
 
 {$mode delphi}{$H+}

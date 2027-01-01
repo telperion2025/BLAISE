@@ -3,7 +3,7 @@
   ROOT is the folder that the addresses in the pages begin at. LIST is tests/fonts.txt, FONTS the folder with those
   fonts, and AHEM the file of the font Ahem, for pages that ask for one that is not there. PAGE is within ROOT. After a
   line with # and the page there is one for each element: tag, id, x, y, width and height, as JSON. Copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. }
+  Andrew Christison. BSD licence, see LICENSE. }
 program page_boxes;
 
 {$mode delphi}{$H+}

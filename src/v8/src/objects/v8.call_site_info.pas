@@ -1,6 +1,6 @@
 { v8.call_site_info - one function that ran when an error was made: its names, its place, and what the script can ask
   about it. After Chromium 150's v8/src/objects/call-site-info.*, and ErrorUtils in v8/src/execution/messages.cc.
-  Copyright 2019 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2019 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt.
   What is different here: there is no code of other kinds than bytecode, so that every function that ran is a
   JS_FUNCTION. }

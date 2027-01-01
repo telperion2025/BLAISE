@@ -3,7 +3,7 @@
   pixel is covered, by the area between the sides and not by samples. After
   src/core/SkScan_Path.cpp, SkScan_AAAPath.cpp, SkScan_AntiPath.cpp and SkScanPriv.h of the
   Skia that is in Chromium 150. Copyright 2006 The Android Open Source Project; 2016 Google
-  Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - the clip is always one rectangle. What a clip of another form needs is in

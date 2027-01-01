@@ -1,5 +1,5 @@
 { v8.builtins_console - console. After Chromium 150's v8/src/builtins/builtins-console.cc and v8/src/debug/
-  interface-types.h. Copyright 2017 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  interface-types.h. Copyright 2017 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/v8.txt.
   What is different here: what console.context makes does not say which one it is. }
 unit v8.builtins_console;

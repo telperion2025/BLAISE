@@ -1,6 +1,6 @@
 { icu.uloc - names of languages, as in zh-Hant-TW, and where to look for what is said in them. After locid.cpp,
   uloc_tag.cpp, uloc_keytype.cpp, loclikelysubtags.cpp, localebuilder.cpp and uresbund.cpp of ICU 78.3. Copyright (c)
-  1997 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 telperion2025. Unicode licence, see
+  1997 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see
   THIRD-PARTY.md.
   What is different here:
   - A name is kept in its parts, and as the language tags of BCP 47 write them. ICU's own names, with lines and @ in

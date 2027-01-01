@@ -1,6 +1,6 @@
 { net.ip_address - the numbers of computers in the network.
   Ported from net/base/ip_address.h and .cc, Chromium 150.0.7871.323. Copyright
-  2015 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  2015 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here: an address is simply a string of its 4 or 16 bytes, in

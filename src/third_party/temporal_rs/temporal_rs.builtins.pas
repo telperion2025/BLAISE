@@ -2,7 +2,7 @@
   plain_date.rs, plain_date_time.rs, plain_month_day.rs, plain_time.rs, plain_year_month.rs, zoned_date_time.rs and
   duration.rs), parsed_intermediates.rs and options/relative_to.rs. With what Chromium
   corrected, which became 0.2.4. Copyright (c) the temporal_rs developers. Pascal
-  version copyright (c) 2026 telperion2025. MIT licence, see licences/temporal_rs.txt. }
+  version copyright (c) 2026 Andrew Christison. MIT licence, see licences/temporal_rs.txt. }
 unit temporal_rs.builtins;
 
 {$mode delphi}{$H+}{$scopedenums on}{$implicitexceptions off}{$Q-}{$R-}

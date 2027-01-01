@@ -1,7 +1,7 @@
 { blink.html_media_element - films and sounds, as scripts find them. After core/html/media/html_media_element.*,
   html_video_element.*, html_audio_element.*, media_error.h, media_fragment_uri_parser.* and core/html/time_ranges.* of
   Blink, Chromium 150.0.7871.323. Copyright (C) 2007-2016 Apple Inc., 2012 Google Inc., 2011 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. See licences/blink-apple.txt.
+  copyright (c) 2026 Andrew Christison. See licences/blink-apple.txt.
   What is different here: nothing is heard or seen. A file says how long it is and how large its pictures are, and then
   a clock runs. All of a file is there at once. Playing is always allowed. There are no streams of media, nothing is
   shown on other devices, and nothing is encrypted. }

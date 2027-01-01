@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/css/css_property_value.h,
   css_pending_system_font_value.* and css_initial_value.*. Copyright (C)
   1999-2003 Lars Knoll, Copyright (C) 2004-2012 Apple Inc. Pascal version
-  copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - A value that came from a shorthand has the name of that shorthand, not its

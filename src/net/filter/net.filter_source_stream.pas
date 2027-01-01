@@ -2,7 +2,7 @@
   br (Brotli) and zstd.
   Ported from net/filter/filter_source_stream.cc, gzip_source_stream.cc,
   brotli_source_stream.cc and zstd_source_stream.cc, Chromium 150.0.7871.323. Copyright
-  2016 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  2016 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence,
   see LICENSE.
 
   A decoder takes what has come, in pieces of any size, and gives what can be said so far.

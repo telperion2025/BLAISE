@@ -3,7 +3,7 @@
   150's third_party/blink/renderer/platform/graphics/paint/transform_paint_property_node.h,
   clip_paint_property_node.h, effect_paint_property_node.h, scroll_paint_property_node.h, property_tree_state.cc,
   geometry_mapper.cc and geometry_mapper_transform_cache.cc, and platform/graphics/compositing_reasons.h.
-  Copyright 2015-2024 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2015-2024 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - A node does not change once it is made. A page that is drawn again gets new ones, and TPropertyTrees owns them all.

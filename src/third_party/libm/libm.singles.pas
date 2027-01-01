@@ -4,7 +4,7 @@
   that library took over, and its own (2.39) sysdeps/ieee754/flt-32/s_atanf.c, e_atan2f.c,
   e_acosf.c, k_tanf.c, s_tanf.c and s_cbrtf.c. Copyright (c) 2017-2021 Arm Limited. Copyright
   (C) 1993 by Sun Microsystems, Inc. All rights reserved. Copyright (C) 1997-2024 Free Software
-  Foundation, Inc. Pascal version copyright (c) 2026 telperion2025. See licences/libm.txt, and
+  Foundation, Inc. Pascal version copyright (c) 2026 Andrew Christison. See licences/libm.txt, and
   for CbrtF LGPL 2.1 or later, see licences/lgpl-2.1.txt.
 
   What is different here: no errors are reported, and the exceptions of the processor are not

@@ -1,6 +1,6 @@
 { blaise.cocoa - the parts of Apple's libraries AppKit, Foundation and Core Graphics that blaise.window calls. They are
   written in Objective-C, for whose classes Free Pascal has words of its own. The names are Apple's, except that the
-  compiler wants a _ where Objective-C has a colon within a name. Copyright (c) 2026 telperion2025. BSD licence, see
+  compiler wants a _ where Objective-C has a colon within a name. Copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   Free Pascal comes with a translation of all of AppKit, which is so large that it alone would take longer to compile

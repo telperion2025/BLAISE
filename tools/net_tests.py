@@ -4,7 +4,7 @@
 With --check it only says whether they are still the same. Every table becomes an array of rows of texts, as it stands in
 the original: 'true' and '5' are texts as well, and an inner list is one text with #1 between its parts. What a row
 means stands in the tests in Pascal.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import re
 
 import generate

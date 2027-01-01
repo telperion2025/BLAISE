@@ -4,7 +4,7 @@
   Mueller and Allan Sandfeld Jensen, (C) 2004-2014 Apple Inc., (C) 2006, 2007
   Alexey Proskuryakov and Nikolas Zimmermann, (C) 2007, 2008 Eric Seidel, (C)
   2009, 2011 Google Inc., (C) Research In Motion Limited 2011. Pascal version
-  copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - Nothing is visited, playing or shown on all of the screen. What an element

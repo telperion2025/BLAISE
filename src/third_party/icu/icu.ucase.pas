@@ -1,6 +1,6 @@
 { icu.ucase - upper and lower case of characters. Pascal version of the case
   mappings of ucase.cpp of ICU 78.3. Copyright (c) 1991 and later Unicode, Inc.;
-  Pascal version copyright (c) 2026 telperion2025. Unicode licence, see
+  Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see
   THIRD-PARTY.md.
 
   What is different here: the tables are made by tools/icutables.pas and are

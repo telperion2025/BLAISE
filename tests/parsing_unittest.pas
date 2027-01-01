@@ -1,5 +1,5 @@
 { parsing_unittest - after Chromium 150's v8/test/unittests/parser/parsing-unittest.cc. Copyright 2012 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: the tests with tables of scripts are in tests/parsing_data.inc, which
   tools/parsing_tests.py makes. There is one parser, so nothing is compared with a second one. Names of functions are
   those in the syntax tree, as no script runs yet.

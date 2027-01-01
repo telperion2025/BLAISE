@@ -1,6 +1,6 @@
 { icu.decimal_quantity - decimal numbers of any length, and how they are rounded. After number_decimalquantity.cpp and
   number_roundingutils.h of ICU 78.3. Copyright (c) 2017 and later Unicode, Inc. and others. Pascal version copyright
-  (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  (c) 2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here: a number is a row of digits as text, so nothing is ever lost, and no number is too long. }
 unit icu.decimal_quantity;
 

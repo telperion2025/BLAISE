@@ -1,7 +1,7 @@
 { modp_b64 - bytes written with 64 characters that everything lets through.
   Ported from third_party/modp_b64/modp_b64.h and .cc, Chromium
   150.0.7871.323. Copyright (c) 2005, 2006 Nick Galbreath; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/modp_b64.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/modp_b64.txt.
 
   What is different here: the tables are one for each direction instead of
   three and four, as the order of the bytes in a number is not relied on. }

@@ -1,7 +1,7 @@
 { The units of lengths, angles, times and the like. After Chromium 150's
   third_party/blink/renderer/core/css/css_primitive_value.h.
   (C) 1999-2003 Lars Knoll, Copyright (C) 2004-2012 Apple Inc. Pascal version
-  copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
+  copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.css_unit_type;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

@@ -2,7 +2,7 @@
   core/dom/attribute.h and attribute_collection.h of Blink, Chromium
   150.0.7871.323. Copyright (C) 2001 Peter Kelly, 2001 Dirk Mueller, 2003-2012
   Apple Inc. and 2014 Samsung Electronics; Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.attribute;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

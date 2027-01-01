@@ -4,7 +4,7 @@ one of which the weight and the width can be set, and what HarfBuzz makes of
 texts in them:  tools/test_font.py [--check]
 With --check it only says whether they are still the same. It needs
 fonttools 4.69.1, uharfbuzz 0.54.1 (HarfBuzz 14.2.0) and freetype-py 2.5.1 (pip install).
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import io, os, sys, textwrap
 import freetype, uharfbuzz
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
@@ -309,7 +309,7 @@ def bytes_of(name, data):
 def main():
     data = make_font()
     lines = ['{ Made by tools/test_font.py; do not edit. A font with boxes for letters, and what HarfBuzz makes',
-             '  of texts in it. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }']
+             '  of texts in it. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }']
     lines += bytes_of('kTestFont', data)
     lines += [f'  kShapingCases: array[0..{len(CASES) - 1}] of TShapingCase = (']
     face = uharfbuzz.Face(data)

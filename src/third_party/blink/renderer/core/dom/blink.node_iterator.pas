@@ -1,7 +1,7 @@
 { blink.node_iterator - NodeIterator and TreeWalker, which show a script some of the nodes of a tree. After
   core/dom/node_iterator.*, node_iterator_base.* and tree_walker.* of Blink, Chromium 150.0.7871.323. Copyright (C)
   1999 Lars Knoll, 2000 Frederik Holljen, 2001 Peter Kelly, 2004-2009 Apple Inc. and others. Pascal version copyright
-  (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
+  (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.node_iterator;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}

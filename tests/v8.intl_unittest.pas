@@ -1,6 +1,6 @@
 { v8.intl_unittest - tests of Intl: what a page sees of numbers, dates, words and their order in many languages. Written
   for BLAISE. What is expected was written by Chromium 150 itself for the same scripts. Copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. }
+  Andrew Christison. BSD licence, see LICENSE. }
 unit v8.intl_unittest;
 
 {$mode delphi}{$H+}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}

@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/animation/, there above all the many *_interpolation_type.cc,
   interpolable_transform_list.cc, interpolable_filter.cc, interpolable_shadow.cc, interpolable_color.cc and
   list_interpolation_functions.cc, and platform/transforms/transform_operations.cc. Copyright 2013-2025 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/chromium.txt.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/chromium.txt.
 
   https://drafts.csswg.org/css-values-4/#combining-values says for each kind of value how its middle is found: numbers
   and lengths by counting, colours in a space of colours, lists item by item, transforms function by function as long

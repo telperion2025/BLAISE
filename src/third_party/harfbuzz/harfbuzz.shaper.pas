@@ -3,7 +3,7 @@
   are made. After HarfBuzz d639197ed529's src/hb-ot-shape.hh, hb-ot-shaper.hh,
   hb-ot-shaper-default.cc and the plan of hb-ot-shape.cc, which Chromium 150
   has. Copyright 2009-2012 Red Hat, Inc., Google, Inc. and others. Pascal
-  version copyright (c) 2026 telperion2025. MIT licence, see
+  version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/harfbuzz.txt.
 
   What is different here:

@@ -2,7 +2,7 @@
   html_token.h, html_tokenizer.h, .cc and input_stream_preprocessor.h of Blink,
   Chromium 150.0.7871.323. Copyright (C) 2008, 2013 Apple Inc., 2009 Torch
   Mobile, Inc. and 2010 Google, Inc.; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/blink-apple.txt.
+  Andrew Christison. BSD licence, see licences/blink-apple.txt.
 
   What is different here:
 

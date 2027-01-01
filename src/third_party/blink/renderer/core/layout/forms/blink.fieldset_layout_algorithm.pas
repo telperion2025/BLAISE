@@ -1,7 +1,7 @@
 { blink.fieldset_layout_algorithm - layout of a fieldset: a border with a legend on it, and below that all else in
   a box of its own. After Chromium 150's
   third_party/blink/renderer/core/layout/forms/fieldset_layout_algorithm.*. Copyright 2019 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.fieldset_layout_algorithm;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}

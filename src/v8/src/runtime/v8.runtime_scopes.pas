@@ -1,6 +1,6 @@
 { v8.runtime_scopes - variables whose place is only known when a script runs, the objects called arguments, and
   contexts. After Chromium 150's v8/src/runtime/runtime-scopes.cc and v8/src/objects/contexts.cc (Context::Lookup).
-  Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt. }
 unit v8.runtime_scopes;
 

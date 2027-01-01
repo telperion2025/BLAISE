@@ -1,5 +1,5 @@
 { test_font - the font that the tests of skrifa.* and harfbuzz.* use, and what
-  HarfBuzz makes of texts in it. Copyright (c) 2026 telperion2025. BSD licence,
+  HarfBuzz makes of texts in it. Copyright (c) 2026 Andrew Christison. BSD licence,
   see LICENSE. }
 unit test_font;
 

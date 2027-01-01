@@ -1,6 +1,6 @@
 { v8.ast_traversal_visitor - goes through all of a syntax tree. After Chromium 150's
   v8/src/ast/ast-traversal-visitor.h. Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: there is one method for all nodes, not one for each kind. }
 unit v8.ast_traversal_visitor;
 

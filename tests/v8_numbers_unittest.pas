@@ -1,6 +1,6 @@
 { v8_numbers_unittest - after Chromium 150's v8/test/unittests/numbers/conversions-unittest.cc and
   v8/test/mjsunit/math-pow.js. Copyright 2011 the V8 project authors. Modulo and the large whole numbers are written for
-  BLAISE. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  BLAISE. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   Not here: what is not in v8.conversions yet. }
 unit v8_numbers_unittest;
 

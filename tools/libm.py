@@ -5,7 +5,7 @@
 
 Each is the CRC-32 of 20,000 results. They are for glibc 2.39, with which the
 pictures of the other tests are made; a later one rounds some of them better.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """
 import ctypes, struct, zlib
 

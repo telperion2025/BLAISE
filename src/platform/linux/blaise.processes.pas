@@ -1,7 +1,7 @@
 { blaise.processes - starts page processes on Linux, and takes their rights away. There is one unit of this name for
   each system. After the ideas of Chromium 150's sandbox/linux/seccomp-bpf-helpers/baseline_policy.cc and
   sandbox/policy/linux/bpf_renderer_policy_linux.cc. Copyright 2012 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   How the rights go: the kernel lets a program hand in a small list of rules, a program for a very simple machine named
   BPF, which it asks before every call that comes from there. The rules can never be taken back, and hold for all

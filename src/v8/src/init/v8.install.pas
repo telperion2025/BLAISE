@@ -1,5 +1,5 @@
 { v8.install - makes built-in functions and puts them where they belong. After the helpers at the top of Chromium 150's
-  v8/src/init/bootstrapper.cc. Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026 telperion2025.
+  v8/src/init/bootstrapper.cc. Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see licences/v8.txt. }
 unit v8.install;
 

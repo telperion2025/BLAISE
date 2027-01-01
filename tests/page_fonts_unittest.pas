@@ -4,7 +4,7 @@
   blink.style_resolver_state, woff2.woff2_dec and ots.ots. After Chromium 150's
   font_face_cache_test.cc and font_size_functions_test.cc in third_party/blink/
   renderer/core/css, with tests of its own. Copyright 2016-2026 The Chromium
-  Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   Left out: GetComputedSizeFromSpecifiedSize_NoMinFontSize, as nothing here asks

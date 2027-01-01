@@ -1,6 +1,6 @@
 { content.page_compositor - makes one picture of a page and of the frames in it that other processes have drawn. In
   place of Chromium 150's components/viz/service/display/surface_aggregator.*. Copyright 2014 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A process never gets to see what another one has drawn: otherwise a page could read what is in a frame of somebody
   else. So it leaves a hole there, and says how the picture in it is turned, moved and cut off. What lies below the hole

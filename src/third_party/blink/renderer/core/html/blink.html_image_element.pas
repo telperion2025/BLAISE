@@ -1,7 +1,7 @@
 { blink.html_image_element - pictures, as scripts find them: when they are there, and how large. After
   core/html/html_image_element.*, html_image_element.idl, html_source_element.* and core/loader/image_loader.* of
   Blink, Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, Antti Koivisto, (C) 2004-2010 Apple Inc. and others,
-  see licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later.
+  see licences/lgpl-2.txt. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later.
   What is different here: a picture comes at once when it is its turn. loading=lazy waits for nothing. Whether another
   origin allows it to be read is not asked. }
 unit blink.html_image_element;

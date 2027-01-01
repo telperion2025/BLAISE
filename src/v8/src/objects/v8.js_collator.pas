@@ -1,6 +1,6 @@
 { v8.js_collator - Intl.Collator, which puts texts into the order of a language, and String.prototype.localeCompare.
   After Chromium 150's v8/src/objects/js-collator.cc and parts of intl-objects.cc. Copyright 2018 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here: V8 has a table for comparing short Latin texts without ICU, which gives the same results and
   is only faster. It is not there. }

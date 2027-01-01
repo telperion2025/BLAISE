@@ -1,6 +1,6 @@
 { content.frame_tree - all frames of one page of a tab, whichever processes they are in. In place of Chromium 150's
   content/browser/renderer_host/frame_tree.*, frame_tree_node.* and render_frame_proxy_host.*. Copyright 2013 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A page may have frames whose pages are of other sites, and those are in other processes. No process may know what is
   in the pages of another one, but each has to know that the frames are there: scripts count them, and send messages to

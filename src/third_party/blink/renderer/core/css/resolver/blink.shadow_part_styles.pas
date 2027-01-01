@@ -7,7 +7,7 @@
   *_input_type.*; core/layout/layout_theme_default.* and
   core/css/resolver/style_adjuster.* (AdjustSliderContainerStyle). Copyright
   (C) 2004-2014 Apple Inc., 2008-2013 Google Inc., 2013-2025 The Chromium
-  Authors and others. Pascal version copyright (c) 2026 telperion2025. LGPL 2
+  Authors and others. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2
   or later and BSD licence, see licences/lgpl-2.txt and LICENSE. }
 unit blink.shadow_part_styles;
 

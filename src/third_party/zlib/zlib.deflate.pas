@@ -1,7 +1,7 @@
 { zlib.deflate - makes things smaller. Ported from third_party/zlib/deflate.h,
   .c, trees.c, compress.c and contrib/optimizations/insert_string.h, Chromium
   150.0.7871.323, which has zlib 1.3.2. Copyright (C) 1995-2026 Jean-loup
-  Gailly and Mark Adler; Pascal version copyright (c) 2026 telperion2025. zlib
+  Gailly and Mark Adler; Pascal version copyright (c) 2026 Andrew Christison. zlib
   licence, see licences/zlib.txt. This is an altered version, and not the
   original software.
 

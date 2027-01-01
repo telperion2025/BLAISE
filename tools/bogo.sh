@@ -5,7 +5,7 @@
 # Without a folder, the commit that versions.sh names is fetched into build/bogo.
 # It needs Go. tests/bogo.json lists the tests that are left out, and why; those with
 # flags that tests/bogo_shim.pas does not know are passed over.
-# Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 set -eo pipefail
 cd "$(dirname "$0")/.."
 . ./versions.sh

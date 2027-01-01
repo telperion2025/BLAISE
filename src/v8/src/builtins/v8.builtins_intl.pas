@@ -1,5 +1,5 @@
 { v8.builtins_intl - the object Intl. After Chromium 150's v8/src/builtins/builtins-intl.cc and v8/src/init/
-  bootstrapper.cc. Copyright 2017 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  bootstrapper.cc. Copyright 2017 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence,
   see licences/v8.txt.
   What is different here: what the services do is in units of their own, one for each. This one only puts their
   functions where scripts find them. }

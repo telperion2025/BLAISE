@@ -2,7 +2,7 @@
   comparing two of them is comparing two pointers. Ported from
   platform/wtf/text/atomic_string.h, .cc and atomic_string_table.h, .cc of
   Blink, Chromium 150.0.7871.323. Copyright (C) 2004, 2005, 2006, 2008 Apple
-  Inc. and 2013 Google Inc.; Pascal version copyright (c) 2026 telperion2025.
+  Inc. and 2013 Google Inc.; Pascal version copyright (c) 2026 Andrew Christison.
   GNU LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:

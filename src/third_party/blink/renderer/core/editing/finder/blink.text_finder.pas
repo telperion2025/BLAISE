@@ -1,6 +1,6 @@
 { blink.text_finder - looks for a word in a page and marks it. After Chromium 150's third_party/blink/renderer/core/
   editing/finder/text_finder.cc and find_buffer.cc. Copyright (C) 2009 Google Inc. and 2018-2025 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Capital letters and accents do not count: "uber" finds "Über". Neither does it matter how the text is divided into
   elements, but nothing is found that goes from one block into the next.

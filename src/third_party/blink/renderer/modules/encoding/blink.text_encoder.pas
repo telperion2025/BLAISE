@@ -1,6 +1,6 @@
 { blink.text_encoder - TextEncoder and TextDecoder, with which scripts turn texts into bytes and back. After Chromium
   150's third_party/blink/renderer/modules/encoding/: text_encoder.cc and text_decoder.cc. Copyright 2013 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: the decoders of platform/wtf/text know no beginning and no end. So what comes in pieces is
   kept from the last place at which a character surely ended, and read once more with the next piece. }

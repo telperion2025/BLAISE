@@ -1,7 +1,7 @@
 { blink.html_elements - the elements of HTML that do more than others. Ported
   from core/html/html_template_element.h, .cc of Blink, Chromium 150.0.7871.323.
   Copyright (c) 2012, 2013 Google Inc.; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/blink-apple.txt.
+  Andrew Christison. BSD licence, see licences/blink-apple.txt.
 
   What is different here: only what reading a page needs is here yet. }
 unit blink.html_elements;

@@ -1,7 +1,7 @@
 { skia.blitter - what a shape is filled with: it is told which pixels, and how much of each.
   After src/core/SkBlitter.*, SkAlphaRuns.*, SkMask.h and SkScanPriv.h of the Skia that is
   in Chromium 150. Copyright 2006 The Android Open Source Project. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - a clip whose edges are not smoothed is always one rectangle: there is no SkRegion;

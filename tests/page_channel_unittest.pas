@@ -1,6 +1,6 @@
 { page_channel_unittest - do messages between the browser and a page process arrive as they were written, and what
   happens with those that somebody has made wrong on purpose?
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit page_channel_unittest;
 
 {$mode delphi}{$H+}

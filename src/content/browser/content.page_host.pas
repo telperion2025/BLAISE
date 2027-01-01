@@ -1,7 +1,7 @@
 { content.page_host - the page processes as the browser sees them. In place of Chromium 150's
   content/browser/renderer_host/render_process_host_impl.*, render_frame_host_impl.* and
   content/browser/loader/navigation_url_loader_impl.*. Copyright 2012-2025 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   There is one process for each site. All that one asks for comes in here, is looked at with the TSiteLock of the
   process, and is done or refused. What concerns a page as a whole goes on to the tab that it is in, see

@@ -1,6 +1,6 @@
 { css_selector_unittest - after Chromium 150's third_party/blink/renderer/core/
   css/css_selector_test.cc. Copyright 2014 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Those that take a style sheet in the original read only the selectors here.
   Left out: Representations, which counts the rules of a sheet. }

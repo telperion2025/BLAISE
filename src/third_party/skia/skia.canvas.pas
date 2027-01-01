@@ -3,7 +3,7 @@
   SkDevice.cpp, SkBitmapDevice.cpp and SkRasterClipStack.h of the Skia that is in Chromium 150,
   and Chromium's components/viz/service/display/software_renderer.cc for what is behind a layer.
   Copyright 2006 The Android Open Source Project; 2008, 2020 Google Inc.; 2012 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE and
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE and
   licences/skia.txt.
 
   What is different here:

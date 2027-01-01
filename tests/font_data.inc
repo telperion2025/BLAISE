@@ -1,5 +1,5 @@
 { Made by tools/test_font.py; do not edit. A font with boxes for letters, and what HarfBuzz makes
-  of texts in it. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  of texts in it. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
   kTestFont: array[0..4295] of Byte = (
     0, 1, 0, 0, 0, 13, 0, 128, 0, 3, 0, 80, 71, 68, 69, 70, 1, 38, 1, 26, 0, 0, 11, 68, 0, 0, 0, 82, 71, 80, 79, 83,
     176, 109, 162, 50, 0, 0, 11, 152, 0, 0, 1, 220, 71, 83, 85, 66, 124, 224, 190, 155, 0, 0, 13, 116, 0, 0, 3, 82,

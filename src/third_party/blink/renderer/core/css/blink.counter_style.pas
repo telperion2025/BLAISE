@@ -2,7 +2,7 @@
   with Roman numbers, as a page wants it with @counter-style. After Chromium
   150's third_party/blink/renderer/core/css/counter_style.* and
   counter_style_map.*. Copyright 2020 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: styles are made and resolved when they are asked for,
   and never change after that. speak-as is not there: nothing speaks yet. }

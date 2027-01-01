@@ -4,7 +4,7 @@
   .idl files of Blink, Chromium 150.0.7871.323. Copyright (C) 2006, 2007, 2008, 2009, 2010, 2011, 2012 Apple Inc., 2008,
   2010 Nokia Corporation, 2007 Alp Toker, 2008 Eric Seidel, 2008 Dirk Schulze, 2010 Torch Mobile (Beijing) Co. Ltd.,
   2012, 2013 Intel Corporation, Adobe Systems Incorporated, The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/blink-apple.txt.
+  Andrew Christison. BSD licence, see licences/blink-apple.txt.
   What is different here: all is drawn at once, and not kept in a list. Pixels are always of eight bits and sRGB. There
   is no accessibility, so focus rings are not told to it. }
 unit blink.base_rendering_context_2d;

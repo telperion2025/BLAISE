@@ -1,6 +1,6 @@
 { css_parser_token_stream_unittest - after Chromium 150's third_party/blink/
   renderer/core/css/parser/css_parser_token_stream_test.cc. Copyright 2015-2016
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   Left out: IsAttrTainted*, since what attr() gave is not marked yet. }

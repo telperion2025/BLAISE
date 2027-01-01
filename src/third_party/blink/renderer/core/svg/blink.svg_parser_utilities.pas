@@ -1,7 +1,7 @@
 { blink.svg_parser_utilities - the numbers in the attributes of SVG. After Chromium 150's
   third_party/blink/renderer/core/svg/svg_parser_utilities.*. Copyright (C) 2002, 2003 The Karbon Developers, 2006
   Alexander Kellett, Rob Buis, 2007-2013 Apple Inc. All rights reserved. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.svg_parser_utilities;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}{$pointermath on}

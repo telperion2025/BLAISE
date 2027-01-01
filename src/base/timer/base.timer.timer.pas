@@ -1,6 +1,6 @@
 { base.timer.timer - something to be done at a time, or again and again. Ported
   from base/timer/timer.h and .cc, Chromium 150.0.7871.323. Copyright 2012 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   Nothing happens after a timer was freed, so a class that has one as a field,

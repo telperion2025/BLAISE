@@ -3,7 +3,7 @@
   base/third_party/icu/icu_utf.h that it needs, Chromium 150.0.7871.323.
   Copyright 2011 The Chromium Authors; the UTF macros copyright (C) 1999-2016
   International Business Machines Corporation and others (Unicode licence,
-  see THIRD-PARTY.md); Pascal version copyright (c) 2026 telperion2025.
+  see THIRD-PARTY.md); Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is different here: there are no strings of 32-bit wchar_t, and nothing

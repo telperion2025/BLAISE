@@ -1,7 +1,7 @@
 { blink.structured_clone - copies a value of one page for another one. After Chromium 150's
   third_party/blink/renderer/bindings/core/v8/serialization, v8/src/objects/value-serializer.* and the HTML standard.
   Copyright 2010 Google Inc., 2016 The Chromium Authors and the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: the copy is made at once, without bytes between the two, as all pages are in one program. }
 unit blink.structured_clone;

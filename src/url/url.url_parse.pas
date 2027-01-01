@@ -2,7 +2,7 @@
   from url/third_party/mozilla/url_parse.h and .cc, url/url_parse_file.cc,
   url/url_parse_internal.h and url/url_file.h, Chromium 150.0.7871.323.
   Copyright 2007-2013 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   Based on nsURLParsers.cc from Mozilla, of which this must be said: The
   contents of this file are subject to the Mozilla Public License Version 1.1

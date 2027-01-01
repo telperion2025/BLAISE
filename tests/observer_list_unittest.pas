@@ -1,6 +1,6 @@
 { observer_list_unittest - tests of base.observer_list. Ported from
   base/observer_list_unittest.cc, Chromium 150.0.7871.323. Copyright 2012 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is not here: CheckedObserverListTest and the other kind of list of each

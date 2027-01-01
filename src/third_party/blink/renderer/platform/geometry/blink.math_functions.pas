@@ -3,7 +3,7 @@
   third_party/blink/renderer/platform/geometry/math_functions.h and .cc, with
   what they need of platform/wtf/math_extras.h and
   ui/gfx/geometry/sin_cos_degrees.h. Copyright 2022 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - TCalculationOperator is the only kind of operator that these take; it is

@@ -2,7 +2,7 @@
   value may not fit. Ported from base/numerics/safe_conversions.h and its
   _impl.h, wrapping_math.h and angle_conversions.h, Chromium 150.0.7871.323.
   Copyright 2014 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - The kind to convert to is a parameter as in the original:

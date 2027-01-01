@@ -2,7 +2,7 @@
   maker may vouch for. After pki/parse_name.cc, verify_name_match.cc,
   general_names.cc and name_constraints.cc of BoringSSL at the commit in versions.sh.
   Copyright 2015-2017 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. Apache License 2.0, see licences/apache-2.0.txt.
+  Andrew Christison. Apache License 2.0, see licences/apache-2.0.txt.
 
   The names of people and firms are "distinguished names": a sequence of sets, nearly
   always of one attribute each, such as the country, the organisation and the common

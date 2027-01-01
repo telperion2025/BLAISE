@@ -1,6 +1,6 @@
 { time_zone_unittest - tests of blaise.time_zone. What they want is what the C
   library of GNU gives.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit time_zone_unittest;
 
 {$mode delphi}{$H+}

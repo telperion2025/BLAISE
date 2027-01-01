@@ -4,7 +4,7 @@
   css/parser/container_query_parser.* and css/media_query_exp.cc. Copyright
   (C) 2005, 2006 Kimmo Kinnunen, (C) 2010 Nokia Corporation and/or its
   subsidiary(-ies), (C) 2013-2022 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - anchored(fallback: ...) has only none yet. }

@@ -1,6 +1,6 @@
 { v8.js_array_buffer - memory that scripts read and write as numbers. After Chromium 150's
   v8/src/objects/js-array-buffer.*, backing-store.* and the typed parts of elements.cc. Copyright 2018 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: one that can grow has all its memory from the beginning. }
 unit v8.js_array_buffer;
 

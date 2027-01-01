@@ -1,6 +1,6 @@
 { icu.uniset - the sets of characters and strings that have names in Unicode: general categories, scripts and what is
   true or not for a character. After uniset.h and uchar.h of ICU 78.3; the tables are made by tools/icutables.pas and
-  are not ICU's own. Copyright (c) 1991 and later Unicode, Inc.; Pascal version copyright (c) 2026 telperion2025.
+  are not ICU's own. Copyright (c) 1991 and later Unicode, Inc.; Pascal version copyright (c) 2026 Andrew Christison.
   Unicode licence, see THIRD-PARTY.md. }
 unit icu.uniset;
 

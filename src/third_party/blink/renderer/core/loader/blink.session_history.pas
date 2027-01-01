@@ -1,7 +1,7 @@
 { blink.session_history - the pages between which one goes back and forward, with those of the frames in them. After
   Chromium 150's content/browser/renderer_host/navigation_controller_impl.*, navigation_entry_impl.*,
   frame_navigation_entry.* and third_party/blink/renderer/core/loader/history_item.*. Copyright 2005, 2006, 2008, 2011
-  Apple Inc., 2012 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Apple Inc., 2012 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/blink-apple.txt and LICENSE.
 
   What is different here: nothing is kept of what was written into forms. }

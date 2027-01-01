@@ -1,5 +1,5 @@
 { font_manager_unittest - tests of skia.font_manager. Written for BLAISE:
-  Skia's own tests need fontconfig. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Skia's own tests need fontconfig. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit font_manager_unittest;
 
 {$mode delphi}{$H+}

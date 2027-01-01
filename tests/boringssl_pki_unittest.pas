@@ -4,7 +4,7 @@
   parsed_certificate_unittest.cc, verify_signed_data_unittest.cc,
   verify_name_match_unittest.cc, name_constraints_unittest.cc and
   path_builder_unittest.cc of BoringSSL at the commit in versions.sh. Copyright
-  2015-2024 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  2015-2024 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   Apache License 2.0, see licences/apache-2.0.txt.
 
   What is wrong with a chain is compared word for word with what BoringSSL says. }

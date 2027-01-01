@@ -2,7 +2,7 @@
   quantum computers that may come one day, and SHA-3, of which it is made. After
   crypto/fipsmodule/mlkem/mlkem.cc.inc and crypto/fipsmodule/keccak/keccak.cc.inc
   of BoringSSL at the commit in versions.sh. Copyright 2024 and 2022 The BoringSSL
-  Authors; Pascal version copyright (c) 2026 telperion2025. Apache License 2.0,
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. Apache License 2.0,
   see licences/apache-2.0.txt.
 
   How it works. One side has a square A of polynomials that all may know, and two

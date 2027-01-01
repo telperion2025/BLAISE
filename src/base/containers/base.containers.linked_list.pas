@@ -1,7 +1,7 @@
 { base.containers.linked_list - a list whose nodes are the objects themselves,
   so that one can leave it at once, without being looked for. Ported from
   base/containers/linked_list.h, Chromium 150.0.7871.323. Copyright 2009 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
     TJob = class(TLinkNode) ... end;

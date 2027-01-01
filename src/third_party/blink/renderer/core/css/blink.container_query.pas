@@ -2,7 +2,7 @@
   After Chromium 150's third_party/blink/renderer/core/css/container_query.*,
   container_query_set.* and container_selector.*, and what reads it of
   css/parser/container_query_parser.* Copyright 2021-2025 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here:

@@ -1,6 +1,6 @@
 { blink.fetcher - gets what an address leads to. In place of Chromium 150's
   third_party/blink/renderer/platform/loader/fetch. Copyright 2013 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: whoever has the page says how something is got, and does that at once. What belongs to that
   answer happens later, in a task. }

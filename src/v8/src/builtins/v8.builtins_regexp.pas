@@ -1,6 +1,6 @@
 { v8.builtins_regexp - RegExp and its prototype. After Chromium 150's v8/src/builtins/builtins-regexp.cc,
   builtins-regexp-gen.cc, regexp.tq, regexp-*.tq and v8/src/runtime/runtime-regexp.cc. Copyright 2017 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.builtins_regexp;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}

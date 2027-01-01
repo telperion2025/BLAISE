@@ -2,7 +2,7 @@
   BLAISE_FONTS in the environment is the folder with the fonts of tests/fonts.txt, and BLAISE_FONT_LIST that file.
   BLAISE_WPT_DRIVER is tests/wpt_driver.js, for the tests that use the mouse and the keys. BLAISE_WPT_HANDLERS is
   tools/wpt_handlers.py, for the tests that need more from the server than files.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program wpt;
 
 {$mode delphi}{$H+}{$scopedenums on}

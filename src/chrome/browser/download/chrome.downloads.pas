@@ -1,7 +1,7 @@
 { chrome.downloads - keeps files that pages offer, and reads those that somebody sends. In place of Chromium 150's
   chrome/browser/download/download_target_determiner.*, net/base/filename_util.* and
   components/download/internal/common/base_file.*. Copyright 2012 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: a file is only written once all of it is there, and it always goes into the folder Downloads
   of the person, under a name that no other file there has. A page never decides about more than the last part of the

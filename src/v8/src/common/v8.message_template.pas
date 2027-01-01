@@ -1,6 +1,6 @@
 { v8.message_template - what V8 says when something is wrong. After Chromium 150's v8/src/common/message-template.h.
   Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt. }
+  Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.message_template;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

@@ -1,7 +1,7 @@
 { blink.scroll_anchor - holds still what somebody reads when something above it grows or shrinks. A picture that comes
   late, another font or an advertisement would push the text away otherwise. After core/layout/scroll_anchor.cc of Blink
   and the parts of frame/local_frame_view.cc and layout/layout_object.cc that go with it, Chromium 150.0.7871.323.
-  Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   How it works: before a page is laid out anew, the first thing that is to be seen of it is looked for,
     the anchor. Where

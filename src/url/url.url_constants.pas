@@ -1,6 +1,6 @@
 { url.url_constants - ported from url/url_constants.h, Chromium
   150.0.7871.323. Copyright 2013 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: there are no second ones in UTF-16, because a
   constant of Pascal's is both. }

@@ -1,7 +1,7 @@
 { boringssl_ssl_unittest - what a client of TLS says first, and what it makes of answers
   that are none. Whole connections are tried by tools/bogo.sh, with BoringSSL's own test
   server.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit boringssl_ssl_unittest;
 
 {$mode delphi}{$H+}{$pointermath on}

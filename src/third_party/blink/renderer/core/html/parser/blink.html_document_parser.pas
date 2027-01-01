@@ -1,7 +1,7 @@
 { blink.html_document_parser - reads HTML into a document. Ported from
   core/html/parser/html_document_parser.h, .cc and html_input_stream.h of Blink,
   Chromium 150.0.7871.323. Copyright (C) 2010 Google, Inc.; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/blink-apple.txt.
 
   What is different here:
 

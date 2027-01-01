@@ -1,7 +1,7 @@
 { shaping_line_breaker_unittest - tests of blink.shaping_line_breaker.
   After Chromium 150's third_party/blink/renderer/platform/fonts/shaping/
   shaping_line_breaker_test.cc. Copyright 2017 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   ShapeLineWithLucidaFont is with Arimo here. }
 unit shaping_line_breaker_unittest;

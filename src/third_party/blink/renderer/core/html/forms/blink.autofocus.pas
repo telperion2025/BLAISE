@@ -1,7 +1,7 @@
 { blink.autofocus - which element has the focus as soon as a page is there. After Chromium 150's
   third_party/blink/renderer/core/dom/document.cc (FlushAutofocusCandidates), dom/element.cc and
   html/forms/html_form_control_element.cc. Copyright (C) 1999 Lars Knoll, 2006-2011 Google Inc., 2004-2010 Apple Inc.
-  and others. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  and others. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
   What is different here: boxes that scroll and shadow trees of the page do not take the focus. }
 unit blink.autofocus;
 

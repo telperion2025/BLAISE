@@ -1,6 +1,6 @@
 { net.directory_listing - the page that shows what is in a folder. Ported from net/base/directory_listing.cc and
   dir_header.html, Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: the page is written as it is to be seen, with everything in order: first the folders, then the
   files. In the original a script on the page makes the rows, and sorts them when somebody presses on the head of a

@@ -1,6 +1,6 @@
 { v8.conversions - numbers as they are written in a script. After Chromium 150's v8/src/numbers/conversions.*.
   Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here: decimal numbers are read by base's function, which is exact. }
 unit v8.conversions;

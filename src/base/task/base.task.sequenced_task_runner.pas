@@ -2,7 +2,7 @@
   after the other. Ported from base/task/sequenced_task_runner.h and .cc,
   single_thread_task_runner.h, task_runner.h and delayed_task_handle.h, Chromium
   150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
     CurrentTaskRunner.PostTask(BindWeak(FFactory.GetRef, LoadNext));
 

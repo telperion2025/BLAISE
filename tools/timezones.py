@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """timezones.py - makes src/third_party/icu/icu.timezone_data.inc from the files of ICU that tools/icu.sh fetches:
     tools/timezones.py DIRECTORY OUTPUT
 tools/icu.sh calls it."""

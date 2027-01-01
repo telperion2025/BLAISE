@@ -2,7 +2,7 @@
   basic shapes. After Chromium 150's
   third_party/blink/renderer/core/css/properties/css_parsing_utils.h and .cc.
   Copyright 2016-2025 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - path(), shape() and ray() wait for the paths of SVG, and paint() for

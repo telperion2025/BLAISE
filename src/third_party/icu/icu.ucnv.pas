@@ -1,7 +1,7 @@
 { icu.ucnv - between Unicode and the character set of a web page. Written for BLAISE,
   to do what ucnv.h of ICU 78.3 does with the character sets that Chromium
   gives it, which are those of the WHATWG's Encoding Standard. The tables are
-  made from that by tools/encodings.sh. Copyright (c) 2026 telperion2025. BSD
+  made from that by tools/encodings.sh. Copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE; for the tables licences/whatwg_encoding.txt.
 
   What is different from ICU:

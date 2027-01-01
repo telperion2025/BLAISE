@@ -1,6 +1,6 @@
 { blink.image_bitmap_factories - createImageBitmap. After modules/canvas/imagebitmap/image_bitmap_factories.*,
   core/imagebitmap/image_bitmap.cc and image_bitmap_source.* of Blink, Chromium 150.0.7871.323. Copyright (c) 2013 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: pictures are read at once. Pixels are always multiplied with their alpha, and colours always
   converted. Videos have no pictures. }
 unit blink.image_bitmap_factories;

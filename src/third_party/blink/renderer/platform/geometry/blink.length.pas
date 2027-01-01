@@ -4,7 +4,7 @@
   calculation_value.h, .cc, calculation_expression_node.h, .cc,
   evaluation_input.h and color_channel_keyword.h.
   Copyright (C) 1999 Lars Knoll, (C) 2006-2008 Apple Inc., (C) 2011, 2020
-  Google Inc. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or
+  Google Inc. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or
   later, see licences/lgpl-2.txt.
 
   What is different here:

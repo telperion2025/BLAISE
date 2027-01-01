@@ -4,7 +4,7 @@
   css_property_value_set_test.cc and property_registration_test.cc, with
   tests written for BLAISE of rules that those have no test for.
   Copyright 2014-2023 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: rules are compared as text, see Dump.
 

@@ -1,7 +1,7 @@
 { Files and folders of this computer as pages: the kinds of files, their names and addresses, the page about a folder, and
   above all what a page may not see. FilePathToFileURL and back is from Chromium's net/base/filename_util_unittest.cc,
   Kinds from net/base/mime_util_unittest.cc, Copyright 2012 The Chromium Authors, under its BSD licence, see LICENSE.
-  Pascal version copyright (c) 2026 telperion2025. }
+  Pascal version copyright (c) 2026 Andrew Christison. }
 unit file_url_unittest;
 
 {$mode delphi}{$H+}{$codepage utf8}

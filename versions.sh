@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 # versions.sh - what BLAISE is pinned to. Every script reads it from here.
 # Changing one of these is a decision of its own: see docs/conventions.md.
 

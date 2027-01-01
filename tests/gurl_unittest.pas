@@ -1,6 +1,6 @@
 { gurl_unittest - ported from url/gurl_unittest.cc and gurl_abstract_tests.h,
   Chromium 150.0.7871.323. The names are the original's. Copyright 2013 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   Left out: DebugAlias, whose macro keeps an address readable in what a crash

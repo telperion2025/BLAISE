@@ -1,7 +1,7 @@
 { blink.reflection - properties of elements that are their attributes. After bindings/scripts/bind_gen/interface.py and
   what core/dom/element.* has for it, of Blink, Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, 1999 Antti
   Koivisto, 2001 Peter Kelly, 2001 Dirk Mueller, 2003-2014 Apple Inc., 2020 The Chromium Authors and others. Pascal
-  version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
+  version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.reflection;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}

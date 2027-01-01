@@ -1,6 +1,6 @@
 { base.token - 128 bits, mostly of chance, as the name of something. Ported
   from base/token.h and .cc, Chromium 150.0.7871.323. Copyright 2018 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. }
 unit base.token;
 

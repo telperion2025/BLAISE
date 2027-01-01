@@ -1,7 +1,7 @@
 { base.strings.string_split - splits a text into parts. Ported from
   base/strings/string_split.h, .cc and string_split_internal.h, Chromium
   150.0.7871.323. Copyright 2012 and 2020 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
 

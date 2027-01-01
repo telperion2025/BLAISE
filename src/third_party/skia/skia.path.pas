@@ -2,7 +2,7 @@
   include/core/SkPath.h, SkPathBuilder.h and SkPathIter.h and src/core/SkPath.cpp,
   SkPathBuilder.cpp, SkPathData.cpp, SkPathPriv.*, SkPathRaw.*, SkPathRawShapes.* and
   SkPathMakers.h of the Skia that is in Chromium 150. Copyright 2006 The Android Open Source
-  Project; 2018-2025 Google LLC. Pascal version copyright (c) 2026 telperion2025. BSD
+  Project; 2018-2025 Google LLC. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/skia.txt.
 
   What is different here:

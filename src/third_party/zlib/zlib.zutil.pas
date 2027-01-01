@@ -2,7 +2,7 @@
   returns, and the two checksums. Ported from third_party/zlib/zlib.h, zutil.h,
   zutil.c, adler32.c and crc32.c, Chromium 150.0.7871.323, which has zlib
   1.3.2. Copyright (C) 1995-2026 Jean-loup Gailly, Mark Adler; Pascal version
-  copyright (c) 2026 telperion2025. zlib licence, see licences/zlib.txt. This
+  copyright (c) 2026 Andrew Christison. zlib licence, see licences/zlib.txt. This
   is an altered version, and not the original software.
 
   What is different here, in all units of zlib:

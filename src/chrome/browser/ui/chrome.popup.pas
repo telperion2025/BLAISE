@@ -1,7 +1,7 @@
 { chrome.popup - what the browser shows on top of a page for a while: the choices of a list, a menu, a question, or a
   line of text at the edge. In place of Chromium 150's third_party/blink/renderer/core/page/web_page_popup_impl.*,
   html/forms/internal_popup_menu.*, components/javascript_dialogs/ and chrome/browser/ui/views/status_bubble_views.*.
-  Copyright 2012 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2012 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   As the toolbar, each of them is a small page of its own without scripts, drawn by the same engine. It stays within the
   window of the browser, since GIOCONDA gives a program only one window.

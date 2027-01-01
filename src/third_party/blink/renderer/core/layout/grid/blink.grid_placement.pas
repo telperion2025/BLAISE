@@ -1,6 +1,6 @@
 { blink.grid_placement - in which rows and columns the items of a grid go. After Chromium 150's
   third_party/blink/renderer/core/layout/grid/grid_placement.*, and GridPlacementData of grid_data.h. Copyright 2021
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The major direction is the one in which the grid grows: rows, unless grid-auto-flow is column. Items that say where
   they go are placed first. A cursor then goes through the grid, and looks for room for the others. }

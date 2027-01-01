@@ -9,7 +9,7 @@ The .json has the place and size of every box: tag, id, x, y, width, height.
 Chromium comes from Google's builds for testing, the fonts from Chromium's
 own tests; both are fetched once, into build/ and upstream/.
 They serve for comparison; only tools/breaks.sh takes ICU's data from it.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """
 import base64, functools, hashlib, http.server, io, json, os, struct, subprocess, sys, tarfile, tempfile, threading, time
 import urllib.request, zipfile, zlib

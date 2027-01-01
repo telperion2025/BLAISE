@@ -1,7 +1,7 @@
 { skia.aaclip - a clip of any form: for each pixel of a rectangle, how much of it may be drawn
   on. Rows are kept as runs, and equal rows only once. After src/core/SkAAClip.* of the Skia
   that is in Chromium 150. Copyright 2011 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/skia.txt.
+  Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - copies share what they hold as dynamic arrays do;

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """keys.py - make the tables of the keys of a keyboard, from the pinned
 Chromium:  tools/keys.py [--check]
 With --check it only says whether they are still the same."""

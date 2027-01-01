@@ -1,6 +1,6 @@
 { icu.tzfmt - names of time zones in all languages: Central European Time, heure de Paris, or how far a zone is ahead
   of UTC. After tzfmt.cpp, tzgnames.cpp, tznames.cpp, tznames_impl.cpp and zonemeta.cpp of ICU 78.3. Copyright (c) 2007
-  and later Unicode, Inc. and others. Pascal version copyright (c) 2026 telperion2025. Unicode licence, see
+  and later Unicode, Inc. and others. Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see
   THIRD-PARTY.md.
   What is different here:
   - Names are only written, never read.

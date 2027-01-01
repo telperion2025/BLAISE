@@ -1,7 +1,7 @@
 { blink.dom_url - URL and URLSearchParams, and the parts of an address as links and location have them. After Chromium
   150's third_party/blink/renderer/core/url/dom_url.*, dom_url_utils.*, url_search_params.* and
   platform/network/form_data_encoder.*. Copyright 2011-2012 Google Inc., Motorola Mobility Inc., The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.dom_url;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

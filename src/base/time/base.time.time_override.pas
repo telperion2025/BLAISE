@@ -1,6 +1,6 @@
 { base.time.time_override - other clocks for a test. Ported from
   base/time/time_override.h and .cc, Chromium 150.0.7871.323. Copyright 2017
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

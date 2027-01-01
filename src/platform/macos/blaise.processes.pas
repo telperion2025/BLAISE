@@ -1,6 +1,6 @@
 { blaise.processes - starts page processes on macOS, and takes their rights away. There is one unit of this name for
   each system. After the ideas of Chromium 150's sandbox/mac/seatbelt.cc and sandbox/policy/mac/renderer.sb. Copyright
-  2012 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2012 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   How the rights go: macOS has a sandbox, which its own programs and those from its shop are in. A program hands in a
   profile, a text that says what is allowed, and is held to it from then on, with all its threads and whatever it might

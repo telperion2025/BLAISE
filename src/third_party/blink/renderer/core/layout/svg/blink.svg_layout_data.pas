@@ -1,7 +1,7 @@
 { blink.svg_layout_data - what is known of where things are in an svg. After the fields of the classes in Chromium 150's
   third_party/blink/renderer/core/layout/svg/. Copyright (C) 2004-2008 Nikolas Zimmermann, 2004-2010 Rob Buis, 2005,
   2006 Apple Inc., 2009 Google Inc., 2011, 2012 Research In Motion Limited, 2012, 2014 Intel Corporation and others.
-  Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - It is one record of facts for all sorts of them, and not a class for each. blink.svg_layout fills it in. }

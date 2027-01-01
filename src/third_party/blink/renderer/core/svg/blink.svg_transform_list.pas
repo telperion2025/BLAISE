@@ -1,7 +1,7 @@
 { blink.svg_transform_list - the attributes transform, gradientTransform and patternTransform. After Chromium 150's
   third_party/blink/renderer/core/svg/: svg_transform_list.* and svg_transform.*. Copyright (C) 2004, 2005, 2008
   Nikolas Zimmermann, 2004-2006 Rob Buis, 2007 Eric Seidel, 2008 Apple Inc. All rights reserved. Copyright (C) Research
-  In Motion Limited 2012. All rights reserved. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  In Motion Limited 2012. All rights reserved. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see
   licences/lgpl-2.txt.
 
   What is different here:

@@ -1,7 +1,7 @@
 { timer_unittest - tests of base.timer.timer and base.timer.elapsed_timer.
   Ported from base/timer/timer_unittest.cc and elapsed_timer_unittest.cc,
   Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is not here:
   - Running each test for three kinds of main thread; there is one.

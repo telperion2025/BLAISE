@@ -1,6 +1,6 @@
 /* wpt_driver - what tests ask of the mouse, the keys and the browser itself, for resources/testdriver.js of the web
    platform tests. In place of the file testdriver-vendor.js that a browser under WebDriver gets from their runner.
-   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. */
+   Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. */
 "use strict";
 
 (function () {

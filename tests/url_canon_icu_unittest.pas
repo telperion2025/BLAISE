@@ -1,6 +1,6 @@
 { url_canon_icu_unittest - ported from url/url_canon_icu_unittest.cc, Chromium
   150.0.7871.323. Copyright 2014 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   SameAsChromium and Labels are not the original's. SameAsChromium has what
   Chromium 150.0.7871.124 wrote for the same characters into the address of a

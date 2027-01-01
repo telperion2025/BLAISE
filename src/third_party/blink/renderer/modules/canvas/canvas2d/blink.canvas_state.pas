@@ -1,6 +1,6 @@
 { blink.canvas_state - all that save keeps of a canvas and restore brings back. After
   modules/canvas/canvas2d/canvas_rendering_context_2d_state.* of Blink, Chromium 150.0.7871.323. Copyright 2015 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: the clip is kept by the canvas of Skia alone. }
 unit blink.canvas_state;
 

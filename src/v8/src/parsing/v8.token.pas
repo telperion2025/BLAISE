@@ -1,6 +1,6 @@
 { v8.token - what a script is made of. After Chromium 150's v8/src/parsing/token.h and keywords-gen.h.
   Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here: words are looked up by halving the sorted list. The original has a perfect hash function. }
 unit v8.token;

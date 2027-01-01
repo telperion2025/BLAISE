@@ -1,5 +1,5 @@
 { v8.js_modules - what a module gives to others. After Chromium 150's v8/src/objects/module.*. Copyright 2017 the V8
-  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.js_modules;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}

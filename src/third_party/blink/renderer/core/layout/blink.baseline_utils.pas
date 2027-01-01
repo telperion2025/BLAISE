@@ -1,6 +1,6 @@
 { blink.baseline_utils - which baselines of the boxes in a flex container or a grid are put on one line. After Chromium
   150's third_party/blink/renderer/core/layout/baseline_utils.h and logical_box_fragment.h. Copyright 2017-2022 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.baseline_utils;
 {$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}

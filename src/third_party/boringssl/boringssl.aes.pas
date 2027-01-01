@@ -3,7 +3,7 @@
   crypto/fipsmodule/aes/aes_nohw.cc.inc, gcm_nohw.cc.inc and gcm.cc.inc of
   BoringSSL at the commit in versions.sh. Copyright 2019 The BoringSSL Authors,
   Copyright 2008-2016 The OpenSSL Project Authors; Pascal version copyright (c)
-  2026 telperion2025. Apache License 2.0, see licences/apache-2.0.txt.
+  2026 Andrew Christison. Apache License 2.0, see licences/apache-2.0.txt.
 
   How it stays secret. AES is defined with a table of 256 bytes, the S-box, and
   most programs look things up there, which leaves traces in the processor's

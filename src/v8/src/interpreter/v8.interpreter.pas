@@ -1,7 +1,7 @@
 { v8.interpreter - runs bytecode, and calls functions. After Chromium 150's v8/src/interpreter/interpreter.*,
   interpreter-generator.cc, interpreter-assembler.*, v8/src/builtins/<processor>/builtins-<processor>.cc (calls),
   v8/src/execution/execution.cc and v8/src/builtins/proxy-apply.tq and proxy-construct.tq. Copyright 2015 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: V8 makes a piece of machine code for each bytecode when it is built. This is a loop with a
   case, and scripts that call each other stay in it. }
 unit v8.interpreter;

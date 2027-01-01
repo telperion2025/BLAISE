@@ -1,6 +1,6 @@
 { bytecodes_unittest - after Chromium 150's v8/test/unittests/interpreter/bytecodes-unittest.cc,
   bytecode-operands-unittest.cc and bytecode-source-info-unittest.cc. Copyright 2015 the V8 project authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   Not here: tests of functions that are not there, such as those for breakpoints in bytecode, and those that only
   compare a list of bytecodes with itself. }
 unit bytecodes_unittest;

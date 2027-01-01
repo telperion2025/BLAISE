@@ -2,7 +2,7 @@
   page makes. After Chromium 150's third_party/blink/renderer/core/css/
   property_registration.*, property_registry.* and style_initial_data.*.
   Copyright 2016-2019 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. }
+  Andrew Christison. BSD licence, see LICENSE. }
 unit blink.property_registration;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

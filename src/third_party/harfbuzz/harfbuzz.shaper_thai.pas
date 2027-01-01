@@ -1,7 +1,7 @@
 { harfbuzz.shaper_thai - Thai and Lao: the vowel sara am, and shapes from the
   private use area for old fonts. After HarfBuzz d639197ed529's src/hb-ot-
   shaper-thai.cc, which Chromium 150 has. Copyright 2010-2012 Google, Inc.
-  Pascal version copyright (c) 2026 telperion2025. MIT licence, see
+  Pascal version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/harfbuzz.txt. }
 unit harfbuzz.shaper_thai;
 

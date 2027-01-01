@@ -1,7 +1,7 @@
 { icu_calendar - the calendars of the world: Buddhist, Chinese, Coptic, Ethiopian, Hebrew, Indian, Islamic, Japanese,
   Korean, Persian and Taiwanese. After icu_calendar 2.2.1's src/calendar_arithmetic.rs, any_calendar.rs and src/cal/, and
   calendrical_calculations 0.2.4's src/. Copyright (c) 2020-2024 Unicode, Inc. Pascal version copyright (c) 2026
-  telperion2025. Unicode licence, see licences/icu4x.txt; what is from calendrical_calculations is under the Apache
+  Andrew Christison. Unicode licence, see licences/icu4x.txt; what is from calendrical_calculations is under the Apache
   licence 2.0.
   What is different here: for every calendar a year is worked out to the same record, which has the day that each month
   begins on. So all that follows from that is written once. }

@@ -1,6 +1,6 @@
 { blink.dedicated_worker - Worker and SharedWorker, as a page sees them. After core/workers/abstract_worker.*,
   dedicated_worker.*, shared_worker.* of Blink, Chromium 150.0.7871.323. Copyright 2008-2010 Apple Inc., 2009 Google
-  Inc., The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Inc., The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/blink-apple.txt and LICENSE.
   What is different here: see blink.worker_global_scope. A shared worker ends with the last of its pages. }
 unit blink.dedicated_worker;

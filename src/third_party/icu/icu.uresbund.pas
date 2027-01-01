@@ -1,6 +1,6 @@
 { icu.uresbund - ICU's resource bundles: what Chromium knows about languages, countries, currencies, units, dates and
   the order of words. After uresdata.cpp and uresbund.cpp of ICU 78.3. Copyright (c) 1999 and later Unicode, Inc. and
-  others. Pascal version copyright (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  others. Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here:
   - The data are Chromium's, but packed by language with tools/locales.py. A language is unpacked when it is first
     asked for, and then stays.

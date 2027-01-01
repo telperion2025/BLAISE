@@ -3,7 +3,7 @@
     tools/scripts.py [--check]
 With --check it only says whether they are still the same. Scripts there may use what the language has, and print. The
 time zone is New York's.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import os
 import subprocess
 

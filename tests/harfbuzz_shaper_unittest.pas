@@ -1,7 +1,7 @@
 { harfbuzz_shaper_unittest - tests of blink.harfbuzz_shaper.
   After Chromium 150's third_party/blink/renderer/platform/fonts/shaping/
   harfbuzz_shaper_test.cc. Copyright 2013 Google Inc.; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: SystemEmojiVS15, SystemEmojiVS16 and FontVariantEmojiTest, whose fonts
   are too large for here; SafeToBreakLatinDiscretionaryLigatures, as none of the

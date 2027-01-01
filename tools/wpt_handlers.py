@@ -5,7 +5,7 @@ wpt_handlers.py FOLDER: FOLDER is a copy of web-platform-tests, whose own server
 comes in and one answer per line goes out, with tabs between the fields, those with * in base64: method, address*,
 lines with headers*, body*; and status (0 if there is no answer), the milliseconds that a handler wanted to sleep, which
 it does not do here, text of the status*, lines with headers*, body*.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """
 import base64
 import io

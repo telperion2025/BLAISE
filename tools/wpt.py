@@ -8,7 +8,7 @@ Chromium passes and that pass here; the result is the average over the files, so
 counts as much as one with a single one. PREFIX limits it to tests whose addresses begin so. --missing lists what does
 not pass.
 
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import argparse
 import collections
 import concurrent.futures

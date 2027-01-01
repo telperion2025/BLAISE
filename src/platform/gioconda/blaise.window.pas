@@ -1,5 +1,5 @@
 { blaise.window - windows on the desktop of GIOCONDA. There is one unit of this name for each system, with the same
-  interface: see ui.platform_window. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  interface: see ui.platform_window. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A program opens /dev/window and asks for a window. It draws in its own memory, and the kernel copies what it shows to
   the desktop. What somebody does comes back as events that are read from the same file.

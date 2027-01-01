@@ -1,6 +1,6 @@
 { blink.html_srcset_parser - which of several files of a picture fits best. After Chromium 150's
   third_party/blink/renderer/core/html/parser/html_srcset_parser.*. Copyright (C) 2013 Apple Inc. All rights
-  reserved. Copyright (C) 2013-2025 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  reserved. Copyright (C) 2013-2025 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/blink-apple.txt and LICENSE.
 
   What is different here: a file is not taken only because it has been loaded already. }

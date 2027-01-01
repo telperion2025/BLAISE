@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/css/parser/at_rule_descriptor_parser.*,
   css/parser/at_rule_counter_style_descriptor_parser.cc and
   css/properties/css_parsing_utils.cc. Copyright 2016-2025 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here:

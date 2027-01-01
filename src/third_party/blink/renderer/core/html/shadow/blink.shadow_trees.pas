@@ -9,7 +9,7 @@
   html_option_element.* and html_opt_group_element.*. (C) 1999-2001 Lars Knoll,
   Antti Koivisto, Dirk Mueller, Copyright (C) 2004-2011 Apple Inc., 2010-2013
   Google Inc., 2012-2025 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt
+  2026 Andrew Christison. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt
   and LICENSE.
 
   What is different here:

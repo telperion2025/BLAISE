@@ -3,7 +3,7 @@
   and read-fonts 0.39.2's src/tables/glyf.rs and loca.rs, which Chromium 150
   has, and after src/ports/fontations/src/verbs_points_pen.rs of its Skia.
   Copyright 2022-2025 the Fontations project, Copyright 2023 Google LLC. Pascal
-  version copyright (c) 2026 telperion2025. MIT licence, see
+  version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/fontations.txt; BSD licence for the last, see licences/skia.txt.
 
   What is different here:

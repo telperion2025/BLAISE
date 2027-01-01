@@ -1,6 +1,6 @@
 { unguessable_token_unittest - ported from base/unguessable_token_unittest.cc, Chromium 150.0.7871.323.
   The names are the original's. Copyright 2016 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Different here: there are no streams, which would write the token with ( )
   around it. }

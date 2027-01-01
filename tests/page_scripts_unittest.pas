@@ -2,7 +2,7 @@
   page from a server that is not there, whose script sends back a text.
   The web platform tests go much further, but they are large and run on Linux only. These here show that the same works
   on every system.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit page_scripts_unittest;
 
 {$mode delphi}{$H+}{$pointermath on}

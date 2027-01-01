@@ -3,7 +3,7 @@
 tests/harfbuzz_shape.pas:  tools/harfbuzz_shape.py PROGRAM [-v] [WORDS...]
 -v shows the tests that fail, WORDS chooses the files whose names have one of
 them. The tests come from the HarfBuzz that the pinned Chromium has.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import argparse, collections, os, re, shlex, struct, subprocess, sys, tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

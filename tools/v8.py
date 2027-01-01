@@ -2,7 +2,7 @@
 """v8.py - make the lists that V8 has as macros, from the pinned V8: its tokens,
 messages, functions and bytecodes:  tools/v8.py [--check]
 With --check it only says whether they are still the same.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import re
 import textwrap
 

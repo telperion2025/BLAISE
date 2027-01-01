@@ -2,7 +2,7 @@
   Ported from net/base/registry_controlled_domains/registry_controlled_domain_
   unittest.cc, net/base/ip_address_unittest.cc and net/cert/x509_certificate_
   unittest.cc, Chromium 150.0.7871.323; the names are the originals'. Copyright 2012
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence,
   see LICENSE.
 
   Left out: the tests of the automaton that the original has for the names, and of

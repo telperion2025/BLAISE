@@ -1,5 +1,5 @@
 { xml_document_parser_unittest - what comes of texts in XML, right and wrong ones. What is expected is what DOMParser
-  of Chromium 150 makes of them. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  of Chromium 150 makes of them. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit xml_document_parser_unittest;
 
 {$mode delphi}{$H+}

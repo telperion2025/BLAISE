@@ -1,7 +1,7 @@
 { v8.builtins_array_buffer - ArrayBuffer, SharedArrayBuffer, DataView and Atomics. After Chromium 150's
   v8/src/builtins/builtins-arraybuffer.cc, arraybuffer.tq, data-view.tq, builtins-dataview.cc,
   builtins-sharedarraybuffer.cc and builtins-sharedarraybuffer-gen.cc, and v8/src/execution/futex-emulation.cc.
-  Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt.
   What is different here: there is one thread. So Atomics has nothing to guard, nobody can wake one that waits with
   Atomics.wait, and those that wait with waitAsync are in a list that RunWaiters goes through. }

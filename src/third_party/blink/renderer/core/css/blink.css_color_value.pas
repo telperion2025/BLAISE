@@ -5,7 +5,7 @@
   css_color_mix_value.*, css_contrast_color_value.*,
   css_initial_color_value.*, css_light_dark_value_pair.*, color_function.h and
   properties/css_color_function_parser.*. Copyright 2020, 2021, 2022, 2023,
-  2024 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  2024 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is different here:

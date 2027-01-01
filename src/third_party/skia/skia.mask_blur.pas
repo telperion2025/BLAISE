@@ -2,7 +2,7 @@
   src/core/SkMaskBlurFilter.cpp, SkBlurMask.cpp, SkBlurMaskFilterImpl.cpp, SkMaskFilterBase.cpp,
   SkGaussFilter.cpp and SkDraw.cpp of the Skia that is in Chromium 150. Copyright 2006, 2017
   The Android Open Source Project and Google LLC. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/skia.txt.
+  Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - only the usual style, with both sides of the edge blurred, is here;

@@ -1,7 +1,7 @@
 { net.cookie_monster - keeps all cookies, and says which go along to an address.
   Ported from net/cookies/cookie_monster.cc, canonical_cookie.cc, cookie_base.cc and
   cookie_util.cc, Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. Portions of
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. Portions of
   cookie_monster.cc and canonical_cookie.cc go back to code of mozilla.org, copyright (C)
   2003 Netscape Communications Corporation, by Darin Fisher and others: MPL 1.1/GPL
   2.0/LGPL 2.1, used here under the LGPL 2.1, see licences.

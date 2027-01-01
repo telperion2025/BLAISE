@@ -1,6 +1,6 @@
 { v8.builtins_string - String, its prototype, and iterators of strings. After Chromium 150's
   v8/src/builtins/builtins-string.cc, builtins-string.tq, string-*.tq and builtins-intl.cc. Copyright 2016 the V8
-  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.builtins_string;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}

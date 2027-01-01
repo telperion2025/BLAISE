@@ -1,7 +1,7 @@
 { blink.atomic_html_token - a token as the tree builder takes it: its names are
   looked up, and no attribute is there twice. Ported from core/html/parser/
   atomic_html_token.h, .cc of Blink, Chromium 150.0.7871.323. Copyright (C) 2013
-  Google, Inc.; Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  Google, Inc.; Pascal version copyright (c) 2026 Andrew Christison. BSD licence,
   see licences/blink-apple.txt. }
 unit blink.atomic_html_token;
 

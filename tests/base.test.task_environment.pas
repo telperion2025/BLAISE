@@ -1,7 +1,7 @@
 { base.test.task_environment - a queue for a test, and a clock that the test
   moves. Its interface is that of base/test/task_environment.h, Chromium
   150.0.7871.323. Copyright 2017 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   With MockTime the clocks stand still while there is something to do. When a
   run loop has nothing to do, they go to the time of the next task at once. }

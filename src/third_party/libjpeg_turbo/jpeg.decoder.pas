@@ -2,7 +2,7 @@
   jdphuff.c, jstdhuff.c, jdcoefct.c, jddctmgr.c, jidctint.c, jidctred.c, jdmainct.c, jdsample.c, jdcolor.c and jutils.c
   of libjpeg-turbo, which is in Chromium 150's third_party/libjpeg_turbo; and JPEGImageReader in
   third_party/blink/renderer/platform/image-decoders/jpeg/jpeg_image_decoder.cc. Copyright 1991-2020 Thomas G. Lane,
-  Guido Vollbeding; 2009-2026 D. R. Commander and others. Pascal version copyright (c) 2026 telperion2025. The
+  Guido Vollbeding; 2009-2026 D. R. Commander and others. Pascal version copyright (c) 2026 Andrew Christison. The
   IJG licence and a BSD one, see licences/libjpeg-turbo.txt.
 
   What is different here:

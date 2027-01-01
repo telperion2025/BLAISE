@@ -2,7 +2,7 @@
   The caret, marked text and Range.getClientRects() need it. After Chromium 150's
   third_party/blink/renderer/core/layout/inline/offset_mapping.cc, inline_caret_position.cc and fragment_item.cc, and
   core/editing/local_caret_rect.cc and visible_units.cc. Copyright (C) 2004-2010 Apple Inc., 2014-2020 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   A block has the text of all its lines in one row, without the spaces that do not count. What is called a "place in the
   row" here is a number of characters in it.

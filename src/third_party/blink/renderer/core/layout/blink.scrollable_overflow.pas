@@ -1,7 +1,7 @@
 { blink.scrollable_overflow - how far the content of a box goes: what could be scrolled to. After Chromium 150's
   third_party/blink/renderer/core/layout/: scrollable_overflow_calculator.*, transform_utils.cc and layout_box.cc, and
   core/paint/paint_layer_scrollable_area.cc. Copyright The Chromium Authors; 2005-2015 Apple Inc., Jan-Klaas Kollhof and
-  others. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is different
+  others. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is different
   here:
   - It is found out when somebody asks for it, and then kept in the fragment.
   - There are no scrollbars, and boxes are in one piece. }

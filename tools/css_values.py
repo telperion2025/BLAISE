@@ -6,7 +6,7 @@ tests/css_values_data.inc, and write it there.
     tools/css_values.py --check  only says whether they are still the same
     tools/css_values.py FILE     adds declarations: property, tab, value
 
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import json, os, re, sys
 
 # so that it works from any folder

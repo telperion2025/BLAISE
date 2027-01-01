@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """Writes src/third_party/temporal_rs/timezone_provider.normalizer_data.inc: the names of the tz database, and which of
 them are other names for the same time zone.
 

@@ -1,7 +1,7 @@
 { blink.font_face - what scripts do with fonts: FontFace, and document.fonts with what waits for it. After
   core/css/font_face.cc, font_face_set.cc, font_face_set_document.cc, font_face_set_load_event.cc and their interface
   files of Blink, Chromium 150.0.7871.323. Copyright 2013 Google Inc. and The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here:
   - Fonts are asked for one after the other in a task, and are there when it is done.
   - A face that a script has is still that of its rule after the style sheets were read again, unless the rule has

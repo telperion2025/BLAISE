@@ -2,7 +2,7 @@
   150's third_party/blink/renderer/platform/graphics/color_test.cc and
   ui/gfx/color_conversions_unittest.cc. Copyright (C) 2023 Apple Inc. All rights
   reserved, Copyright 2022 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see licences/blink-apple.txt and LICENSE.
+  2026 Andrew Christison. BSD licence, see licences/blink-apple.txt and LICENSE.
 
   A table and the loop over it are here calls of one procedure. BlinkColor.Read,
   Written and LightAndDark are of this port. }

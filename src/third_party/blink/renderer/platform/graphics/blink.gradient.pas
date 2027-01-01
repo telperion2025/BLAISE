@@ -2,7 +2,7 @@
   Chromium 150's third_party/blink/renderer/platform/graphics/gradient.h and .cc.
   Copyright (C) 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013 Apple Inc. All rights
   reserved. Copyright (C) 2007 Alp Toker. Copyright (C) 2013 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. See licences/blink-apple.txt.
+  copyright (c) 2026 Andrew Christison. See licences/blink-apple.txt.
 
   What is different here: no dark mode, and no colour filters. }
 unit blink.gradient;

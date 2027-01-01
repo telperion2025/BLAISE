@@ -1,6 +1,6 @@
 { wuffs.gif - reads GIF pictures. After std/gif/decode_gif.wuffs and std/lzw/decode_lzw.wuffs of Wuffs 0.3, which is
   in Chromium 150's third_party/wuffs, as Skia's src/codec/SkWuffsCodec.cpp uses it. Copyright 2017-2023 The Wuffs
-  Authors. Pascal version copyright (c) 2026 telperion2025. MIT licence, see licences/wuffs.txt.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. MIT licence, see licences/wuffs.txt.
 
   What is different here:
   - All of a file is there from the beginning. }

@@ -1,5 +1,5 @@
 { net.filename_util - from the name of a file to its address and back. Ported from net/base/filename_util.cc, Chromium
-  150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here: a name has / between its parts on Windows as well, and begins with one, as blaise.platform

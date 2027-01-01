@@ -3,7 +3,7 @@
   paint_op_buffer.cc, paint_op_buffer_iterator.cc, paint_flags.cc, paint_shader.cc,
   scoped_raster_flags.cc, draw_looper.cc and display_item_list.cc, and
   src/shaders/SkPictureShader.cpp of its Skia. Copyright 2011-2023 The Chromium Authors; 2014
-  The Android Open Source Project. Pascal version copyright (c) 2026 telperion2025. BSD
+  The Android Open Source Project. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE and licences/skia.txt.
 
   What is different here:

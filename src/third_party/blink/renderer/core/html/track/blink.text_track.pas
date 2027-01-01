@@ -1,7 +1,7 @@
 { blink.text_track - texts that belong to a film or a sound, each with the time at which it is to be seen. After
   core/html/track/text_track.*, text_track_cue.*, text_track_cue_list.*, text_track_list.*, cue_timeline.* and
   automatic_track_selection.* of Blink, Chromium 150.0.7871.323. Copyright (C) 2011, 2013 Google Inc., (C) 2011, 2012
-  Apple Inc., 2015 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE, and
+  Apple Inc., 2015 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE, and
   licences/blink-apple.txt.
   What is different here: the texts are not painted over the film. The cues of a timeline are a list, not a tree. No
   settings of the user are asked for which track to show. }

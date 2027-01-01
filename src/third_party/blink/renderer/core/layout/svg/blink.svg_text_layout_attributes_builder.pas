@@ -1,7 +1,7 @@
 { blink.svg_text_layout_attributes_builder - finds out what x, y, dx, dy, rotate and textLength of a text in an svg and
   of what is in it say of each character. After Chromium 150's third_party/blink/renderer/core/layout/svg/
   svg_text_layout_attributes_builder.*, and FindSvgTextChunks in core/layout/inline/inline_node.cc.
-  Copyright 2016-2020 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2016-2020 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Which character of a text object one of the whole text came from is found out by comparing them. }

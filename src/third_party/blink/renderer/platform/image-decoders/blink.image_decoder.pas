@@ -1,6 +1,6 @@
 { blink.image_decoder - what kind of picture some bytes are, how large it is, and its pixels. After Chromium 150's
   third_party/blink/renderer/platform/image-decoders/image_decoder.*, and the decoders beside it. Copyright 2006 Apple
-  Inc., 2010 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Inc., 2010 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Sizes are read without a decoder. SVG is not one of the kinds, because it is a document. }

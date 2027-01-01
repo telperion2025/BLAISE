@@ -1,5 +1,5 @@
 { skia.corner_path - makes the corners of a path round. After src/effects/SkCornerPathEffect.cpp of the Skia that is in
-  Chromium 150. Copyright 2006 The Android Open Source Project. Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium 150. Copyright 2006 The Android Open Source Project. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/skia.txt. }
 unit skia.corner_path;
 

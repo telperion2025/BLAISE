@@ -2,7 +2,7 @@
   path. After Chromium 150's
   third_party/blink/renderer/core/css/css_basic_shape_values.h and .cc.
   Copyright (C) 2011 Adobe Systems Incorporated. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see licences/blink-apple.txt.
+  2026 Andrew Christison. BSD licence, see licences/blink-apple.txt.
 
   What is different here:
   - path() and shape() are in blink.css_path_values.

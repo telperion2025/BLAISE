@@ -1,6 +1,6 @@
 { blink.hyphenation - where a word may be divided. After Chromium 150's
   third_party/blink/renderer/platform/text/hyphenation.cc. Copyright 2015 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   Whoever knows the words of a language makes a class of this one. There is none

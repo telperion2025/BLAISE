@@ -1,6 +1,6 @@
 { lru_cache_unittest - tests of base.containers.lru_cache. Ported from
   base/containers/lru_cache_unittest.cc, Chromium 150.0.7871.323. Copyright
-  2011 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  2011 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is not here: the tests of the hashing kind and of LRUCacheSet, which are

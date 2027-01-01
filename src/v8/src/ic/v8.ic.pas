@@ -1,5 +1,5 @@
 { v8.ic - reading and writing properties from bytecode, which remembers where it found them last time. After Chromium
-  150's v8/src/ic/*. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  150's v8/src/ic/*. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/v8.txt.
   A place for feedback is two values. The first one is the map of the objects that it knows, and the second one is what
   to do with them: a small number for a field of the object itself, or IC_HANDLER. With several maps the first one is a

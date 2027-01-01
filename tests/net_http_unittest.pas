@@ -2,7 +2,7 @@
   Ported from net/http/http_util_unittest.cc, http_response_headers_unittest.cc and
   http_chunked_decoder_unittest.cc, Chromium 150.0.7871.323; the names are the
   originals'. Copyright 2011 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   The tables are in net_data.inc, which tools/net_tests.py makes. Left out: what
   concerns places in a text where we give back copies, and headers for a disk or

@@ -8,7 +8,7 @@
     constants N, and one in each line
     handlers N, and one in each line
     positions N, the bytes that they take
-  or else a line with "error". Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  or else a line with "error". Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program print_bytecode;
 
 {$mode delphi}{$H+}{$scopedenums on}

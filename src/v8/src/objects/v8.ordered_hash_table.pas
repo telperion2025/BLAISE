@@ -1,6 +1,6 @@
 { v8.ordered_hash_table - what is in a Map or a Set, in the order in which it was added; and in a WeakMap or a WeakSet,
   whose keys it does not keep alive. After Chromium 150's v8/src/objects/ordered-hash-table.*, js-collection.* and
-  hash-table.*. Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  hash-table.*. Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt.
   What is different here: sets have values too, which nobody looks at. An object needs no hash of its own, because it
   never moves. }

@@ -2,7 +2,7 @@
 """bindings.py - make the tables that say what scripts find in a page, from the interface files of Blink:
     tools/bindings.py [--check]
 writes bindings/core/v8/blink.idl_data.inc and blink.idl_names.inc. Blink's own programs read the files; they come with
-them. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+them. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import json, os, re, subprocess, sys, tempfile
 
 import generate

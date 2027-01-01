@@ -5,7 +5,7 @@
   transport_client_socket_pool.cc, transport_connect_job.cc, ssl_connect_job.cc,
   net/http/http_proxy_connect_job.cc and net/spdy/spdy_session_pool.cc, Chromium
   150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   A connection takes a while to make: the name must be looked up, then a packet goes to
   and fro once for TCP and once or twice for TLS. So those that have done their work are

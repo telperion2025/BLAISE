@@ -1,7 +1,7 @@
 { blink.html_plugin_element - object and embed: a picture or a page within a page, or what is written between the tags
   of an object that can show neither. After Chromium 150's third_party/blink/renderer/core/html/html_plugin_element.*,
   html_object_element.* and html_embed_element.*. Copyright 1999-2001 Lars Knoll, Antti Koivisto, Stefan Schimanski,
-  2004-2012 Apple Inc., 2007 Trolltech ASA, The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. LGPL
+  2004-2012 Apple Inc., 2007 Trolltech ASA, The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. LGPL
   2 or later, see licences/lgpl-2.txt.
 
   What is different here: there are no plugins. An element that is not drawn when its turn comes gets nothing, even if

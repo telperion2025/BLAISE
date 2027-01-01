@@ -3,7 +3,7 @@
 
   macOS offers no way in below its own library libSystem, so this calls it. Most of it is as on Linux.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blaise.platform;
 
 {$mode delphi}{$H+}

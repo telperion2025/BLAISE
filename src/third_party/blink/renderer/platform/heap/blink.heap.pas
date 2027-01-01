@@ -1,7 +1,7 @@
 { blink.heap - objects that are freed once nothing leads to them any more. Takes
   the place of platform/heap/ of Blink, Chromium 150.0.7871.323, which is a
   front for V8's collector, Oilpan. Written for this port.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   As there: a class that is collected descends from TGarbageCollected and names
   in Trace all the objects it refers to. What is reached from a TPersistent

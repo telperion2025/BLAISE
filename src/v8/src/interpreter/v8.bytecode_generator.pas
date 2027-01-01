@@ -1,6 +1,6 @@
 { v8.bytecode_generator - compiles the syntax tree of a function to bytecode. After Chromium 150's
   v8/src/interpreter/bytecode-generator.*, control-flow-builders.*, prototype-assignment-sequence-builder.*. Copyright
-  2015 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  2015 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here:
   - The generator is also what writes the bytecodes, instead of having it.
   - What the original does in the destructors of its scopes is done where they end.

@@ -1,7 +1,7 @@
 { blink.hash_map - a map and a set that are looked up by hashing. Takes the place
   of WTF::HashMap, HashSet, LinkedHashSet and their Heap kinds, platform/wtf/
   hash_map.h, hash_set.h and linked_hash_set.h of Blink, Chromium
-  150.0.7871.323. Written for this port. Copyright (c) 2026 telperion2025. BSD
+  150.0.7871.323. Written for this port. Copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

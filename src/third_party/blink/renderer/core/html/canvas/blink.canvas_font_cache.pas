@@ -1,7 +1,7 @@
 { blink.canvas_font_cache - what the texts mean that a canvas gets for its font and its filter. After Chromium 150's
   third_party/blink/renderer/core/html/canvas/canvas_font_cache.* and
   third_party/blink/renderer/modules/canvas/canvas2d/canvas_rendering_context_2d.cc (ResolveFont). Copyright 2015, 2017
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is different
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is different
   here:
   - Nothing is kept for the next time. }
 unit blink.canvas_font_cache;

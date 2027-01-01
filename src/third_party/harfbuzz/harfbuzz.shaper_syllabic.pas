@@ -2,7 +2,7 @@
   syllables. After HarfBuzz d639197ed529's src/hb-ot-shaper-syllabic.cc,
   hb-ot-shaper-vowel-constraints.cc and the ends of its syllable machines, which
   Chromium 150 has. Copyright 2011-2021 Google, Inc. Pascal version copyright (c)
-  2026 telperion2025. MIT licence, see licences/harfbuzz.txt.
+  2026 Andrew Christison. MIT licence, see licences/harfbuzz.txt.
 
   What is different here:
   - One function runs all the machines, and they are tables with a row for each

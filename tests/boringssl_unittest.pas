@@ -5,7 +5,7 @@
   ecdh/ecdh_test.cc, evp/evp_test.cc, rsa/rsa_test.cc, fipsmodule/keccak/
   keccak_test.cc and mlkem/mlkem_test.cc of BoringSSL at the commit in versions.sh.
   Copyright 2014-2024 The BoringSSL Authors; Pascal version copyright (c) 2026
-  telperion2025. Apache License 2.0, see licences/apache-2.0.txt.
+  Andrew Christison. Apache License 2.0, see licences/apache-2.0.txt.
 
   Wycheproof calls a test "acceptable" if a program may do either, and then the
   tests here ask for what BoringSSL does. }

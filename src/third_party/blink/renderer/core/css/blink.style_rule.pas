@@ -5,7 +5,7 @@
   style_rule_font_palette_values.*, style_scope.*, style_sheet_contents.*, and
   the text before the brace of css_import_rule.cc and its like. (C) 1999-2003
   Lars Knoll, (C) 2002-2013 Apple Inc., (C) 2006 Samuel Weinig, (C) 2011-2025
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence and LGPL 2 or later, see LICENSE and licences/lgpl-2.txt.
 
   What is different here:

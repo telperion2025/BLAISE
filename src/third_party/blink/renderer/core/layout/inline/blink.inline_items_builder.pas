@@ -1,7 +1,7 @@
 { blink.inline_items_builder - makes one text of all that is in the lines of a block, without the spaces that do not
   count, finds out what of it runs from right to left, and shapes it. After Chromium 150's
   third_party/blink/renderer/core/layout/inline/inline_items_builder.*, inline_item_segment.*, text_auto_space.*, and
-  that part of inline_node.cc. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  that part of inline_node.cc. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is different here:

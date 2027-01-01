@@ -6,7 +6,7 @@
   Alexey Proskuryakov and Nicholas Shanks, 2007-2008 Torch Mobile Inc., 2008
   Eric Seidel, 2011 Andreas Kling, 2012 Google Inc. All rights reserved. LGPL 2
   or later, see licences/lgpl-2.txt. Pascal version copyright (c) 2026
-  telperion2025.
+  Andrew Christison.
 
   What is different here:
   - Chromium keeps what the cascade has made from some declarations, and copies that for another element with the same

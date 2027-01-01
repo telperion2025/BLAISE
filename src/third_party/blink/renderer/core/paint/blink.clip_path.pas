@@ -3,7 +3,7 @@
   core/paint/geometry_box_utils.cc, core/style/basic_shapes.cc, core/css/basic_shape_functions.cc and
   core/layout/svg/layout_svg_resource_clipper.cc. Copyright The Chromium Authors, Copyright (C) 2012 Adobe Systems
   Incorporated, Copyright (C) 2004-2007 Nikolas Zimmermann, Rob Buis, Eric Seidel, Copyright (C) 2008 Dirk Schulze and
-  others; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt, and for the first
+  others; Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt, and for the first
   four BSD licence, see LICENSE. What is different here:
   - Paths are not joined or cut with each other: a clipPath with several shapes, or with a clip-path of its own, is
     always a mask.

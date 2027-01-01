@@ -4,7 +4,7 @@
   fvar.rs, avar.rs, gvar.rs, hvar.rs and mvar.rs and skrifa 0.42.1's
   src/variation.rs and src/outline/glyf/deltas.rs, which Chromium 150 has.
   Copyright 2022-2025 the Fontations project. Pascal version copyright (c) 2026
-  telperion2025. MIT licence, see licences/fontations.txt.
+  Andrew Christison. MIT licence, see licences/fontations.txt.
 
   What is different here:
   - TItemVariationStore.SingleDelta is HarfBuzz's way to compute the same as

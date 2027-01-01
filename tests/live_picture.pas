@@ -1,7 +1,7 @@
 { live_picture - like page_picture, but the pages run their scripts, as in the browser itself. For what only scripts can
   make, such as a drawing on a <canvas>. For tools/pictures.py --scripts:
     live_picture ROOT LIST FONTS AHEM FOLDER PAGE...
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program live_picture;
 
 {$mode delphi}{$H+}

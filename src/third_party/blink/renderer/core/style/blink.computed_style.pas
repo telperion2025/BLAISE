@@ -3,7 +3,7 @@
   computed_style.*, computed_style_base_constants.h, style_variables.*,
   style_inherited_variables.* and style_non_inherited_variables.*. (C) 2000-2003
   Lars Knoll, Antti Koivisto and Dirk Mueller, (C) 2003-2013 Apple Inc., (C) 2006
-  Graham Dennis. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or
+  Graham Dennis. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or
   later, see licences/lgpl-2.txt.
 
   What is different here:

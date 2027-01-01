@@ -1,6 +1,6 @@
 { base.run_loop - does what is in the queue, until it is told to stop. Ported
   from base/run_loop.h and .cc, Chromium 150.0.7871.323. Copyright 2012 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
     Loop := TRunLoop.Create;

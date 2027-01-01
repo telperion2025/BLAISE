@@ -1,5 +1,5 @@
 { temporal_rs.parsers - what Temporal reads from text and how it writes it. After temporal_rs 0.2.3's parsers.rs.
-  Copyright (c) the temporal_rs developers. Pascal version copyright (c) 2026 telperion2025. MIT licence, see
+  Copyright (c) the temporal_rs developers. Pascal version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/temporal_rs.txt. }
 unit temporal_rs.parsers;
 

@@ -3,7 +3,7 @@
   layout/physical_box_fragment.cc, layout/inline/fragment_item.cc, layout/layout_inline.cc,
   layout/svg/layout_svg_root.cc and paint/paint_layer.cc. Copyright The Chromium Authors; Copyright (C) 1998-1999
   Netscape Communications Corporation, 1999 Lars Knoll, Antti Koivisto, 2003-2015 Apple Inc., Robert O'Callahan, David
-  Baron and others; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is
+  Baron and others; Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is
   different here:
   - Only filters ask for it, so it is found out each time and not kept.
   - Boxes are in one piece.

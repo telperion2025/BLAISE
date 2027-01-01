@@ -1,7 +1,7 @@
 { blink.canvas_path - the path that a canvas draws, and Path2D. After Chromium 150's
   third_party/blink/renderer/modules/canvas/canvas2d/canvas_path.*, path_2d.* and
   third_party/blink/renderer/platform/geometry/path_builder.cc. Copyright (C) 2006, 2007, 2009, 2010, 2011, 2012 Apple
-  Inc., 2012, 2013 Adobe Systems Incorporated, The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  Inc., 2012, 2013 Adobe Systems Incorporated, The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE. What is different here:
   - A line or a circle alone is a path like all others, and is only recognised when it is drawn. }
 unit blink.canvas_path;

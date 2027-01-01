@@ -2,7 +2,7 @@
   and the objects Animation, KeyframeEffect, CSSAnimation and CSSTransition. After Chromium 150's
   third_party/blink/renderer/core/animation/: animatable.*, animation.*, animation_effect.*, keyframe_effect.*,
   effect_input.*, timing_input.*, animation_input_helpers.*, document_animations.* and the .idl files beside them.
-  Copyright (C) 2013-2016 Google Inc. All rights reserved. Pascal version copyright (c) 2026 telperion2025. BSD
+  Copyright (C) 2013-2016 Google Inc. All rights reserved. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/chromium.txt.
 
   What such an animation does is in blink.animation. Here is only what turns the objects of a script into it and back.

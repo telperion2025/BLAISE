@@ -1,6 +1,6 @@
 { css_selector_parser_unittest - after Chromium 150's third_party/blink/
   renderer/core/css/parser/css_selector_parser_test.cc. Copyright 2015 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   Left out: UseCountShadowPseudo and IsWhereUseCount, since nothing is counted;

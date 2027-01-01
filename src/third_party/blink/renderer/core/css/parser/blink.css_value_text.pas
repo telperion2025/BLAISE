@@ -1,6 +1,6 @@
 { blink.css_value_text - values of CSS that stand alone in a text, as in an attribute or what a script gives. After
   ParseSingleValue, ParseColor and ParseSystemColor of Chromium 150's core/css/parser/css_parser.*. Copyright 2014-2024
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.css_value_text;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

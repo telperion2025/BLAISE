@@ -2,7 +2,7 @@
   third_party/blink/renderer/modules/media_controls/media_controls_impl_test.cc: TimeIsCorrectlyFormatted,
   MediaControlsDisabledWithNoSource and what it says about sizes. Copyright 2015 The Chromium Authors. The tests of
   MP3 files, of addresses and of what has room are written for BLAISE. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
   Not here: tests for playing, for the mouse and the keyboard, for menus, and for showing a film elsewhere. }
 unit media_controls_unittest;
 

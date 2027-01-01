@@ -1,7 +1,7 @@
 { blink.segmented_string - text that comes in pieces, as from a network, and is
   read from the front. Ported from platform/text/segmented_string.h and .cc of
   Blink, Chromium 150.0.7871.323. Copyright (C) 2004-2008 Apple Inc.; Pascal
-  version copyright (c) 2026 telperion2025. GNU LGPL 2 or later, see
+  version copyright (c) 2026 Andrew Christison. GNU LGPL 2 or later, see
   licences/lgpl-2.txt.
 
   What is different here:

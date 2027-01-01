@@ -1,7 +1,7 @@
 { counter_style_unittest - tests of blink.counter_style. After Chromium 150's
   third_party/blink/renderer/core/css/counter_style_test.cc and
   counter_style_map_test.cc. Copyright 2020 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: GenerateTextAlternativeSpeakAsDisabled and SpeakAs*, for speak-as is
   not there; ExtendsParentScopeStyle and UpdateReferencesInChildScope, which are

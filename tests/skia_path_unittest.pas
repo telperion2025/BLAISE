@@ -1,7 +1,7 @@
 { skia_path_unittest - after Skia 530bf5f's tests/PathTest.cpp, PathMeasureTest.cpp,
   DashPathEffectTest.cpp and GeometryTest.cpp.
   Copyright (c) 2013 Google Inc. and the Skia authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
   What is different here:
   - of the tests of paths, those of convexity, rectangles and bounds; how paths
     are filled is what skia_shapes_unittest looks at

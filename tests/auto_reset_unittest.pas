@@ -1,6 +1,6 @@
 { auto_reset_unittest - tests of base.auto_reset. Ported from
   base/auto_reset_unittest.cc, Chromium 150.0.7871.323. Copyright 2023 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. }
 unit auto_reset_unittest;
 

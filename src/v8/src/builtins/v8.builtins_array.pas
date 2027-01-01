@@ -1,6 +1,6 @@
 { v8.builtins_array - Array, its prototype, and iterators of arrays. After Chromium 150's
   v8/src/builtins/builtins-array.cc, builtins-array-gen.cc and array-*.tq. Copyright 2012 the V8 project authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: these follow the steps of the standard for any object, and go to the elements directly where
   nobody can tell. V8 has each of them twice. }
 unit v8.builtins_array;

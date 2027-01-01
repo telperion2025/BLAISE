@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/layout/table/table_layout_algorithm_types.*, table_constraint_space_data.h,
   table_fragment_data.h, table_column_location.h, layout_table_column_visitor.h, table_child_iterator.* and the
   tabulator of table_layout_utils.*. Copyright 2020 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - The parts of a table are plain arrays, with the sections in the order in which they stand on the page. }

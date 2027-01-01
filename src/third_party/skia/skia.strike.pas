@@ -4,7 +4,7 @@
   SkDraw_text.cpp, SkMaskGamma.cpp, .h, src/utils/SkMatrix22.cpp and
   src/ports/SkTypeface_fontations.cpp of the Skia that is in Chromium 150. Copyright 2006 The
   Android Open Source Project; 2012, 2018, 2019, 2022, 2023 Google Inc. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - letters are always smoothed, not for the red, green and blue parts of a pixel, and their

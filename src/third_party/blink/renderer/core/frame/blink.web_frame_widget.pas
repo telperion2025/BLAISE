@@ -1,7 +1,7 @@
 { blink.web_frame_widget - a page in a window: it takes what somebody does with the mouse and the keys, and draws what
   there is to be seen. In place of Chromium 150's third_party/blink/renderer/core/frame/web_frame_widget_impl.* and
   core/input/cursor handling in event_handler.cc. Copyright (C) 2011 Google Inc. All rights reserved. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: there is no other process that draws, so nothing is sent anywhere. The program with the window
   gives its events to Handle, asks NeedsPaint now and then, and has the page drawn into its own pixels with Paint. }

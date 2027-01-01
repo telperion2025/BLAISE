@@ -4,7 +4,7 @@
   logical_rect_test.cc and physical_rect_test.cc in third_party/blink/renderer/
   core/layout, and writing_direction_mode_test.cc and physical_size_test.cc in
   platform. Copyright 2014-2024 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: what is about functions that nothing here needs, and in exclusion_
   space_test.cc the reuse of an exclusion space of a former layout, which there

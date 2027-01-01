@@ -1,6 +1,6 @@
 { blink.network_utils - reading data: addresses. After Chromium 150's
   third_party/blink/renderer/platform/network/network_utils.* and net/base/data_url.cc. Copyright 2016 and 2012 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.network_utils;
 {$mode delphi}{$H+}{$implicitexceptions off}
 

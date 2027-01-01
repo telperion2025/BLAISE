@@ -1,7 +1,7 @@
 { blink.shape_cache - the glyphs of texts that were shaped not long ago. Chromium keeps them for single words, in
   platform/fonts/shaping/shape_cache.h, and takes over what an earlier layout had of a paragraph. Here one table does
   both: a paragraph that is laid out again because a word next to it has changed finds its glyphs, and so does one that
-  becomes bold and plain again. Written for this port. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  becomes bold and plain again. Written for this port. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.shape_cache;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}

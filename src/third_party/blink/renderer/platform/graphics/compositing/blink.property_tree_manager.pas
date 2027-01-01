@@ -1,7 +1,7 @@
 { blink.property_tree_manager - which layers are put together before they are drawn on others, and with what. After
   Chromium 150's third_party/blink/renderer/platform/graphics/compositing/{property_tree_manager,
   paint_artifact_compositor,content_layer_client_impl,adjust_mask_layer_geometry}.cc. Copyright 2015-2026 The Chromium
-  Authors. BSD licence, see LICENSE. Pascal version copyright (c) 2026 telperion2025.
+  Authors. BSD licence, see LICENSE. Pascal version copyright (c) 2026 Andrew Christison.
   What is different here:
   - Chromium copies all nodes into trees of the compositor, which lives in a thread of its own. Here layers name the
     nodes themselves, and only effects have a tree of their own, since clips make some more of them;

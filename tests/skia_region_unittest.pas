@@ -1,5 +1,5 @@
 { skia_region_unittest - regions, which are lists of rectangles here, and what is drawn within them. Copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. Skia's own tests/RegionTest.cpp is about a class that is not here. These
+  Andrew Christison. BSD licence, see LICENSE. Skia's own tests/RegionTest.cpp is about a class that is not here. These
   compare with pictures in which each point is looked at by itself. }
 unit skia_region_unittest;
 

@@ -1,7 +1,7 @@
 { v8.builtins_collections - Map, Set, WeakMap, WeakSet, WeakRef and FinalizationRegistry. After Chromium 150's
   v8/src/builtins/builtins-collections-gen.cc, collections.tq, map-groupby.tq, set-*.tq, weak-ref.tq,
   finalization-registry.tq and builtins-weak-refs.cc. Copyright 2016 the V8 project authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: the methods of Set that take another set have one way for all, where V8 has quick ones for
   sets and maps that nobody changed. }
 unit v8.builtins_collections;

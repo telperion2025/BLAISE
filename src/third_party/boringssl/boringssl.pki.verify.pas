@@ -2,7 +2,7 @@
   pki/verify_certificate_chain.cc, path_builder.cc, simple_path_builder_delegate.cc,
   trust_store.cc and trust_store_in_memory.cc of BoringSSL at the commit in
   versions.sh. Copyright 2015-2024 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. Apache License 2.0, see licences/apache-2.0.txt.
+  (c) 2026 Andrew Christison. Apache License 2.0, see licences/apache-2.0.txt.
 
   A browser knows a hundred or two makers of certificates, the "roots", and trusts
   whatever they have signed, and whatever those have signed whom they allowed to

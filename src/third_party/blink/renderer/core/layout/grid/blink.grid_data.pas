@@ -1,6 +1,6 @@
 { blink.grid_data - the items of a grid, its tracks in both directions, and those of the subgrids in it. After Chromium
   150's third_party/blink/renderer/core/layout/grid/grid_data.h, grid_item.*, grid_sizing_tree.* and grid_subtree.h.
-  Copyright 2020-2023 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2020-2023 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   An item of a subgrid also is an item of the grid around it, in the directions in which the subgrid has no tracks of
   its own. A sizing tree has all grids of which the sizes depend on each other. Its nodes are in the order of the

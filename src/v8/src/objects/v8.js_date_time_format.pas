@@ -1,6 +1,6 @@
 { v8.js_date_time_format - Intl.DateTimeFormat, and the texts of dates in the language of the reader. After Chromium
   150's v8/src/objects/js-date-time-format.h and .cc. Copyright 2018 the V8 project authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here:
   - See v8.intl_objects: the object keeps what it was made with, and formatters are made from that when they are needed.
   - This unit knows nothing about the objects of Temporal. v8.builtins_temporal says what they are, through

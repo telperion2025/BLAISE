@@ -1,7 +1,7 @@
 { blink.structured_clone_objects - copies and moves pictures, canvases, points and rectangles for
   blink.structured_clone.
   After bindings/core/v8/serialization/v8_script_value_serializer.cc and v8_script_value_deserializer.cc of Blink,
-  Chromium 150.0.7871.323. Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  Chromium 150.0.7871.323. Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence,
   see LICENSE.
   What is different here: nothing is written as bytes. The objects are made at once in the page that gets them. }
 unit blink.structured_clone_objects;

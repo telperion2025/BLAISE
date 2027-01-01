@@ -1,7 +1,7 @@
 { blink.fill_layer - one of the pictures of a background or a mask, with all that says where it lies. After Chromium
   150's third_party/blink/renderer/core/style/fill_layer.cc and core/css/resolver/css_to_style_map.cc.
   Copyright (C) 1999 Antti Koivisto, 2004, 2005, 2006, 2007, 2008 Apple Inc. and others, The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is different here: the
+  version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is different here: the
   layers are an array, made from the style each time they are drawn. }
 unit blink.fill_layer;
 

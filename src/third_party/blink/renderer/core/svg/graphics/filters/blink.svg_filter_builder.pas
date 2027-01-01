@@ -4,7 +4,7 @@
   svg_component_transfer_function_element.cc, and FilterEffectBuilder::BuildReferenceFilter of
   core/paint/filter_effect_builder.cc. Copyright (C) 2004-2007 Nikolas Zimmermann, 2004-2006, 2010 Rob Buis, 2005
   Oliver Hunt, 2005 Eric Seidel, 2009 Dirk Schulze, 2010 Zoltan Herczeg, 2010, 2011 Renata Hodovan, 2013 Google Inc.
-  Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - The elements have no classes of their own; their attributes are read when the filter is made. Nothing is made anew

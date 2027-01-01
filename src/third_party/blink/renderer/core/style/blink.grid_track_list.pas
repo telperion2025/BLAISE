@@ -3,7 +3,7 @@
   computed_grid_track_list.h, computed_grid_template_areas.*, grid_position.h, and the part of
   core/css/resolver/style_builder_converter.cc that is about grids. Copyright (C) 1999 Antti Koivisto. Copyright (C)
   2004-2008 Apple Inc. Copyright (C) 2011, 2013 Google Inc. Copyright (C) 2011 Igalia, S.L. All rights reserved.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/blink-apple.txt.
   What is different here:
   - A style holds these properties as values of CSS. A TGridTemplate is made from them when a grid is laid out.
   - The names of lines are not kept in the order in which they were written; only the text of a style needs that. }

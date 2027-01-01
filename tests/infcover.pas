@@ -1,7 +1,7 @@
 { infcover - goes to every corner of inflate, for utils_unittest. Ported from
   third_party/zlib/contrib/tests/infcover.cc, Chromium 150.0.7871.323.
   Copyright (C) 2011, 2016 Mark Adler; Pascal version copyright (c) 2026
-  telperion2025. zlib licence, see licences/zlib.txt. This is an altered
+  Andrew Christison. zlib licence, see licences/zlib.txt. This is an altered
   version, and not the original software.
 
   What is different here:

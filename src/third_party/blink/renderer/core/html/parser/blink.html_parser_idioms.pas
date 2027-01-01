@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/html/parser/html_parser_idioms.* and
   core/html/html_dimension.*. Copyright (C) 2010 Apple Inc. All rights
   reserved. Copyright (C) 2014-2025 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see
+  copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/blink-apple.txt.
 
   What is different here:

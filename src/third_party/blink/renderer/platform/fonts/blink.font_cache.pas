@@ -5,7 +5,7 @@
   alternate_font_family.h and generic_font_family_settings.cc. Copyright (C)
   2006, 2008 Apple Inc., 2006, 2007, 2008, 2009, 2011, 2012 Google Inc., 2007
   Nicholas Shanks, 2013 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE and licences/blink-apple.txt.
+  Andrew Christison. BSD licence, see LICENSE and licences/blink-apple.txt.
 
   Every system has the way that Chromium has on Linux: a font manager that knows
   files, and that finds a font for a character by itself.

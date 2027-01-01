@@ -1,6 +1,6 @@
 { v8.call_printer - finds the call or the value in a syntax tree that an error is about, and writes it as text for the
   message, as in "a.b is not a function". After Chromium 150's CallPrinter in v8/src/ast/prettyprinter.*. Copyright 2012
-  the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.call_printer;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

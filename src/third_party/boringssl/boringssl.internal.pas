@@ -3,7 +3,7 @@
   compared. After crypto/internal.h, crypto/mem.cc and include/openssl/mem.h of
   BoringSSL at the commit in versions.sh. Copyright 1995-2016 The OpenSSL Project
   Authors, Copyright 2014 The BoringSSL Authors; Pascal version copyright (c)
-  2026 telperion2025. Apache License 2.0, see licences/apache-2.0.txt.
+  2026 Andrew Christison. Apache License 2.0, see licences/apache-2.0.txt.
 
   About time that tells secrets. Whoever watches how long a program takes, or
   which lines of the processor's cache it touches, can learn a key if the

@@ -2,7 +2,7 @@
   the small arrows beside a number, the cross in a search field, and lists that somebody chooses from. After Chromium
   150's third_party/blink/renderer/core/html/forms/select_type.cc, slider_thumb_element.cc, spin_button_element.cc and
   text_control_inner_elements.cc. Copyright (C) 2006-2015 Apple Inc., Google Inc. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   In Chromium each of these is an element with event handlers of its own. Here blink.event_handler asks PressesControl
   when a button of the mouse has gone down and no script has minded. If a control wants it, the control has all further

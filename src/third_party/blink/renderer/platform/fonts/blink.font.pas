@@ -5,7 +5,7 @@
   font_data_for_range_set.cc, and platform/text/tab_size.h. Copyright (C) 1999,
   2000 Lars Knoll, 1999, 2001 Antti Koivisto, 2000 Dirk Mueller, 2003-2011 Apple
   Inc., 2008, 2010 Google Inc., 2015 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. GNU LGPL version 2 or later for what came
+  copyright (c) 2026 Andrew Christison. GNU LGPL version 2 or later for what came
   from Lars Knoll and others, see licences/lgpl-2.txt; the rest BSD licence, see
   LICENSE.
 

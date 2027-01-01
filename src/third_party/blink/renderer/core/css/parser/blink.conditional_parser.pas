@@ -1,7 +1,7 @@
 { blink.conditional_parser - reads questions that are joined with not, and and
   or. After Chromium 150's
   third_party/blink/renderer/core/css/parser/conditional_parser.* Copyright
-  2025 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  2025 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE. }
 unit blink.conditional_parser;
 

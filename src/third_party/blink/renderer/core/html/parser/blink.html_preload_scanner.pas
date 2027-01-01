@@ -1,7 +1,7 @@
 { blink.html_preload_scanner - looks through the text of a page for what it will need, and asks for all of it at once.
   Otherwise the parser would find one script, wait for it, and only then see the next one. After Chromium 150's
   third_party/blink/renderer/core/html/parser/html_preload_scanner.cc. Copyright 2008 Apple Inc., 2009 Torch Mobile
-  Inc., 2010 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Inc., 2010 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - The whole text is there before the parser begins, so it is looked through once.

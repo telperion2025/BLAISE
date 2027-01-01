@@ -1,6 +1,6 @@
 { blink.html_meta_element - what <meta> says about referrers and about a page that comes by itself. After
   core/html/html_meta_element.cc of Blink, Chromium 150.0.7871.323. Copyright 1999 Lars Knoll and Antti Koivisto, 2001
-  Dirk Mueller, 2003, 2010 Apple Inc.; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  Dirk Mueller, 2003, 2010 Apple Inc.; Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see
   licences/lgpl-2.txt.
   What is different here: the encoding is found by the decoder, the language by element_language. Nothing is done for
   the viewport, client hints and content security policies. }

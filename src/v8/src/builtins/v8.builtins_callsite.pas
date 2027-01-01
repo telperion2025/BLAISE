@@ -1,6 +1,6 @@
 { v8.builtins_callsite - the objects that Error.prepareStackTrace is given. After Chromium 150's
   v8/src/builtins/builtins-callsite.cc. Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt. }
+  Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.builtins_callsite;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}

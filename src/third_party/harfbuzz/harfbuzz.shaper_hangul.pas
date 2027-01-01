@@ -1,7 +1,7 @@
 { harfbuzz.shaper_hangul - Korean: syllables as one character or as their
   letters, by what the font has. After HarfBuzz d639197ed529's src/hb-ot-
   shaper-hangul.cc, which Chromium 150 has. Copyright 2013 Google, Inc. Pascal
-  version copyright (c) 2026 telperion2025. MIT licence, see
+  version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/harfbuzz.txt. }
 unit harfbuzz.shaper_hangul;
 

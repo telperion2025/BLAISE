@@ -2,7 +2,7 @@
   an element. After Chromium 150's third_party/blink/renderer/core/css/
   properties/computed_style_utils.*, css/properties/longhands/
   longhands_custom.cc and css/css_computed_style_declaration.*. Copyright 2016-2025
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

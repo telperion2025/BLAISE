@@ -1,6 +1,6 @@
 { weak_ptr_unittest - tests of base.memory.weak_ptr. Ported from
   base/memory/weak_ptr_unittest.cc, Chromium 150.0.7871.323. Copyright 2012 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is not here:

@@ -1,7 +1,7 @@
 { blink.vtt_cue - one text of a WebVTT file, with where it is to be seen. After core/html/track/vtt/vtt_cue.*,
   vtt_scanner.*, vtt_tokenizer.*, vtt_element.* and the tree builder of vtt_parser.cc of Blink, Chromium 150.0.7871.323.
   Copyright (c) 2011, 2013 Google Inc., 2014 Opera Software ASA, 2010, 2011 Apple Inc., 2013 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: elements of HTML are made at once, without a tree of VTT elements before that. There are no
   regions, as in Chromium 150 itself, where they are switched off. }
 unit blink.vtt_cue;

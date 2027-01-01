@@ -1,7 +1,7 @@
 { v8.interpreter_handlers - what each bytecode does. It is there three times, for operands of 1, 2 and 4 bytes: kZ is
   their size, and UO and RO read them without and with a sign. After Chromium 150's
   v8/src/interpreter/interpreter-generator.cc. Copyright 2015 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt. }
+  Andrew Christison. BSD licence, see licences/v8.txt. }
 
       { --- values --- }
       TBytecode.kLdar:

@@ -1,6 +1,6 @@
 { string_split_unittest - tests of base.strings.string_split. Ported from
   base/strings/string_split_unittest.cc, Chromium 150.0.7871.323. Copyright
-  2012 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  2012 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   The original runs the tests of keys and values once with copies and once

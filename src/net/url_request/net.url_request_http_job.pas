@@ -3,7 +3,7 @@
   content that comes packed.
   Ported from net/url_request/url_request_http_job.cc and url_request_context.h, Chromium
   150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Step is called until it no longer says ERR_IO_PENDING. In between, Headers and Body

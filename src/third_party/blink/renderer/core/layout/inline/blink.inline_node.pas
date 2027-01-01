@@ -1,6 +1,6 @@
 { blink.inline_node - the lines of a block, seen from outside: what is in them, how wide they want to be, and one
   after the other. After Chromium 150's third_party/blink/renderer/core/layout/inline/inline_node.* and
-  inline_child_layout_context.*. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  inline_child_layout_context.*. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is different here:

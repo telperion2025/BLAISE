@@ -2,7 +2,7 @@
   element has: 2em becomes 32px, and red its number. After Chromium 150's
   third_party/blink/renderer/core/css/resolver/style_builder_converter.cc.
   Copyright (C) 2013 Google Inc. All rights reserved. Pascal version copyright
-  (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - Chromium has a type of its own for what comes out of each property. Here most stay a TCSSValue, with every part

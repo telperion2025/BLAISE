@@ -1,6 +1,6 @@
 { blink.table_layout_utils - how wide the columns of a table are, and how high its rows and sections. After Chromium
   150's third_party/blink/renderer/core/layout/table/table_layout_utils.* and table_node.*. Copyright 2020 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.table_layout_utils;
 {$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}{$excessprecision off}
 

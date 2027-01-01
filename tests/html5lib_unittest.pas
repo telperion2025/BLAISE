@@ -1,7 +1,7 @@
 { html5lib_unittest - runs the tests for reading HTML of the web-platform-tests,
   which come from html5lib. The way a document is written down is that of
   html/syntax/parsing/test.js there. Copyright (c) web-platform-tests
-  contributors; Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  contributors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence,
   see licences/web-platform-tests.txt.
 
   Each test runs with the whole text at once, and then with one character after

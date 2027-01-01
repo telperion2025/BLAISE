@@ -2,7 +2,7 @@
   core/html/parser/html_entity_parser.h, .cc, html_entity_search.h, .cc and
   html_entity_table.h of Blink, Chromium 150.0.7871.323. Copyright (C) 2008
   Apple Inc. and 2009 Torch Mobile, Inc. and 2010 Google, Inc.; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/blink-apple.txt.
 
   What is different here: the names of all lengths are in one table, and what is
   after the & was read already, as there. }

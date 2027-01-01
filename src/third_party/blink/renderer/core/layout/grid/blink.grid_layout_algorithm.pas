@@ -1,6 +1,6 @@
 { blink.grid_layout_algorithm - lays out grids. After Chromium 150's
   third_party/blink/renderer/core/layout/grid/grid_layout_algorithm.* and parts of grid_layout_utils.* and grid_node.cc.
-  Copyright 2020-2025 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2020-2025 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A subgrid has the tracks of the grid that it is in, and its items count for the sizes of those. So a grid with all
   subgrids in it is a tree, and the sizes of all are worked out together, by an algorithm for each of them.

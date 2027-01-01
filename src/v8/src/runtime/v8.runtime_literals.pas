@@ -1,6 +1,6 @@
 { v8.runtime_literals - objects, arrays, templates and classes as scripts write them. After Chromium 150's
   v8/src/runtime/runtime-literals.cc, runtime-classes.cc and v8/src/objects/literal-objects.cc, template-objects.cc.
-  Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt. }
 unit v8.runtime_literals;
 

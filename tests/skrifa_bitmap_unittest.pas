@@ -1,6 +1,6 @@
 { skrifa_bitmap_unittest - tests of skrifa.bitmap. After those in skrifa 0.42.1's src/bitmap.rs and read-fonts 0.39.2's
   src/tables/cbdt.rs and sbix.rs; their fonts can't be here, so these make small ones, with pictures that are only the
-  beginning of a PNG. Copyright 2022-2025 the Fontations project. Pascal version copyright (c) 2026 telperion2025.
+  beginning of a PNG. Copyright 2022-2025 the Fontations project. Pascal version copyright (c) 2026 Andrew Christison.
   MIT licence, see licences/fontations.txt. }
 unit skrifa_bitmap_unittest;
 

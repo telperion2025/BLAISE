@@ -6,7 +6,7 @@ tests/selector_matching_data.inc.
     tools/selector_matching.py          writes the answers anew
     tools/selector_matching.py --check  only says whether they are still the same
 
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import json, sys, urllib.parse
 
 from reference import TOP, Chromium, browser

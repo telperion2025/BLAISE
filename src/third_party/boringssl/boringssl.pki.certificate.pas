@@ -1,7 +1,7 @@
 { boringssl.pki.certificate - reading a certificate. After pki/parsed_certificate.cc,
   parse_certificate.cc, certificate_policies.cc and extended_key_usage.cc of
   BoringSSL at the commit in versions.sh. Copyright 2015-2024 The Chromium Authors;
-  Pascal version copyright (c) 2026 telperion2025. Apache License 2.0, see
+  Pascal version copyright (c) 2026 Andrew Christison. Apache License 2.0, see
   licences/apache-2.0.txt.
 
   A certificate says: this public key belongs to this name, from this day to that

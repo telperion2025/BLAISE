@@ -1,6 +1,6 @@
 { paint_artifact_compositor_unittest - after Chromium 150's
   third_party/blink/renderer/platform/graphics/compositing/paint_artifact_compositor_test.cc. Copyright 2015 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   Here only: which layers there are, where, and with which effects. What each draws is seen by tools/pictures.py. Not
   here: tests for what moves, is scrolled or drawn anew, for layers from elsewhere, and for the numbers of nodes. }
 unit paint_artifact_compositor_unittest;

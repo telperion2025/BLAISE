@@ -1,6 +1,6 @@
 { pending_layer_unittest - after Chromium 150's
   third_party/blink/renderer/platform/graphics/compositing/pending_layer_test.cc. Copyright 2021 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   Not here: PendingLayerTextOpaquenessTest. Here letters are always smoothed in shades of grey, so nobody asks what
   is behind them. }
 unit pending_layer_unittest;

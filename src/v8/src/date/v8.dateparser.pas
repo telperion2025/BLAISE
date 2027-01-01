@@ -1,6 +1,6 @@
 { v8.dateparser - reads dates as Date.parse does: those of the standard, and many other ones. After Chromium 150's
   v8/src/date/dateparser.cc, dateparser.h and dateparser-inl.h. Copyright 2011 the V8 project authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.dateparser;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$Q-}{$R-}

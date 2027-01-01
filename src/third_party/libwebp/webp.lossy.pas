@@ -2,7 +2,7 @@
   src/dec/vp8_dec.c, tree_dec.c, quant_dec.c, frame_dec.c, io_dec.c and alpha_dec.c, src/dsp/dec.c, dec_sse2.c,
   upsampling.c, yuv.h, filters.c and alpha_processing.c, and the first half of src/utils/bit_reader_utils.* of libwebp,
   which is in Chromium 150's third_party/libwebp. Copyright 2010 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/libwebp.txt.
+  Andrew Christison. BSD licence, see licences/libwebp.txt.
 
   What is different here:
   - All of a file is there from the beginning.

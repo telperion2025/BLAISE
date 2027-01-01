@@ -1,6 +1,6 @@
 { url.url_util - whole web addresses of any scheme, and which schemes there
   are. Ported from url/url_util.h and .cc, Chromium 150.0.7871.323. Copyright
-  2013 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  2013 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is different here:

@@ -1,7 +1,7 @@
 { blink.timing - what an animation has reached at a given time. After Chromium 150's
   third_party/blink/renderer/core/animation/timing.h, timing_calculations.h and
   third_party/blink/renderer/platform/animation/timing_function.cc. Copyright (C) 2013 Google Inc. All rights reserved.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/chromium.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/chromium.txt.
 
   The words are those of https://drafts.csswg.org/web-animations-1/. An animation has a time of its own. From that come,
   one after the other: the active time, which begins after the delay; the overall progress, which counts how often it

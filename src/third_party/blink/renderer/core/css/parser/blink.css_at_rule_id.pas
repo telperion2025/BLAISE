@@ -1,7 +1,7 @@
 { blink.css_at_rule_id - the names of rules that begin with @. After Chromium
   150's third_party/blink/renderer/core/css/parser/css_at_rule_id.* Copyright
   2014-2025 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - The parts of the margin of @page are one here. Names that Chromium does

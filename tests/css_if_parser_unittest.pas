@@ -1,6 +1,6 @@
 { css_if_parser_unittest - after Chromium 150's third_party/blink/renderer/core/
   css/parser/css_if_parser_test.cc. Copyright 2025 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit css_if_parser_unittest;
 
 {$mode delphi}{$H+}

@@ -2,7 +2,7 @@
   that go to and fro.
   Ported from net/dns/dns_hosts_unittest.cc, dns_query_unittest.cc and
   dns_response_unittest.cc, Chromium 150.0.7871.323; the names are the originals'.
-  Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE. }
 unit net_dns_unittest;
 

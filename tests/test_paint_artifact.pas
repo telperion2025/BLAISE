@@ -1,6 +1,6 @@
 { test_paint_artifact - puts together something to be drawn, piece by piece, for tests of the layers. After Chromium
   150's third_party/blink/renderer/platform/testing/{test_paint_artifact,paint_property_test_helpers}.*. Copyright
-  2016 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  2016 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit test_paint_artifact;
 
 {$mode delphi}{$H+}

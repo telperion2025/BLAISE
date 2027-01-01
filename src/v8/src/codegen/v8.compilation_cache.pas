@@ -1,6 +1,6 @@
 { v8.compilation_cache - scripts that were compiled before, so that a page that is opened again has them at once. After
   Chromium 150's v8/src/codegen/compilation-cache.*, the part for whole scripts and modules. Copyright 2011 the V8
-  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: V8 looks a script up by a hash of its text and drops it when its functions have not run for
   some time. This is a short list, the last used one first. Nearly all entries already differ in the length of the text,
   so there is no hash, and it is the size of all texts together that is limited. }

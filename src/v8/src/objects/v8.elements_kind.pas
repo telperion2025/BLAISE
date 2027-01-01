@@ -1,6 +1,6 @@
 { v8.elements_kind - how an object keeps what it has under numbers. After Chromium 150's
   v8/src/objects/elements-kind.*. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt. }
+  Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.elements_kind;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

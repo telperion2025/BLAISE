@@ -2,7 +2,7 @@
   another, as the lines go. This says which. After Chromium 150's
   third_party/blink/renderer/core/css/properties/css_direction_aware_resolver.*.
   Copyright 2017 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Chromium has a list for each kind of property. Here the list is made from

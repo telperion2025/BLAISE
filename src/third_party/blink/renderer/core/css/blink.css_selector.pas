@@ -4,7 +4,7 @@
   1999-2003 Lars Knoll, 1999 Waldo Bastian, 2001 Andreas Schlapbach, 2001-2003
   Dirk Mueller, 2002, 2004-2013 Apple Inc. All rights reserved. Copyright (C)
   2008 David Smith, 2010 Google Inc. LGPL 2 or later, see licences/lgpl-2.txt.
-  Pascal version copyright (c) 2026 telperion2025.
+  Pascal version copyright (c) 2026 Andrew Christison.
 
   A selector such as div > .a.b is an array of these, one for each part: first
   the compound on the right, and in a compound from left to right, so .a, .b,

@@ -4,7 +4,7 @@
   Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2001 Dirk Mueller,
   2004-2010 Apple Inc., 2006 Alexey Proskuryakov, 2008-2009 Torch Mobile Inc.,
   2010 Nokia Corporation and/or its subsidiary(-ies). LGPL 2 or later, see
-  licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025.
+  licences/lgpl-2.txt. Pascal version copyright (c) 2026 Andrew Christison.
 
   What is different here:
   - It does all anew each time that it is asked, and nothing by itself.

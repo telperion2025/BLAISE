@@ -7,7 +7,7 @@
     between, or -), and features (tag, value, start and end with commas
     between) for as many as there are, all with a tabulator between.
   For each it writes a line with the glyphs: number, cluster, x and y offset, x
-  and y advance, and flags. Copyright (c) 2026 telperion2025. BSD licence, see
+  and y advance, and flags. Copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE. }
 program harfbuzz_shape;
 

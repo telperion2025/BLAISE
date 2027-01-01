@@ -2,7 +2,7 @@
   above and below where the letters stand. After Chromium 150's
   third_party/blink/renderer/platform/fonts/font_metrics.cc, font_height.cc and
   font_baseline.h. Copyright (C) 2005, 2008, 2010 Apple Inc., 2011-2025 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

@@ -1,7 +1,7 @@
 { blink.cull_rect - what is near enough to the window to be recorded: more than can be seen, so that a little can be
   scrolled before something is missing. After Chromium 150's
   third_party/blink/renderer/platform/graphics/paint/cull_rect.cc. Copyright The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is different here:
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is different here:
   - It is always found from the window on, and not from one layer to the next. }
 unit blink.cull_rect;
 

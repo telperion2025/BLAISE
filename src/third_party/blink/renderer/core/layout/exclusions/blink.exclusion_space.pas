@@ -1,7 +1,7 @@
 { blink.exclusion_space - where floats are, and what room is left beside and
   below them. After Chromium 150's third_party/blink/renderer/core/layout/
   exclusions/. Copyright 2016-2024 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - A TExclusionSpace is a value, and shares its contents until one of them gets

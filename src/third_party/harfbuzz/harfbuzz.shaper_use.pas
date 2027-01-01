@@ -2,7 +2,7 @@
   parts of a syllable in the order that fonts expect. After HarfBuzz
   d639197ed529's src/hb-ot-shaper-use.cc, which Chromium 150 has. Copyright
   2015 Mozilla Foundation and Google, Inc. Pascal version copyright (c) 2026
-  telperion2025. MIT licence, see licences/harfbuzz.txt. }
+  Andrew Christison. MIT licence, see licences/harfbuzz.txt. }
 unit harfbuzz.shaper_use;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}

@@ -6,7 +6,7 @@
   utf16_text_iterator.cc and font_fallback_priority.h, and after
   emoji_presentation_scanner.c of emoji-segmenter 955936be8b391e00835257059607d7c5b72ce744.
   Copyright The Chromium Authors and 2019 Google LLC; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE; the tables of emoji-segmenter
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE; the tables of emoji-segmenter
   under the Apache licence 2.0, see licences/emoji-segmenter.txt.
 
   All of these are records that look at a text which somebody else keeps.

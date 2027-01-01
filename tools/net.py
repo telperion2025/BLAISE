@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """net.py - make the tables of the network from the pinned Chromium: the endings
 of names under which anybody may have one, the errors, the roots of trust, and what
 HTTP/2 makes headers shorter with.

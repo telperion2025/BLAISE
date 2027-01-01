@@ -1,7 +1,7 @@
 { blink.css_style_sheet - style sheets, their rules and lists of media as scripts see them. After Chromium 150's
   third_party/blink/renderer/core/css/css_style_sheet.*, css_rule.*, css_grouping_rule.* and the units for each kind of
   rule, css_rule_list.h, media_list.*, style_sheet_list.*. Copyright (C) 1999-2003 Lars Knoll, 2002-2012 Apple Inc.,
-  2006 Samuel Weinig. Pascal version copyright (c) 2026 telperion2025. GNU LGPL 2 or later, see LICENSES.
+  2006 Samuel Weinig. Pascal version copyright (c) 2026 Andrew Christison. GNU LGPL 2 or later, see LICENSES.
 
   What is different here:
   - One class is there for all rules. What a script finds in it depends on the rule.

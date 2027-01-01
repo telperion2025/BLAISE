@@ -1,6 +1,6 @@
 { blink.css_path_values - path() and shape(). After Chromium 150's
   third_party/blink/renderer/core/css/css_path_value.*, css_shape_value.* and style/style_shape.h.
-  Copyright 2013-2025 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright 2013-2025 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.css_path_values;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

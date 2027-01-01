@@ -1,6 +1,6 @@
 { base.timer.elapsed_timer - how long has it been? Ported from
   base/timer/elapsed_timer.h and .cc, Chromium 150.0.7871.323. Copyright 2013
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
     Timer := TElapsedTimer.Create;

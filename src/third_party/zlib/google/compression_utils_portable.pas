@@ -1,7 +1,7 @@
 { compression_utils_portable - gzip, zlib or no header, all at once. Ported
   from third_party/zlib/google/compression_utils_portable.h and .cc, Chromium
   150.0.7871.323. Copyright 2019 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: in CompressHelper more than 4 GB is refused; the
   original cuts it off without a word. }

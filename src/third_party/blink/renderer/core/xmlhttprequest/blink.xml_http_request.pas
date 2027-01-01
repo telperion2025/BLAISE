@@ -1,7 +1,7 @@
 { blink.xml_http_request - XMLHttpRequest. After core/xmlhttprequest/xml_http_request.cc, .h, .idl and
   xml_http_request_upload.h of Blink, Chromium 150.0.7871.323. Copyright 2004, 2006, 2008 Apple Inc., 2005-2007 Alexey
   Proskuryakov, 2007 Julien Chaffraix, 2008, 2011 Google Inc., 2012 Intel Corporation; Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
   What is different here: all bytes come at once, so there is one event progress. }
 unit blink.xml_http_request;
 

@@ -1,7 +1,7 @@
 { browser_unittest - tests of what the browser has around its pages: what is typed into the address line, what keys are
   called, the page that says why there is none, and the numbers that stand for a picture. Some cases of the first are
   from Chromium's components/omnibox/browser/autocomplete_input_unittest.cc, Copyright 2012 The Chromium Authors.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit browser_unittest;
 
 {$mode delphi}{$H+}{$codepage utf8}

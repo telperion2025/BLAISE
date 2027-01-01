@@ -13,7 +13,7 @@
   result of a function that is given to SV at once stays until the end of the
   procedure (docs/conventions.md, "When things end").
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit base.strings.string_view;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$macro on}

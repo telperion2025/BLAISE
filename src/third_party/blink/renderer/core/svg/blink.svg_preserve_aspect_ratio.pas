@@ -1,7 +1,7 @@
 { blink.svg_preserve_aspect_ratio - how a view box is fitted into the place there is for it. After Chromium 150's
   third_party/blink/renderer/core/svg/: svg_preserve_aspect_ratio.* and svg_fit_to_view_box.*. Copyright (C) 2004,
   2005, 2007 Nikolas Zimmermann, 2004-2007, 2010 Rob Buis. Copyright (C) Research In Motion Limited 2010. All rights
-  reserved. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  reserved. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - It is a record, and which side of the box is meant is held for each direction by itself. }

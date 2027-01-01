@@ -1,7 +1,7 @@
 { harfbuzz.fallback - puts accents on their letters by their shapes if the font
   doesn't say where they go, and gives spaces their widths. After HarfBuzz
   d639197ed529's src/hb-ot-shape-fallback.cc, which Chromium 150 has. Copyright
-  2011-2012 Google, Inc. Pascal version copyright (c) 2026 telperion2025. MIT
+  2011-2012 Google, Inc. Pascal version copyright (c) 2026 Andrew Christison. MIT
   licence, see licences/harfbuzz.txt.
 
   What is different here:

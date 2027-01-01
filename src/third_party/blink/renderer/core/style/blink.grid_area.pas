@@ -1,7 +1,7 @@
 { blink.grid_area - where something is in a grid: which lines it begins and ends
   at. After Chromium 150's third_party/blink/renderer/core/style/grid_area.h.
   Copyright (C) 2013 Google Inc. All rights reserved. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt. }
+  (c) 2026 Andrew Christison. BSD licence, see licences/blink-apple.txt. }
 unit blink.grid_area;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

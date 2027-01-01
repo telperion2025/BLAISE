@@ -1,7 +1,7 @@
 { base.containers.lru_cache - keeps what was used last, and forgets what was
   not used for the longest time. Ported from base/containers/lru_cache.h,
   Chromium 150.0.7871.323. Copyright 2011 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
     Cache := TLRUCache<string, IImage>.Create(100);
     Image := Cache.Get(Name);

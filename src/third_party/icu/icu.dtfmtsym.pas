@@ -1,6 +1,6 @@
 { icu.dtfmtsym - names for dates: of months, days of the week, eras and parts of the day. After dtfmtsym.cpp and
   dayperiodrules.cpp of ICU 78.3. Copyright (c) 1997 and later Unicode, Inc. and others. Pascal version copyright (c)
-  2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here: the original reads all names of a calendar at once and copies those that the data have from
   another width or calendar. Here a list of names is looked up when it is first needed, and the search follows what
   points elsewhere. }

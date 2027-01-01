@@ -1,7 +1,7 @@
 { blink.html_style_elements - the elements that bring a style sheet: style, also that of SVG, and link, with the other
   things that a link has loaded. After Chromium 150's core/html/html_style_element.*, html_link_element.*,
   link_style.*, link_resource.* and core/css/style_element.*. Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2001
-  Dirk Mueller, 2003-2009 Apple Inc., 2006 Nikolas Zimmermann. Pascal version copyright (c) 2026 telperion2025. GNU
+  Dirk Mueller, 2003-2009 Apple Inc., 2006 Nikolas Zimmermann. Pascal version copyright (c) 2026 Andrew Christison. GNU
   LGPL 2 or later, see LICENSES.
 
   What is different here:

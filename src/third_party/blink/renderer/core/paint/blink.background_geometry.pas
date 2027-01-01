@@ -2,7 +2,7 @@
   Chromium 150's third_party/blink/renderer/core/paint/background_image_geometry.cc and
   box_background_paint_context.cc.
   Copyright (C) 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010 Apple Inc., 2006 Allan Sandfeld Jensen, 2009 Google Inc.
-  and The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  and The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
   What is different here:
   - A box is always in one piece, except for an inline, which gets its whole strip as a rectangle.
   - Not here: border-shape, pages of paper and SVG. }

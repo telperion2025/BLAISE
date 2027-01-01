@@ -3,7 +3,7 @@
   include/core/SkColorSpace.h of the Skia that is in Chromium 150, and
   Chromium's own skia/ext/skcms_ext.cc. Copyright 2016, 2018 Google Inc.,
   Copyright 2025 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/skia.txt and LICENSE.
+  Andrew Christison. BSD licence, see licences/skia.txt and LICENSE.
 
   What is different here:
   - Only what works on single colours is here: no profiles, and of the curves

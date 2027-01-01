@@ -1,6 +1,6 @@
 { blink.image_bitmap_rendering_context - getContext('bitmaprenderer'): a canvas that shows a picture as it is. After
   modules/canvas/imagebitmap/image_bitmap_rendering_context.* of Blink, Chromium 150.0.7871.323. Copyright 2016 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: nothing that matters. }
 unit blink.image_bitmap_rendering_context;
 

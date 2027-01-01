@@ -1,5 +1,5 @@
 { Made by tools/cff_test_font.py; do not edit. Three fonts, and what FreeType draws for their glyphs.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
   kNamedCffFont: array[0..1247] of Byte = (
     79, 84, 84, 79, 0, 9, 0, 128, 0, 3, 0, 16, 67, 70, 70, 32, 24, 229, 180, 215, 0, 0, 2, 60, 0, 0, 2, 131, 79, 83,
     47, 50, 69, 159, 71, 139, 0, 0, 1, 0, 0, 0, 0, 96, 99, 109, 97, 112, 0, 212, 3, 173, 0, 0, 1, 216, 0, 0, 0, 68,

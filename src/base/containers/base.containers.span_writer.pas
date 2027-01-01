@@ -1,7 +1,7 @@
 { base.containers.span_writer - fills a span from its beginning, piece by
   piece, and says so if there is not enough room left. Ported from
   base/containers/span_writer.h, Chromium 150.0.7871.323. Copyright 2024 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   Every one of them writes all or nothing, and returns which. What is

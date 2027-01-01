@@ -2,7 +2,7 @@
   150's third_party/blink/renderer/core/scroll/: scroll_animator.*, scroll_animator_base.*,
   programmatic_scroll_animator.*, scroll_animator_compositor_coordinator.* and
     parts of scrollable_area.cc. Copyright (C)
-  2010-2015 Google Inc. All rights reserved. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  2010-2015 Google Inc. All rights reserved. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/chromium.txt.
 
   There are two ways to scroll. ScrollNow does it at once: a scroll bar that is dragged, a finger, and scripts that say

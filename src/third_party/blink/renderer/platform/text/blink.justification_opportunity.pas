@@ -1,7 +1,7 @@
 { blink.justification_opportunity - where text-align: justify may put more room.
   After Chromium 150's third_party/blink/renderer/platform/text/
   justification_opportunity.cc and text_justify.h. Copyright 2017, 2025 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

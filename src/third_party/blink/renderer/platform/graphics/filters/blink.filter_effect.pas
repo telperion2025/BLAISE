@@ -3,7 +3,7 @@
   *_light_source.*, paint_filter_effect.cc, paint_filter_builder.cc) and platform/graphics/interpolation_space.cc.
   Copyright (C) 2004, 2005, 2006, 2007 Nikolas Zimmermann, 2004-2006 Rob Buis, 2005 Eric Seidel, 2009 Dirk Schulze,
   2010-2013 Apple Inc., 2010 Zoltan Herczeg, 2010 Renata Hodovan, 2013 Google Inc. Pascal version copyright
-  (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - A filter owns its steps, and is thrown away when Skia's filter has been made of them. So nothing can be changed

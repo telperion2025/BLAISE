@@ -2,7 +2,7 @@
   WHATWG's: encodingtables folder-with-the-data folder-for-the-tables.
   tools/encodings.sh fetches the data and starts it.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program encodingtables;
 
 {$mode delphi}{$H+}

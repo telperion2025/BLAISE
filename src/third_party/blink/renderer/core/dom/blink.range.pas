@@ -1,7 +1,7 @@
 { blink.range - parts of a tree from one place to another, which move as the tree changes. After core/dom/range.*,
   static_range.*, abstract_range.* and range_boundary_point.h of Blink, Chromium 150.0.7871.323. Copyright (C) 1999
   Lars Knoll, 2000 Gunnstein Lye, 2000 Frederik Holljen, 2001 Peter Kelly, 2003-2011 Apple Inc. and others. Pascal
-  version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
   What is different here: places are kept as the DOM standard has them, a node and a number, and not with the child
   that is before them. }
 unit blink.range;

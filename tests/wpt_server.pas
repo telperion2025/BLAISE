@@ -2,7 +2,7 @@
   what is put into them, and the pages that belong to scripts. What needs a program is left to tools/wpt_handlers.py,
   if there is one. After tools/wptserve and
   tools/serve/serve.py of web-platform-tests, copyright the web-platform-tests contributors, 3-Clause BSD licence.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit wpt_server;
 
 {$mode delphi}{$H+}

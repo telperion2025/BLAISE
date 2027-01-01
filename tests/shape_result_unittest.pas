@@ -2,7 +2,7 @@
   After Chromium 150's shape_result_run_test.cc, shape_result_test.cc,
   shape_result_view_test.cc and shape_result_spacing_test.cc in third_party/blink/
   renderer/platform/fonts/shaping. Copyright 2015-2025 The Chromium Authors;
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: CaretPositionForOffsets, CaretOffsetForHitTest and ExpandRange, whose
   numbers are those of other fonts (tools/text.py compares with Chromium);

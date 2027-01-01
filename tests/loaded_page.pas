@@ -1,5 +1,5 @@
 { loaded_page - reads a page from a folder with all that it asks for, and lays it out, for the programs that compare
-  pages with Chromium. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  pages with Chromium. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit loaded_page;
 
 {$mode delphi}{$H+}

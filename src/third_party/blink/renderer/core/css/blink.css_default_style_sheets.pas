@@ -2,7 +2,7 @@
   what a page looks like that says nothing. After Chromium 150's
   third_party/blink/renderer/core/css/css_default_style_sheets.*. Copyright (C)
   1999 Lars Knoll, 2004-2012 Apple Inc. All rights reserved. LGPL 2 or later,
-  see licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025.
+  see licences/lgpl-2.txt. Pascal version copyright (c) 2026 Andrew Christison.
 
   What is different here:
   - There are none for full screen, for forced colours, for the source of a

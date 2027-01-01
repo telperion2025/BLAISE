@@ -1,6 +1,6 @@
 { skia.raster_pipeline_low - the quick steps of a pipeline, with colours from 0 to 255.
   After the namespace lowp of src/opts/SkRasterPipeline_opts.h of the Skia that is in
-  Chromium 150. Copyright 2018 Google Inc. Pascal version copyright (c) 2026 telperion2025.
+  Chromium 150. Copyright 2018 Google Inc. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see licences/skia.txt.
 
   What is different here: they give on every machine what a PC gives (on an ARM Skia

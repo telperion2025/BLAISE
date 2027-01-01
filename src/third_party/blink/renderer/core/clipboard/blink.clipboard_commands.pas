@@ -1,7 +1,7 @@
 { blink.clipboard_commands - copying, cutting and pasting: by the keys, by document.execCommand() and by
   navigator.clipboard. After Chromium 150's third_party/blink/renderer/core/editing/commands/clipboard_commands.cc,
   editor_command.cc and modules/clipboard/clipboard.cc. Copyright (C) 2006-2017 Apple Inc., Google Inc. and others.
-  Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   A page hears of each of them by an event and can put something else on the clipboard, or do the pasting itself.
 

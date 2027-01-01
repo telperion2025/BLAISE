@@ -1,7 +1,7 @@
 { blaise.window - windows of macOS. There is one unit of this name for each system, with the same interface: see
   ui.platform_window. Parts are after Chromium 150's components/remote_cocoa/app_shim/bridged_content_view.mm and
   ui/events/keycodes/keyboard_code_conversion_mac.mm. Copyright 2012 and 2018 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   macOS calls methods of a view for all that happens to a window. Here they only write down what it was, and Next gives
   it to whoever asks. There is one exception: while somebody changes the size of the window,

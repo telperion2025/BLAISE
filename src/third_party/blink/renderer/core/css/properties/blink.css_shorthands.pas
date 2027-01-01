@@ -3,7 +3,7 @@
   shorthands/shorthands_custom.cc, css/properties/css_parsing_utils.cc and the InitialValue
   functions of css/properties/longhands/longhands_custom.cc. Copyright
   2016-2025 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - There is no class for each property, but one function with a case.

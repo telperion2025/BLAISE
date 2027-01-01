@@ -2,7 +2,7 @@
   SkColorShader.cpp, SkEmptyShader.h and SkLocalMatrixShader.cpp of the Skia that is in
   Chromium 150. Copyright 2006 The Android Open Source Project, Copyright 2007 The Android
   Open Source Project, Copyright 2013 Google Inc., Copyright 2014 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here: what is drawn on is always sRGB. }
 unit skia.shader;

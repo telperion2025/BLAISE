@@ -3,7 +3,7 @@
   SkMatrixColorFilter.cpp, SkTableColorFilter.cpp, SkColorSpaceXformColorFilter.cpp and
   SkComposeColorFilter.cpp, and src/core/SkColorFilter.cpp of the Skia that is in Chromium 150.
   Copyright 2006-2009 The Android Open Source Project; 2011-2023 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here: filters written in SkSL are left out, but for that which makes how
   light a colour is into how opaque it is. }

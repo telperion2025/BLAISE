@@ -2,7 +2,7 @@
   begin: months, and days on which the clocks are set, differ in length. After temporal_rs 0.2.3's
   builtins/core/duration/normalized.rs and the diff of iso.rs. With what Chromium
   corrected, which became 0.2.4. Copyright (c) the temporal_rs developers. Pascal version
-  copyright (c) 2026 telperion2025. MIT licence, see licences/temporal_rs.txt. }
+  copyright (c) 2026 Andrew Christison. MIT licence, see licences/temporal_rs.txt. }
 unit temporal_rs.relative;
 
 {$mode delphi}{$H+}{$scopedenums on}{$implicitexceptions off}{$Q-}{$R-}

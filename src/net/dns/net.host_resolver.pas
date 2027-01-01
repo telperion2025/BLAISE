@@ -3,7 +3,7 @@
   Ported from net/dns/host_resolver_manager.cc, host_resolver.cc, dns_transaction.cc,
   dns_query.cc, dns_response.cc, dns_hosts.cc and dns_config_service_posix.cc, Chromium
   150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   A question is one packet to a server, with a number that the answer must bear as well,
   and with a name and a kind: A for the addresses of IPv4 and AAAA for those of IPv6.

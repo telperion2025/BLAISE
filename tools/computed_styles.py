@@ -6,7 +6,7 @@ and write it to tests/computed_styles_data.inc.
     tools/computed_styles.py          writes the answers anew
     tools/computed_styles.py --check  only says whether they are still the same
 
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import html, json, sys, urllib.parse
 
 from reference import TOP, Chromium, browser

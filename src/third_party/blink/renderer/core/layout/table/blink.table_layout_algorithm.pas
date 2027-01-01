@@ -1,7 +1,7 @@
 { blink.table_layout_algorithm - lays out tables, their sections and their rows. After Chromium 150's
   third_party/blink/renderer/core/layout/table/table_layout_algorithm.*, table_section_layout_algorithm.* and
   table_row_layout_algorithm.*. Copyright 2020 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - A table is never split among columns or pages, so no header or footer is repeated.

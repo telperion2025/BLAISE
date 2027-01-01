@@ -1,6 +1,6 @@
 { blink.float_rounded_rect - a rectangle with rounded corners. After Chromium 150's
   third_party/blink/renderer/platform/geometry/float_rounded_rect.h, float_rounded_rect.cc and infinite_int_rect.h.
-  Copyright 2013 Google Inc. and 2015-2024 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  Copyright 2013 Google Inc. and 2015-2024 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

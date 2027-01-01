@@ -1,7 +1,7 @@
 { blink.unicode_range_set - for which characters a font is, as unicode-range
   says. After Chromium 150's third_party/blink/renderer/platform/fonts/
   unicode_range_set.cc. Copyright (C) 2008, 2009, 2010, 2011 Apple Inc., 2013
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. }
 unit blink.unicode_range_set;
 

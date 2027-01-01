@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """Runs Speedometer 3.1, the measure that the makers of browsers agree on, in a browser.
 
   tools/speedometer.py [--iterations N] [--suites NAME,NAME] [--out FILE] [--wait SECONDS] BROWSER [ARGUMENT ...]

@@ -3,7 +3,7 @@
   third_party/blink/renderer/platform/fonts/shaping/han_kerning.cc and .h,
   HarfBuzzShaper::GetGlyphData of harfbuzz_shaper.cc, and ../opentype/
   open_type_features.cc. Copyright 2023, 2024 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - TextSpacingTrimFallback2 is off in this version, and with it ApplyKerning

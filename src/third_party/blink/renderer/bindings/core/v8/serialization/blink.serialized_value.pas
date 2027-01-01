@@ -1,6 +1,6 @@
 { blink.serialized_value - a value of a page as bytes, for a page in another process. After Chromium 150's
   v8/src/objects/value-serializer.* and third_party/blink/renderer/bindings/core/v8/serialization. Copyright 2016 The
-  Chromium Authors and the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Chromium Authors and the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here: the bytes are others than those of V8, as nobody else ever reads them. What is written has

@@ -3,7 +3,7 @@
   media_condition_test.cc, parser/media_query_parser_test.cc and parser/
   container_query_parser_test.cc, with tests for style() and scroll-state()
   written for BLAISE. Copyright 2013-2022 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: the tests of features that are off in this version, such as
   (display-state) and @custom-media; those with two parts of a screen that

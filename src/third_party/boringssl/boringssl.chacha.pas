@@ -3,7 +3,7 @@
   instructions for AES. After crypto/chacha/chacha.cc and
   crypto/poly1305/poly1305.cc of BoringSSL at the commit in versions.sh, the
   latter after Andrew Moon's poly1305-donna. Copyright 2014 The BoringSSL
-  Authors; Pascal version copyright (c) 2026 telperion2025. Apache License 2.0,
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. Apache License 2.0,
   see licences/apache-2.0.txt.
 
   Both only add, multiply and rotate, which takes the same time for all numbers,

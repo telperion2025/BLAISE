@@ -1,7 +1,7 @@
 { skia.color - a colour as four numbers. After include/core/SkColor.h and
   src/core/SkColor.cpp of the Skia that is in Chromium 150. Copyright 2006 The
   Android Open Source Project, Copyright 2006 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt. }
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt. }
 unit skia.color;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}

@@ -1,6 +1,6 @@
 { v8.source_text_module - modules: finding what they import, running them in order, and import(). After Chromium 150's
   v8/src/objects/module.cc, source-text-module.cc, synthetic-module.cc, v8/src/runtime/runtime-module.cc and parts of
-  v8/src/execution/isolate.cc. Copyright 2017 the V8 project authors. Pascal version copyright (c) 2026 telperion2025.
+  v8/src/execution/isolate.cc. Copyright 2017 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see licences/v8.txt.
   What is different here: what fails throws, and the modules that wait on the way are a chain. A module that is made
   from a value, as from JSON, can only have that as its export default. The import phases source and defer are left

@@ -1,6 +1,6 @@
 { linked_list_unittest - tests of base.containers.linked_list. Ported from
   base/containers/linked_list_unittest.cc, Chromium 150.0.7871.323. Copyright
-  2009 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  2009 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is not here: MultipleInheritanceNode, NodeMoveConstructor and

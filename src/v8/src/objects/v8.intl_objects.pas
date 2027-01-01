@@ -1,6 +1,6 @@
 { v8.intl_objects - what the services of Intl have in common: how they choose a language, and how they keep what they
   were made with. After Chromium 150's v8/src/objects/intl-objects.h and .cc. Copyright 2013 the V8 project authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here:
   - An object of Intl has a list of two values: bytes with everything it was made with, and one value more, such as the
     function that its property format gives. What the original keeps in it, the formatter of ICU, is made when it is

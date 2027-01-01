@@ -1,6 +1,6 @@
 { base.bits - functions for powers of two. Ported from base/bits.h, Chromium
   150.0.7871.323. Copyright 2013 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: LeftmostBit is LowestOf of
   base.numerics.safe_conversions for a number with a sign. }

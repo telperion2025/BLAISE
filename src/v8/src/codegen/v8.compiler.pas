@@ -1,7 +1,7 @@
 { v8.compiler - from the text of a script to functions that can run. After Chromium 150's v8/src/codegen/compiler.*, and
   parts of v8/src/objects/shared-function-info.*, v8/src/ast/ast.cc, v8/src/objects/literal-objects.* and
   v8/src/interpreter/interpreter.cc. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt. }
+  Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.compiler;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}

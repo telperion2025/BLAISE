@@ -1,7 +1,7 @@
 { v8.runtime_object - operators and properties, for what the interpreter does not do at once. After Chromium 150's
   v8/src/runtime/runtime-object.cc, runtime-operators.cc, runtime-forin.cc and parts of
   v8/src/codegen/code-stub-assembler.cc. Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt. }
+  Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.runtime_object;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}

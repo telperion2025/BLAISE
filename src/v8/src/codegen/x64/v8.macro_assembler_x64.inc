@@ -1,6 +1,6 @@
 { v8.macro_assembler_x64 - the operations of v8.macro_assembler as instructions of 64-bit Intel processors. After
   Chromium 150's v8/src/codegen/x64/assembler-x64.* and macro-assembler-x64.*, and v8/src/builtins/x64/builtins-x64.cc.
-  Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt. }
 
 const

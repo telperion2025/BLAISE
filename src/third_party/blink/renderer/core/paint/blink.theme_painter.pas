@@ -2,7 +2,7 @@
   Chromium 150's core/paint/theme_painter.cc, theme_painter_default.cc, scrollable_area_painter.cc and parts of
   paint_layer_scrollable_area.cc, core/layout/layout_progress.cc and layout_theme_default.cc.
   Copyright (C) 2006, 2007 Apple Inc., 2007-2009, 2012 Google Inc. and The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt and
+  Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt and
   LICENSE.
   What is different here:
   - nobody points at a control or presses it yet, so the cross that empties a search field is never shown;

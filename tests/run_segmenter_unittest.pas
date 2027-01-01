@@ -2,7 +2,7 @@
   150's script_run_iterator_test.cc, orientation_iterator_test.cc,
   symbols_iterator_test.cc, small_caps_iterator_test.cc and shaping/
   run_segmenter_test.cc in third_party/blink/renderer/platform/fonts. Copyright
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   Left out: utf16_ragel_iterator_test.cc, whose class is not a separate one here. }

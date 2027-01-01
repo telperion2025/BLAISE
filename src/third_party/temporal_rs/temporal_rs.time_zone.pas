@@ -1,6 +1,6 @@
 { temporal_rs.time_zone - time zones as Temporal knows them: those of the tz database and whole minutes that a clock is
   ahead of UTC. After temporal_rs 0.2.3's builtins/core/time_zone.rs and parsers/time_zone.rs, and timezone_provider
-  0.2.3's zoneinfo64.rs. Copyright (c) the temporal_rs developers. Pascal version copyright (c) 2026 telperion2025. MIT
+  0.2.3's zoneinfo64.rs. Copyright (c) the temporal_rs developers. Pascal version copyright (c) 2026 Andrew Christison. MIT
   licence, see licences/temporal_rs.txt. }
 unit temporal_rs.time_zone;
 

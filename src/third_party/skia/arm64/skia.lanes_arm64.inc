@@ -1,4 +1,4 @@
-{ skia.lanes_arm64 - the loops of skia.lanes with NEON. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+{ skia.lanes_arm64 - the loops of skia.lanes with NEON. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   x0, x1 and x2 are the parameters in their order, and x3 is Fours. Only v0 to v7 and v16 to v31 are used, because the
   others belong to the caller.

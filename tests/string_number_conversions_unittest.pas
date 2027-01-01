@@ -1,7 +1,7 @@
 { string_number_conversions_unittest - ported from
   base/strings/string_number_conversions_unittest.cc, Chromium
   150.0.7871.323. The names are the original's. Copyright 2012 The Chromium
-  Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   RoundTrip is not in the original: it is here because the conversion of

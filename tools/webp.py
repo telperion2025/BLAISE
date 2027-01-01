@@ -2,7 +2,7 @@
 """webp.py - make the tables of the lossy decoder for WebP pictures from the libwebp
 that the pinned Chromium has:  tools/webp.py [--check]
 With --check it only says whether they are still the same.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import os, re, subprocess
 
 from generate import ROOT, finish, listing, write

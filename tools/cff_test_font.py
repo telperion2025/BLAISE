@@ -4,7 +4,7 @@ and CFF2 outlines and what FreeType draws for their glyphs:
 tools/cff_test_font.py [--check]
 With --check it only says whether they are still the same. It needs
 fonttools 4.69.1 and freetype-py 2.5.1 (pip install).
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import io, os, sys, textwrap
 import freetype
 from fontTools.cffLib import FDArrayIndex, FDSelect, FontDict, PrivateDict, SubrsIndex
@@ -202,7 +202,7 @@ def outline(data, glyph, weight, size):
 
 def main():
     lines = ['{ Made by tools/cff_test_font.py; do not edit. Three fonts, and what FreeType draws for their glyphs.',
-             '  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }']
+             '  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }']
     cases = []
     for number, (name, make, glyphs, looks) in enumerate(FONTS):
         data = make()

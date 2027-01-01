@@ -1,6 +1,6 @@
 { v8.macro_assembler - writes machine code. After Chromium 150's v8/src/codegen/assembler.*, macro-assembler.*, label.h,
   the folders x64 and arm64 beside them, and v8/src/baseline/baseline-assembler.h. Copyright 2012 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: there is one set of operations for all processors, and only as many as v8.baseline_compiler
   needs. Which instructions they become is in the .inc file of each processor. }
 unit v8.macro_assembler;

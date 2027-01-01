@@ -3,7 +3,7 @@
   third_party/blink/renderer/platform/fonts/font_selection_types.h,
   font_selection_types.cc, font_selection_algorithm.h and
   font_selection_algorithm.cc. Copyright 2017 Apple Inc., Copyright 2017-2023
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. }
 unit blink.font_selection_types;
 

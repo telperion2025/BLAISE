@@ -1,7 +1,7 @@
 { base.containers.flat_tree - a set and a map that are sorted arrays. Ported
   from base/containers/flat_tree.h, flat_set.h and flat_map.h, Chromium
   150.0.7871.323. Copyright 2017 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Small and quick to look up. Inserting and erasing move all that comes after,
   so for more than some hundreds it is better to insert many at once.

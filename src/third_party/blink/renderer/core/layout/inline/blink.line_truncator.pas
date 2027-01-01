@@ -1,6 +1,6 @@
 { blink.line_truncator - an ellipsis in place of what has no room in a line: text-overflow, and the last line of
   line-clamp. After Chromium 150's third_party/blink/renderer/core/layout/inline/line_truncator.*. Copyright 2018 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - An ellipsis in the middle, which only the names of chosen files have, comes with the controls of forms. }

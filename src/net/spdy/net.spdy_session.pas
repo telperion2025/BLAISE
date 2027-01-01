@@ -3,7 +3,7 @@
   stream, it belongs.
   Ported from net/spdy/spdy_session.cc, spdy_stream.cc, spdy_http_stream.cc and
   spdy_http_utils.cc, Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors;
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   So that a fast sender does not drown a slow reader, each side says how many bytes the
   other may still send: for each stream, and for all together. That is the window, and

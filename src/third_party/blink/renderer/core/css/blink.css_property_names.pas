@@ -4,7 +4,7 @@
   css_unresolved_property.h, and a part of core/css/parser/
   css_property_parser.cc.
   Copyright 2017 The Chromium Authors, Copyright (C) 2004-2012 Apple Inc. All
-  rights reserved. Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  rights reserved. Pascal version copyright (c) 2026 Andrew Christison. BSD licence,
   see LICENSE and licences/blink-apple.txt.
 
   What is different here: there is no class for each property, but a table.

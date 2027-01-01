@@ -4,7 +4,7 @@
   text_resource_decoder_options.*, html_meta_charset_parser.* and the parts on
   meta elements of html_parser_idioms.*. Copyright (C) 1999 Lars Knoll,
   2003-2012 Apple Inc., 2005-2006 Alexey Proskuryakov, 2010-2025 Google Inc.
-  and The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  and The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   LGPL 2 or later and BSD licence, see licences/lgpl-2.txt and LICENSE.
 
   What is different here:

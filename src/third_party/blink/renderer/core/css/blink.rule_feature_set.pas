@@ -2,7 +2,7 @@
   With this, after a script has changed a class, only a few elements need a new style and not the whole page. After
   Chromium 150's third_party/blink/renderer/core/css/rule_feature_set.* and core/css/invalidation/.
   Copyright (C) 1999 Lars Knoll, 2003-2011 Apple Inc., 2012-2014 Google Inc., the Chromium Authors and others.
-  Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   Take the rule ".open > .menu + p". If the class "open" comes to an element or leaves it, the rule may now fit for
   something in that element, but never for anything outside. If "menu" does, it may fit for one of the siblings. And if

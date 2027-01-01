@@ -1,6 +1,6 @@
 { blink.text_painter - the letters of a line, with all that is drawn with them, and the marks of lists. After Chromium
   150's third_party/blink/renderer/core/paint/text_fragment_painter.cc, text_painter.cc and line_relative_rect.cc.
-  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is
   different here:
   - Of ::selection only the two colours count, not its lines and shadows. A rule for ::selection that fits an element
     further out counts only if none fits nearer to the text; Chromium lets the inner ones inherit from the outer ones.

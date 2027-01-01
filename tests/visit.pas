@@ -6,7 +6,7 @@
   VISIT_QUIET says how many seconds scripts may go on after the page has loaded. VISIT_FIRST and VISIT_SCRIPT are
   scripts that run in the page when it has loaded, and at the end; their values are told. FOLDER gets the
   picture of page N as N.raw (4 bytes for each pixel: blue, green, red and alpha), and its text as N.txt. One line for
-  each page says how it went. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  each page says how it went. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program visit;
 
 {$mode delphi}{$H+}

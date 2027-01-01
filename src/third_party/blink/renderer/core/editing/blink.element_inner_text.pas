@@ -1,6 +1,6 @@
 { blink.element_inner_text - the text of an element as it is seen. After Chromium 150's
   third_party/blink/renderer/core/editing/element_inner_text.cc. Copyright 2018 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.element_inner_text;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

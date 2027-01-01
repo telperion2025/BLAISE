@@ -3,7 +3,7 @@
   svg_mask}_painter.cc, scoped_svg_paint_state.cc and the painting of core/paint/clip_path_clipper.cc and
   core/layout/svg/layout_svg_resource_{clipper,masker,pattern}.cc. Copyright The Chromium Authors, Copyright (C) 2006
   Nikolas Zimmermann, Copyright (C) Research In Motion Limited 2009-2010 and others; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE, and LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
+  Andrew Christison. BSD licence, see LICENSE, and LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
   - No filters yet.
   - Nothing is kept: a pattern or a mask is drawn anew for each one that it is used by. }
 unit blink.svg_painter;

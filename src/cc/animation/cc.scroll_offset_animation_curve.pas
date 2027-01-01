@@ -1,7 +1,7 @@
 { cc.scroll_offset_animation_curve - how fast a page moves while it is scrolled: slowly at first, then faster, and slowly
   again at the end. After Chromium 150's cc/animation/scroll_offset_animation_curve.*,
   scroll_offset_animation_curve_factory.cc and the numbers for it in cc/base/features.cc. Copyright 2013-2025 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/chromium.txt.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/chromium.txt.
 
   When somebody turns the wheel again while the page still moves, it gets a new target. The curve then
     goes on as fast as

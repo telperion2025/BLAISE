@@ -3,7 +3,7 @@
   that say what to ask for and what to expect.
   Ported from the client's part of ssl/test/bssl_shim.cc and test_config.cc of
   BoringSSL. Copyright 2014 The BoringSSL Authors; Pascal version copyright (c) 2026
-  telperion2025. Apache License 2.0, see licences/apache-2.0.txt.
+  Andrew Christison. Apache License 2.0, see licences/apache-2.0.txt.
 
     tools/bogo.sh
 

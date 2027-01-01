@@ -5,7 +5,7 @@
   base/task/sequence_manager/sequence_manager_impl_unittest.cc,
   base/test/task_environment_unittest.cc and base/cancelable_callback_unittest.cc,
   Chromium 150.0.7871.323. Copyright 2016 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is not here:
   - From all of them: what needs other threads.

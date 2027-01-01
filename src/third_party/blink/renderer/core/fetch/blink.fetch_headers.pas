@@ -1,6 +1,6 @@
 { blink.fetch_headers - Headers: the names and values that go with a request or an answer. After
   core/fetch/headers.cc, fetch_header_list.cc and headers.idl of Blink, Chromium 150.0.7871.323. Copyright 2014 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.fetch_headers;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

@@ -4,7 +4,7 @@
   src/hb-ot-layout-common.hh, hb-ot-layout.hh, hb-ot-layout.cc,
   hb-ot-layout-gsubgpos.hh, OT/Layout/Common, OT/Layout/GDEF and hb-font.hh,
   which Chromium 150 has. Copyright 2007-2015 Red Hat, Inc., Google, Inc. and
-  others. Pascal version copyright (c) 2026 telperion2025. MIT licence, see
+  others. Pascal version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/harfbuzz.txt.
 
   What is different here:

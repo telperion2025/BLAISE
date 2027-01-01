@@ -1,6 +1,6 @@
 { v8.regexp_ast - the tree of a regular expression, and sets of characters. After Chromium 150's
   v8/src/regexp/regexp-ast.h, regexp-ast.cc, special-case.h and the part of regexp-compiler-tonode.cc about
-  CharacterRange. Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  CharacterRange. Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence,
   see licences/v8.txt.
 
   What is different here: with u or v an atom has whole characters, not halves of surrogate pairs, so nothing has to be

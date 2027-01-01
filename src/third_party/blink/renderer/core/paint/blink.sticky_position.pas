@@ -1,7 +1,7 @@
 { blink.sticky_position - how far a box with position: sticky is moved to stay within what can be seen. After Chromium
   150's third_party/blink/renderer/core/: page/scrolling/sticky_position_scrolling_constraints.* and
   layout/layout_box_model_object.cc. Copyright The Chromium Authors; 1999 Lars Knoll, Antti Koivisto, 2005-2010 Apple
-  Inc. and others. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is
+  Inc. and others. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is
   different here:
   - Pages are drawn as if nothing had been scrolled yet.
   - Both directions belong to the same box that scrolls, as in Chromium without SingleAxisScrollContainers. }

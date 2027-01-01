@@ -1,7 +1,7 @@
 { skia.matrix - a matrix of 3 by 3 that moves, scales, turns and projects points of a
   plane. After include/core/SkMatrix.h and src/core/SkMatrix.cpp of the Skia that is in
   Chromium 150. Copyright 2006 The Android Open Source Project. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - what kind a matrix is (`Kind`) is found when it is made, not when it is asked for;

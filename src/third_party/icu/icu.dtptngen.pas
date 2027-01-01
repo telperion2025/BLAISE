@@ -1,6 +1,6 @@
 { icu.dtptngen - finds the pattern for a date or a time, such as d. MMMM y, for those parts that somebody wants to see.
   After dtptngen.cpp and dtptngen_impl.h of ICU 78.3. Copyright (c) 2007 and later Unicode, Inc. and others. Pascal
-  version copyright (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  version copyright (c) 2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here:
   - A generator is only made for a language and then asked. Nobody adds patterns of their own.
   - What the original keeps in 52 lists by the first letter is one list here, which is in the same order. }

@@ -2,7 +2,7 @@
   getComputedStyle give. After Chromium 150's third_party/blink/renderer/core/css/css_style_declaration.*,
   abstract_property_set_css_style_declaration.*, inline_css_style_declaration.* and
   style_rule_css_style_declaration.*. Copyright (C) 2004-2012 Apple Inc., 2006 Samuel Weinig, 2011 Research In Motion
-  Limited. Pascal version copyright (c) 2026 telperion2025. GNU LGPL 2 or later, see LICENSES.
+  Limited. Pascal version copyright (c) 2026 Andrew Christison. GNU LGPL 2 or later, see LICENSES.
 
   What is different here:
   - The attribute style is always written at once. The declarations of an element are read from it again if somebody

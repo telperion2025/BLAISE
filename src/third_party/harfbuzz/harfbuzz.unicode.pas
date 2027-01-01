@@ -1,7 +1,7 @@
 { harfbuzz.unicode - what HarfBuzz has to know about characters. After HarfBuzz
   d639197ed529's src/hb-unicode.hh, hb-unicode.cc, hb-common.cc and hb-icu.cc,
   which Chromium 150 has. Copyright 2009-2015 Red Hat, Inc., Google, Inc. and
-  others. Pascal version copyright (c) 2026 telperion2025. MIT licence, see
+  others. Pascal version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/harfbuzz.txt.
 
   What is different here:

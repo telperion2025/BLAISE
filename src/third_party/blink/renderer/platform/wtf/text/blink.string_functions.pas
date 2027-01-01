@@ -3,7 +3,7 @@
   string_impl.h, string_view.h and core/html/parser/html_parser_idioms.h of
   Blink, Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, 2005-2013
   Apple Inc. and 2010 Google Inc.; Pascal version copyright (c) 2026
-  telperion2025. GNU LGPL 2 or later, see licences/lgpl-2.txt.
+  Andrew Christison. GNU LGPL 2 or later, see licences/lgpl-2.txt.
 
   Positions in a string are counted from 1, as Pascal does. }
 unit blink.string_functions;

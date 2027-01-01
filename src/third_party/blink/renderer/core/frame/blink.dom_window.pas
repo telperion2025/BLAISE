@@ -2,7 +2,7 @@
   what was before, timers, messages, writing into the page. After Chromium 150's
   third_party/blink/renderer/core/frame/local_dom_window.*, dom_window.*, location.*, history.*, navigator.*, screen.*,
   dom_timer.*, core/dom/document.*, core/timing/performance.* and scripted_animation_controller.*. Copyright 2006-2010
-  Apple Inc., 2008 Nokia, 2009-2012 Google Inc., The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  Apple Inc., 2008 Nokia, 2009-2012 Google Inc., The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:

@@ -1,7 +1,7 @@
 { blink.layout_unit - 64ths of a pixel, in which boxes are laid out. After
   Chromium 150's third_party/blink/renderer/platform/geometry/layout_unit.h.
   Copyright (c) 2012, Google Inc. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Only LayoutUnit itself is here. TextRunLayoutUnit and InlineLayoutUnit, of

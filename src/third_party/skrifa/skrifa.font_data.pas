@@ -1,7 +1,7 @@
 { skrifa.font_data - reads the numbers in a font file, which stand there with the
   high byte first. After read-fonts 0.39.2's src/font_data.rs and font-types
   0.11.3's src/fixed.rs, which Chromium 150 has. Copyright 2022-2025 the
-  Fontations project. Pascal version copyright (c) 2026 telperion2025. MIT
+  Fontations project. Pascal version copyright (c) 2026 Andrew Christison. MIT
   licence, see licences/fontations.txt.
 
   What is different here:

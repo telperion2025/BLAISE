@@ -3,7 +3,7 @@
   performance.*, performance_user_timing.*, performance_entry.*, performance_mark.*, performance_measure.*,
   performance_observer.*, performance_observer_entry_list.*, performance_timing.* and performance_navigation_timing.*.
   Copyright (C) 2010, 2012 Google Inc., (C) 2012 Intel Inc. and 2015-2026 The Chromium Authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: there are only the entries mark, measure and navigation, and supportedEntryTypes says so. The
   clock of a page starts when its answer is there and not when somebody asks for it, so all times of the network are 0.
   What the page has loaded besides is not recorded. }

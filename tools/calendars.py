@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """Writes src/third_party/icu_calendar/icu_calendar_data.inc: the years of the Chinese, the Korean and the Umm al-Qura
 calendar that icu_calendar has tables of.
 

@@ -1,7 +1,7 @@
 { length_unittest - after Chromium 150's third_party/blink/renderer/
   platform/geometry/length_test.cc,
   calculation_expression_node_test.cc and math_functions_test.cc. Copyright 2014 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   Added: FmodIsExact, Degrees and SizingKeywords. }

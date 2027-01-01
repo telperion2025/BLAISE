@@ -1,7 +1,7 @@
 { blink.text_direction - which way text runs, and which way a text says that it
   runs. After Chromium 150's third_party/blink/renderer/platform/text/
   text_direction.h and bidi_paragraph.*. Copyright 2013-2024 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE. }
 unit blink.text_direction;
 

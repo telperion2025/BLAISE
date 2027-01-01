@@ -1,6 +1,6 @@
 { blink.event_loop - tasks of a page: what is done next, and what after some time. In place of Chromium 150's
   third_party/blink/renderer/platform/scheduler. Copyright 2017 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: one queue for everything on one thread. Tasks of the same time run in the order in which they
   were posted. For tests the clock can jump to the next task in place of waiting. }

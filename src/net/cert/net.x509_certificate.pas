@@ -2,7 +2,7 @@
   a host, and how they are written as text.
   Ported from parts of net/cert/x509_certificate.cc, and bssl's pki/pem.cc,
   Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: the certificate itself is TParsedCertificate of
   BoringSSL's part; there is no second class around it. }

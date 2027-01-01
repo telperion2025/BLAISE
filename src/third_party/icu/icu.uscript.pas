@@ -1,7 +1,7 @@
 { icu.uscript - in which scripts characters are used. After uscript.h of ICU
   78.3; the tables are made by tools/icutables.pas and are not ICU's own.
   Copyright (c) 1991 and later Unicode, Inc.; Pascal version copyright (c) 2026
-  telperion2025. Unicode licence, see THIRD-PARTY.md. }
+  Andrew Christison. Unicode licence, see THIRD-PARTY.md. }
 unit icu.uscript;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

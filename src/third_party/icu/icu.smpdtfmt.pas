@@ -1,6 +1,6 @@
 { icu.smpdtfmt - writes dates and times by a pattern such as EEEE, d. MMMM y, in the words and with the digits of a
   language. After smpdtfmt.cpp and datefmt.cpp of ICU 78.3. Copyright (c) 1997 and later Unicode, Inc. and others.
-  Pascal version copyright (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here:
   - Dates are only written, never read.
   - Hebrew numerals, which the long Hebrew dates should have, do not work in Chromium: a Hebrew date turns into eight

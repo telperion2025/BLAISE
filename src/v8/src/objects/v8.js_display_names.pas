@@ -1,7 +1,7 @@
 { v8.js_display_names - Intl.DisplayNames: names of languages, countries, scripts, currencies, calendars and
   the parts of
   a date. After Chromium 150's v8/src/objects/js-display-names.cc. Copyright 2019 the V8 project authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.js_display_names;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}

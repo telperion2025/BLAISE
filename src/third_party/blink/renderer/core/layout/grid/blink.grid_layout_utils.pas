@@ -1,7 +1,7 @@
 { blink.grid_layout_utils - small parts of the layout of grids: where tracks are, how often they are repeated, and the
   baselines of items. After Chromium 150's third_party/blink/renderer/core/layout/grid/grid_layout_utils.* and
   grid_baseline_accumulator.h, and AlignmentOffset of core/layout/layout_utils.cc. Copyright 2025-2026 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Tracks in repeat(auto-fill) and repeat(auto-fit) always have a size of their own: only grid-lanes allow others. }

@@ -1,6 +1,6 @@
 { blink.core_initializer - makes scripts and pages ready, once. After Chromium 150's
   third_party/blink/renderer/core/core_initializer.*. Copyright 2008, 2012 Google Inc., The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.core_initializer;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

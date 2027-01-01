@@ -1,6 +1,6 @@
 { ui.keycode_converter - what the keys of a keyboard are called, from the numbers that systems have for them. After
   Chromium 150's ui/events/keycodes/dom/keycode_converter.cc, keysym_to_unicode.cc and keyboard_code_conversion_xkb.cc.
-  Copyright 2014 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2014 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Two things are to be told apart. The code says where a key is: KeyQ is the first one above KeyA, whatever is printed
   on it. The key says what it means, with the layout that somebody has chosen: q in Berlin and a in Paris.

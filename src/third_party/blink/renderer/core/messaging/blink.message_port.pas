@@ -1,6 +1,6 @@
 { blink.message_port - messages between windows, and channels that carry them. After Chromium 150's
   third_party/blink/renderer/core/messaging, core/events/message_event.* and LocalDOMWindow::postMessage. Copyright
-  2008 Apple Inc., 2010 Google Inc., The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  2008 Apple Inc., 2010 Google Inc., The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. }
 unit blink.message_port;
 

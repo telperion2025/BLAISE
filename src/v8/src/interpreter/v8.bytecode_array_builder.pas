@@ -1,6 +1,6 @@
 { v8.bytecode_array_builder - writes one bytecode after the other, with the registers and constants that they need.
   After Chromium 150's v8/src/interpreter/bytecode-array-builder.*, bytecode-label.*, interpreter-intrinsics.*.
-  Copyright 2015 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2015 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt.
   What is different here: Emit writes any bytecode that needs nothing else. The original has a method for each. }
 unit v8.bytecode_array_builder;

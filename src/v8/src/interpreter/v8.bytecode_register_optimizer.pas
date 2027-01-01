@@ -1,7 +1,7 @@
 { v8.bytecode_register_optimizer - registers for values that are needed for a while, and leaving out copies between
   registers that nobody would notice. After Chromium 150's v8/src/interpreter/bytecode-register-allocator.h and
   bytecode-register-optimizer.*. Copyright 2015, 2016 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
 
   Registers that hold the same value are a set. One is materialized if the value is really in it, and the copy to the
   others is only written when it is needed. }

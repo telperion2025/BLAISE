@@ -1,7 +1,7 @@
 { base.strings.string_util - ported from base/strings/string_util.h and .cc,
   string_util_constants.cc and string_util_impl_helpers.h, Chromium
   150.0.7871.323. Copyright 2013 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - What the original writes once for all kinds of character is in

@@ -1,7 +1,7 @@
 { filters_unittest - after Chromium 150's cc/paint/filter_operations_unittest.cc and
   third_party/blink/renderer/platform/graphics/filters/fe_composite_test.cc, with tests of our own for what goes
   through a filter and for what is seen behind a layer. Copyright 2013, 2016 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: all with MapRectReverse and with a matrix, which are not needed here, offsets, zoom and brightness that
   saturates, which no web page asks for, SaveAndRestore and ToString, and Blend..., which is for animations.

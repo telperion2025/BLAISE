@@ -1,7 +1,7 @@
 { blink.canvas_style - what lines and areas of a canvas are drawn with: a colour, a gradient or a pattern. After
   modules/canvas/canvas2d/canvas_style.*, canvas_gradient.*, canvas_pattern.*, their .idl files and
   v8_canvas_style.* of Blink, Chromium 150.0.7871.323. Copyright (C) 2006, 2007, 2008 Apple Inc. and others, see
-  licences/blink-apple.txt. Pascal version copyright (c) 2026 telperion2025.
+  licences/blink-apple.txt. Pascal version copyright (c) 2026 Andrew Christison.
   What is different here: nothing that matters. }
 unit blink.canvas_style;
 

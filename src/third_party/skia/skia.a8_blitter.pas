@@ -1,6 +1,6 @@
 { skia.a8_blitter - draws how much of each pixel is covered, one byte for each. After
   src/core/SkBlitter_A8.cpp of the Skia that is in Chromium 150. Copyright 2006 The Android
-  Open Source Project. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Open Source Project. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/skia.txt.
 
   What is different here: only what covers all of a pixel is drawn, not what shines through. }

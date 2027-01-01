@@ -1,7 +1,7 @@
 { skia.draw - draws shapes on pixels. After src/core/SkDraw.cpp, SkDraw.h, SkDrawProcs.h and
   SkPathUtils.cpp and SkBlitter::Choose of the Skia that is in Chromium 150. Copyright 2006
   The Android Open Source Project; 2011-2025 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/skia.txt. }
+  Andrew Christison. BSD licence, see licences/skia.txt. }
 unit skia.draw;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}

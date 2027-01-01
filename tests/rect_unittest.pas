@@ -1,5 +1,5 @@
 { rect_unittest - after Chromium 150's ui/gfx/geometry/rect_unittest.cc and rect_f_unittest.cc. Copyright 2012 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   Here only: MaximumCoveredRect. }
 unit rect_unittest;
 

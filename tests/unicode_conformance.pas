@@ -1,7 +1,7 @@
 { unicode_conformance - runs the test files that Unicode itself has for text from
   right to left, and for where characters, words, lines and sentences end:
   unicode_conformance folder. tests/unicode.sh fetches the files and starts it.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program unicode_conformance;
 
 {$mode delphi}{$H+}{$scopedenums on}

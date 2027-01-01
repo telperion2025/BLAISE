@@ -1,7 +1,7 @@
 { blink.style_image - a picture named in a style sheet: how large it is, and the picture itself. After Chromium 150's
   third_party/blink/renderer/core/style/style_image.h, style_fetched_image.cc and style_generated_image.cc.
   Copyright (C) 1999 Lars Knoll and others, 2003, 2005, 2006, 2007, 2008 Apple Inc., The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
+  version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
   - It is looked up from the value again for each drawing.
   - Not here yet: -webkit-cross-fade(). }
 unit blink.style_image;

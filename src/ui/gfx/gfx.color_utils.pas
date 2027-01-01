@@ -1,5 +1,5 @@
 { gfx.color_utils - how well two colours can be told apart. After Chromium 150's ui/gfx/color_utils.h and .cc.
-  Copyright 2012 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2012 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: only what controls need to draw a colour that the page wants for them. }
 unit gfx.color_utils;
 

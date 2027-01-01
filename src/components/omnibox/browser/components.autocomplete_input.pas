@@ -1,6 +1,6 @@
 { components.autocomplete_input - what somebody means who has written something into the line with the address. After
   Chromium 150's components/omnibox/browser/autocomplete_input.cc and components/url_formatter/url_fixer.cc. Copyright
-  2012 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2012 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: it is an address or it is not; nothing is suggested, and there is no list of what was typed
   before. All else is searched for with the search engine in SearchAddress. }

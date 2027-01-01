@@ -4,7 +4,7 @@
   lib/common/entropy_common.c, fse_decompress.c, xxhash.h and
   doc/educational_decoder/zstd_decompress.c of Zstandard, commit 5233c58e, which Chromium
   150.0.7871.323 has. Copyright (c) Meta Platforms, Inc. and affiliates. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/zstd.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/zstd.txt.
 
   Packed content is a row of blocks of at most 128 KB. A block has two parts: literals, which
   are bytes that are new, and sequences, each of which says: take so many literals, then

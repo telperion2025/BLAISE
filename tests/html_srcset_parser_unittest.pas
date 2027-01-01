@@ -1,7 +1,7 @@
 { html_srcset_parser_unittest - after Chromium 150's
   third_party/blink/renderer/core/html/parser/html_srcset_parser_test.cc and
   core/css/parser/sizes_attribute_parser_test.cc. Copyright 2013-2025 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out are the tests of features that are switched off, and of sizes="auto" for pictures that are loaded late. }
 unit html_srcset_parser_unittest;

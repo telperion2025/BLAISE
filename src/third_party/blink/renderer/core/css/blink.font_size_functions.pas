@@ -1,7 +1,7 @@
 { blink.font_size_functions - what font-size-adjust makes of the size of a font.
   After Chromium 150's third_party/blink/renderer/core/css/
   font_size_functions.*. Copyright 2014-2025 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - The sizes of the words of font-size are in blink.style_resolver_state. }

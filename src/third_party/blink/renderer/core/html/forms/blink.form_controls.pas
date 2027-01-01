@@ -6,7 +6,7 @@
   html_meter_element.*, html_progress_element.* and core/html/custom/ element_internals.*, custom_state_set.*. Copyright
   (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2000 Simon Hausmann, 2001 Dirk Mueller, 2004-2012 Apple Inc., 2006 Alexey
   Proskuryakov, 2007 Samuel Weinig, 2010-2019 Google Inc. and The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.form_controls;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$minfpconstprec 64}{$modeswitch nestedprocvars}

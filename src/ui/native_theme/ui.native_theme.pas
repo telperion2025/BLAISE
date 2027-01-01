@@ -1,6 +1,6 @@
 { ui.native_theme - how buttons, fields and other controls look. After Chromium 150's ui/native_theme/native_theme.cc,
   native_theme_base.cc and native_theme_aura.cc, with the colours of ui/color/color_provider_utils.cc. Copyright 2010
-  and 2022 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  and 2022 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here:
   - there is one look, that of Linux, and no class for others to change it;
   - nothing is pointed at or pressed yet, and no field was filled in by the browser;

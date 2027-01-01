@@ -1,7 +1,7 @@
 { blink.selection - what somebody has marked in a page: with the mouse, with the keys or by a script. After Chromium
   150's third_party/blink/renderer/core/editing/dom_selection.cc, frame_selection.cc, selection_controller.cc,
   selection_modifier.cc and visible_units_word.cc. Copyright (C) 2004-2012 Apple Inc., 2012-2020 Google Inc. Pascal
-  version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   Every window has one selection. It is a Range, and which of its two ends moves: that end is called the focus, and the
   other one the anchor. A text field has one of its own, which TTextControl keeps as two numbers; the mouse works on

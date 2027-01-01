@@ -2,7 +2,7 @@
   texts of characters of all classes are laid out, and what comes out must have
   the CRC that ICU 78.3 itself gives. Unicode's own test files are run by
   tests/unicode.sh.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit icu_ubidi_unittest;
 
 {$mode delphi}{$H+}{$scopedenums on}

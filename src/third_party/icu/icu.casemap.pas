@@ -1,6 +1,6 @@
 { icu.casemap - upper and lower case of texts. Pascal version of casemap.h,
   edits.h and ustrcase.cpp of ICU 78.3. Copyright (c) 1991 and later Unicode,
-  Inc.; Pascal version copyright (c) 2026 telperion2025. Unicode licence, see
+  Inc.; Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see
   THIRD-PARTY.md.
 
   What is different here: the result is a string of its own, not a buffer of

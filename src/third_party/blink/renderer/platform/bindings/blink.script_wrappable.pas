@@ -1,6 +1,6 @@
 { blink.script_wrappable - objects that scripts can have. After platform/bindings/script_wrappable.h and
   dom_data_store.h of Blink, Chromium 150.0.7871.323. Copyright 2014 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
   Such an object has at most one object of a script that stands for it, its wrapper. That is made when a script first
   sees it, and from then on both are there for as long as something needs one of them.
   What is different here: the wrapper does not have the address of the object, but its number in a table. }

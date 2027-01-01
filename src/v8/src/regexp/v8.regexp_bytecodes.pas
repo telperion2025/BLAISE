@@ -1,5 +1,5 @@
 { v8.regexp_bytecodes - what a compiled regular expression consists of. In place of Chromium 150's
-  v8/src/regexp/regexp-bytecodes.h. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  v8/src/regexp/regexp-bytecodes.h. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt.
 
   These are not V8's bytecodes. V8 first makes a graph and from it bytecode that is near to machine code, which is of

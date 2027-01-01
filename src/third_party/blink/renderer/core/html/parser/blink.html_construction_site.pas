@@ -1,7 +1,7 @@
 { blink.html_construction_site - puts what the tree builder makes of a page into
   the document. Ported from core/html/parser/html_construction_site.h, .cc of
   Blink, Chromium 150.0.7871.323. Copyright (C) 2010 Google, Inc., 2011, 2014
-  Apple Inc.; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Apple Inc.; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/blink-apple.txt.
 
   What is different here:

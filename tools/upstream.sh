@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 # upstream.sh - fetch files of the pinned Chromium, to port from or to look
 # something up:  tools/upstream.sh base/memory/scoped_refptr.h ...
 # Those of V8 begin with v8/, those of BoringSSL with

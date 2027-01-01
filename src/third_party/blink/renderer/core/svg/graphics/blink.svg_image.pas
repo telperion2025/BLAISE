@@ -1,7 +1,7 @@
 { blink.svg_image - a file of SVG as a picture: how large it is, and drawing it at any size. After Chromium 150's
   third_party/blink/renderer/core/svg/graphics/: svg_image.cc, svg_image_for_container.cc and
   isolated_svg_document_host.cc. Copyright (C) 2006 Eric Seidel, Copyright (C) 2008, 2009 Apple Inc., Copyright (C)
-  Research In Motion Limited 2011, 2012; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Research In Motion Limited 2011, 2012; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/blink-apple.txt.
   What is different here:
   - It is laid out anew for each size, and kept as a list of what to draw.

@@ -1,6 +1,6 @@
 { v8.string_ - strings. After Chromium 150's v8/src/objects/string.*, string-table.*, string-comparator.* and
   v8/src/strings/string-builder.*, string-search.h. Copyright 2012 the V8 project authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see licences/v8.txt.
+  2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: the hash is another one. A TStringBuilder writes into a string that is too long at first and
   is made shorter in the end, as a cell of the heap may have a rest. }
 unit v8.string_;

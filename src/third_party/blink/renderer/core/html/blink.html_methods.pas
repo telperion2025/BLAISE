@@ -6,7 +6,7 @@
   html_base_element.*, html_title_element.*, html_map_element.*, html_marquee_element.* and core/dom/
   dom_url_utils.*. Copyright (C) 1997 Martin Jones, 1998 Waldo Bastian, 1999 Lars Knoll, 1999 Antti Koivisto, 2000 Simon
   Hausmann, 2003-2011 Apple Inc., 2012 Motorola Mobility and The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here: the address of a link is parsed when somebody asks for it. ping and download do nothing. }
 unit blink.html_methods;

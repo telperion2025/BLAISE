@@ -1,6 +1,6 @@
 { libm_unittest - compares libm.singles with the GNU C library, 20,000 numbers for
   each function, all of which have to be the same to the last bit. What that library
-  gives comes from tools/libm.py. Copyright (c) 2026 telperion2025. BSD licence, see
+  gives comes from tools/libm.py. Copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE. }
 unit libm_unittest;
 

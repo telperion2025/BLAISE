@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/style/style_*_transform_operation.h and
   third_party/blink/renderer/platform/transforms/*_operation.cc. Copyright (C) 1999-2011 Lars Knoll, Antti Koivisto,
   Dirk Mueller, Apple Inc., Torch Mobile Inc., Google Inc. and others; Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
   - The matrix is made from the CSS value at once; there are no operations in between, since nothing is animated.
   - offset-path and what goes with it isn't here yet. }
 unit blink.style_transform;

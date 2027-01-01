@@ -2,7 +2,7 @@
   pieces with their length in front, and DER, the way that certificates are
   written. After include/openssl/bytestring.h, crypto/bytestring/cbs.cc and
   cbb.cc of BoringSSL at the commit in versions.sh. Copyright 2014 The BoringSSL
-  Authors; Pascal version copyright (c) 2026 telperion2025. Apache License 2.0,
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. Apache License 2.0,
   see licences/apache-2.0.txt.
 
   A TCBS is some bytes that are still to be read; it does not own them. Whatever

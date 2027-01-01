@@ -2,7 +2,7 @@
   them, as the tables GSUB and GPOS of its font say. After HarfBuzz
   d639197ed529's src/hb-ot-layout-gsubgpos.hh, hb-ot-layout.cc, OT/Layout/GSUB
   and OT/Layout/GPOS, which Chromium 150 has. Copyright 2007-2015 Red Hat, Inc.,
-  Google, Inc. and others. Pascal version copyright (c) 2026 telperion2025. MIT
+  Google, Inc. and others. Pascal version copyright (c) 2026 Andrew Christison. MIT
   licence, see licences/harfbuzz.txt.
 
   What is different here:

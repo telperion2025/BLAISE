@@ -3,7 +3,7 @@
   After crypto/fipsmodule/sha/sha1.cc.inc, sha256.cc.inc, sha512.cc.inc and
   crypto/fipsmodule/digest/ of BoringSSL at the commit in versions.sh. Copyright
   1995-2016 The OpenSSL Project Authors; Pascal version copyright (c) 2026
-  telperion2025. Apache License 2.0, see licences/apache-2.0.txt.
+  Andrew Christison. Apache License 2.0, see licences/apache-2.0.txt.
 
     EVP_DigestInit(C, TEVP_MD.sha256);
     EVP_DigestUpdate(C, P, Len);       as often as there is more

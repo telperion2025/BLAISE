@@ -2,7 +2,7 @@
   the scale ("hairlines"), rectangles that need no path, and the frames round them. After
   src/core/SkScan_Hairline.cpp, SkScan_Antihair.cpp and SkScan.cpp of the Skia that is in
   Chromium 150. Copyright 2006, 2011 The Android Open Source Project. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - the clip is one rectangle, or nil when nothing can be outside of it. What a clip of

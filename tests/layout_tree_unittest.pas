@@ -2,7 +2,7 @@
   blink.counters_attachment_context. After Chromium 150's third_party/blink/renderer/core/dom/text_test.cc,
   dom/first_letter_pseudo_element_test.cc, layout/layout_inline_test.cc, layout/layout_object_test.cc,
   layout/layout_text_test.cc, layout/layout_block_flow_test.cc and layout/list/list_marker_test.cc. Copyright 2014-2025
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Those named LayoutTreeTest and CountersTest are our own: what is in them is what Chromium's rules for anonymous boxes
   and counters give. Left out is what changes a page that has been laid out, and what asks for places. }

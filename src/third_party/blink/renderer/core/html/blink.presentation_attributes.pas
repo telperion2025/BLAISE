@@ -14,7 +14,7 @@
   Software Foundation; either version 2 of the License, or (at your option) any
   later version. It comes without any warranty. See licences/LGPL-2.txt.
 
-  Pascal version copyright (c) 2026 telperion2025, under the same licence.
+  Pascal version copyright (c) 2026 Andrew Christison, under the same licence.
 
   What is different here:
   - All elements are together, and what an element says is worked out from its

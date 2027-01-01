@@ -1,7 +1,7 @@
 { blaise.processes - starts page processes on Windows, and takes their rights away. There is one unit of this name for
   each system. After Chromium 150's sandbox/win/src/restricted_token_utils.cc, job.cc, target_process.cc,
   target_services.cc and process_mitigations.cc, and sandbox/policy/win/sandbox_win.cc. Copyright 2006-2012 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   How the rights go: whatever a process does, Windows looks at its token, a list of who it is. A page process gets one
   in which all of that only counts where something is forbidden, and which has to pass a second test besides as

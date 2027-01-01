@@ -1,6 +1,6 @@
 { blink.nine_piece_image_grid - how border-image cuts a picture into nine pieces, and where each of them goes. After
   Chromium 150's third_party/blink/renderer/core/paint/nine_piece_image_grid.h, .cc.
-  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.nine_piece_image_grid;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

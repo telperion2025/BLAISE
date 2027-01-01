@@ -1,6 +1,6 @@
 { css_tokenizer_unittest - after Chromium 150's third_party/blink/renderer/core/
   css/parser/css_tokenizer_test.cc. Copyright 2014-2016 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit css_tokenizer_unittest;
 
 {$mode delphi}{$H+}

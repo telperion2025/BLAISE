@@ -2,7 +2,7 @@
   ICU's own tests: the 256 bytes of each character set must give what
   TextDecoder gives in Chromium 150. The way from Unicode has its tests in
   url_canon_icu_unittest.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit icu_ucnv_unittest;
 
 {$mode delphi}{$H+}

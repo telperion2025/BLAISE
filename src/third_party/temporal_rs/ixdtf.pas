@@ -1,5 +1,5 @@
 { ixdtf - dates, times, time zones and durations as RFC 9557 and ISO 8601 write them. After the Rust crate ixdtf 0.6.5's
-  parsers and records. Copyright (c) the ICU4X authors. Pascal version copyright (c) 2026 telperion2025. Unicode
+  parsers and records. Copyright (c) the ICU4X authors. Pascal version copyright (c) 2026 Andrew Christison. Unicode
     licence,
   see THIRD-PARTY.md.
   What is different here: the text is Latin-1, in which characters that are not ASCII are never right, and annotations

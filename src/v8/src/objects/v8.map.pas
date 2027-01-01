@@ -1,6 +1,6 @@
 { v8.map - what objects have in common: which properties there are and where, the prototype and the type. After Chromium
   150's v8/src/objects/map.*, descriptor-array.*, transitions.*, lookup-cache.* and map-updater.*. Copyright 2012 the V8
-  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here:
   - All properties are in fields of the object, also pairs of functions. In a map there are only those AccessorInfo that
     built-in objects have for something of their own. So all objects that are built in the same way share a map.

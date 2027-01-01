@@ -1,7 +1,7 @@
 { base.observer_list - a list of objects that want to be told of something, and
   that may come and go while it is told. Ported from base/observer_list.h,
   Chromium 150.0.7871.323. Copyright 2011 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Whoever is removed is not told any more, whoever is added is told at the end,
   and the list itself may be freed meanwhile:

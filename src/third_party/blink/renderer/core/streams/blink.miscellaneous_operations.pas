@@ -1,7 +1,7 @@
 { blink.miscellaneous_operations - what all kinds of streams need: waiting for promises, calling the functions of a
   script that stand behind a stream, sizes of chunks, and a queue. After core/streams/miscellaneous_operations.cc,
   stream_algorithms.h and queue_with_sizes.cc of Blink, Chromium 150.0.7871.323. Copyright 2019 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The rules for streams are in the Streams standard, https://streams.spec.whatwg.org/. It describes them as JavaScript
   that works with promises. Here the same steps are methods. Where the standard says "upon fulfillment of a promise", a

@@ -2,7 +2,7 @@
   And the filling of paths, rectangles and lines within it. After src/core/SkRasterClip.* and
   the parts of src/core/SkScan*.cpp that take a SkRasterClip, of the Skia that is in Chromium
   150. Copyright 2006, 2010 The Android Open Source Project. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/skia.txt.
+  Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - only what rectangles cut out of rectangles is kept as a region. What other forms leave of whole

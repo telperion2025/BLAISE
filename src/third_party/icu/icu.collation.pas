@@ -1,7 +1,7 @@
 { icu.collation - which of two texts comes first, in the order of a language. After ICU 78.3's collation.h,
   collationdata.*, collationdatareader.cpp, collationiterator.*, collationcompare.cpp, collationsettings.*,
   rulebasedcollator.cpp, ucol_res.cpp and ucharstrie.cpp in source/i18n and source/common. Copyright (C) 2016 and later:
-  Unicode, Inc. and others. Pascal version copyright (c) 2026 telperion2025. Unicode License v3, see
+  Unicode, Inc. and others. Pascal version copyright (c) 2026 Andrew Christison. Unicode License v3, see
   licences/icu.txt.
 
   How it works: every character has one or more collation elements. An element has 64 bits: 32 for the letter (the

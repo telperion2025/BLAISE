@@ -2,7 +2,7 @@
   change, and where everything is. After Chromium 150's third_party/blink/renderer/core/: dom/document.cc
   (UpdateStyleAndLayout), layout/layout_object.cc (quads), paint/paint_layer.cc (hit tests) and
   scroll/scrollable_area.cc. Copyright 1998-2013 Lars Knoll, Dirk Mueller, David Hyatt, Apple Inc., Google Inc. and
-  others; The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  others; The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see
   licences/lgpl-2.txt. What is different here:
   - After a change the styles are worked out again that it can have reached, and all blocks are laid out again that
     something has changed in. The others keep their boxes and their layout: see blink.layout_tree_builder.

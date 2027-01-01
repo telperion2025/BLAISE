@@ -1,6 +1,6 @@
 { base64_unittest - ported from base/base64_unittest.cc, Chromium 150.0.7871.323.
   The names are the original's. Copyright 2011 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: of Overflow, that more than MODP_B64_MAX_INPUT_LEN ends the
   program, as it would end this one too. }

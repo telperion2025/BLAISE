@@ -6,7 +6,7 @@
   css_unset_value.h, css_revert_value.h, css_revert_layer_value.h and
   css_value_pool.h.
   (C) 1999-2003 Lars Knoll, (C) 2004-2012 Apple Inc., Copyright (c) 2011, 2012,
-  2015 Google Inc. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or
+  2015 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or
   later, see licences/lgpl-2.txt.
 
   What is different here:

@@ -1,6 +1,6 @@
 { blink.image_bitmap - a picture that is ready to be drawn. After core/imagebitmap/image_bitmap.h, .cc and
   image_bitmap.idl of Blink, Chromium 150.0.7871.323. Copyright 2014 The Chromium Authors; Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: how one is made is in blink.image_bitmap_factories. }
 unit blink.image_bitmap;
 

@@ -3,7 +3,7 @@
   paint/box_reflection_utils.cc, layout/svg/svg_resources.cc, style/filter_operations.cc and
   paint/paint_layer.cc, and platform/graphics/: box_reflection.cc and filters/paint_filter_builder.cc.
   Copyright The Chromium Authors; Copyright (C) 1998-1999 Netscape Communications Corporation, 2003-2015 Apple Inc.,
-  2011-2013 Google Inc. and others; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  2011-2013 Google Inc. and others; Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see
   licences/lgpl-2.txt, and BSD licence, see LICENSE and licences/blink-apple.txt. What is different here:
   - The filters are read from the style each time.
   - No canvas, so there are no filters for one. }

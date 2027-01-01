@@ -1,6 +1,6 @@
 { bytecode_array_writer_unittest - after Chromium 150's
   v8/test/unittests/interpreter/bytecode-array-writer-unittest.cc. Copyright 2015 the V8 project authors. FarJump is
-  written for BLAISE. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  written for BLAISE. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit bytecode_array_writer_unittest;
 
 {$mode delphi}{$H+}{$scopedenums on}

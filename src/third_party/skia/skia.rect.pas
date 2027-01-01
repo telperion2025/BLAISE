@@ -3,7 +3,7 @@
   After include/core/SkPoint.h, SkRect.h, include/private/base/SkFixed.h,
   SkFloatingPoint.h, SkMath.h, src/core/SkPoint.cpp, SkRect.cpp and SkFDot6.h of the
   Skia that is in Chromium 150. Copyright 2006 The Android Open Source Project,
-  Copyright 2006 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD
+  Copyright 2006 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/skia.txt.
 
   What is different here:

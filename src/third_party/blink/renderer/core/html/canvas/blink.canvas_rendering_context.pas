@@ -1,7 +1,7 @@
 { blink.canvas_rendering_context - what can draw on a canvas: getContext finds it by its name. After
   core/html/canvas/canvas_rendering_context_factory.h and parts of html_canvas_element.cc and offscreen_canvas.cc of
   Blink, Chromium 150.0.7871.323. Copyright (C) 2006, 2007 Apple Inc., 2015 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: WebGL and WebGPU are not there. }
 unit blink.canvas_rendering_context;
 
