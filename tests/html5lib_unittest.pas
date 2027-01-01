@@ -256,8 +256,10 @@ const
     'ol', 'p', 'select', 'span', 'strong', 'ul', 'ul', 'h1', 'h3', 'section', 'em', 'time', 'header', 'table', 'u',
     'font',
     'aside');
-  kAttributes: array[0..23] of UnicodeString = ('', '', '', '', ' class="a b"', ' id=x', ' hidden', ' value="a&amp;b"',
+  kAttributes: array[0..27] of UnicodeString = ('', '', '', '', ' class="a b"', ' id=x', ' hidden', ' value="a&amp;b"',
     ' href="?a=1&b=2"', ' title="&copy=&copy;"', ' data-x-1=''y"z''', ' A=1 b=2', ' a a', ' onclick="x"', ' is="x"',
+    ' contenteditable="true"', ' aria-activedescendant=a1', ' data-a-name-of-thirty-nine-characters-x="1"',
+    ' data-a-name-that-is-longer-than-forty-characters="1"',
     ' x="1"y="2"', ' / ', '/', ' x = "1" ', ' x=', ' x="', ' x:y=1', ' x="a'#13#10'b"', ' style="color: red"');
 
   function Pick(const From: array of UnicodeString): UnicodeString;

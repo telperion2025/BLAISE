@@ -399,8 +399,11 @@ end;
 function AttributeName(Name: PWideChar; Len: SizeInt): TQualifiedName;
 var Code: LongWord; I: SizeInt; Place: ^TQualifiedName;
 begin
-  Code := Len;
-  for I := 0 to Len - 1 do Code := Code * 5 + Ord(Name[I]);
+  { long names run over the 32 bits, which does no harm to a hash }
+  {$push}{$Q-}{$R-}
+  Code := LongWord(Len);
+  for I := 0 to Len - 1 do Code := LongWord(Code * 5 + Ord(Name[I]));
+  {$pop}
   Place := @NamePlaces[(Code xor (Code shr 8)) and (kNamePlaces - 1)];
   if not Place^.IsNull and (Place^.LocalName.Length = Len) and
     (CompareWord(Pointer(Place^.LocalName.Text)^, Name^, Len) = 0) then Exit(Place^);
