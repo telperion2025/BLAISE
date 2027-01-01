@@ -5,7 +5,8 @@ program unittests;
 {$mode delphi}{$H+}
 
 uses
-  blaise.testing, affine_transform_unittest, animation_unittest, scroll_animator_unittest, auto_reset_unittest,
+  blaise.testing, base.allocator.small_blocks, affine_transform_unittest, animation_unittest,
+    scroll_animator_unittest, auto_reset_unittest,
     base64_unittest, bits_unittest, content.page_process, isolation_unittest, page_channel_unittest,
     web_contents_unittest,
   block_layout_algorithm_unittest, boringssl_unittest, boringssl_pki_unittest, boringssl_ssl_unittest, net_unittest,
@@ -34,7 +35,8 @@ uses
   selector_checker_unittest, selector_query_unittest, shape_result_unittest, shaping_line_breaker_unittest,
     skia_aaclip_unittest, skia_mask_blur_unittest, skia_opts_unittest, worker_pool_unittest,
   skia_path_unittest, skia_region_unittest, skia_shapes_unittest, skrifa_bitmap_unittest, skrifa_cff_unittest,
-  skrifa_unittest, span_reader_unittest, span_writer_unittest, string_number_conversions_unittest,
+  skrifa_unittest, small_blocks_unittest, span_reader_unittest, span_writer_unittest,
+  string_number_conversions_unittest,
   string_split_unittest, string_unittest, string_util_unittest, style_cascade_unittest, style_engine_unittest,
   svg_image_unittest, svg_layout_unittest, svg_parser_utilities_unittest, svg_path_unittest,
   table_layout_utils_unittest, text_break_iterator_unittest, text_resource_decoder_unittest, time_unittest,
@@ -44,6 +46,8 @@ uses
   xml_document_parser_unittest;
 
 begin
+  { blocks of up to 512 bytes come from a manager of their own from now on }
+  UseSmallBlocks;
   { it was started by one of its own tests, as another process }
   if processes_unittest.RunAsChild then Exit;
   RunIfPageProcess;
@@ -152,6 +156,7 @@ begin
   skrifa_bitmap_unittest.RegisterTests;
   skrifa_cff_unittest.RegisterTests;
   skrifa_unittest.RegisterTests;
+  small_blocks_unittest.RegisterTests;
   span_reader_unittest.RegisterTests;
   span_writer_unittest.RegisterTests;
   string_number_conversions_unittest.RegisterTests;
