@@ -11,7 +11,13 @@
   What is different here:
   - There is no list of the rules for developer tools, and no count of which
     are slow.
-  - What the style depends on is not noted. }
+  - What the style depends on is not noted.
+  - When a rule is added to those that match, what decides its order is packed
+    into two QWords, as plain expressions, and the key is compared with the
+    one before it as it is added. The list is sorted by comparing those
+    numbers, or not sorted at all when they are in order already. When one
+    value does not fit into the keys, the whole list is sorted by comparing
+    the values themselves, as it was before. }
 unit blink.element_rule_collector;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
@@ -51,13 +57,40 @@ type
   TEvaluateContainerQuery = function(Element: TElement; PseudoId: TPseudoId; Query: TContainerQuery): Boolean of
     object;
 
+  { What decides where a rule stands among the rules that match an element: the order of its layer, how specific
+    its selector is, how near the root of its @scope it is, the number of its style sheet, and its position in
+    that sheet. Plain values, so that no pointer has to be read to compare two rules. }
+  TRuleOrder = record
+    LayerOrder: Word;
+    Specificity: LongWord;
+    Proximity: LongWord;
+    SheetIndex: LongInt;
+    Position: LongWord;
+  end;
+
+  { One rule in a list that is sorted the present way, by comparing the values themselves: what decides its order,
+    and the place it had in the list before sorting. }
+  TRuleOrderEntry = record
+    Order: TRuleOrder;
+    Index: SizeInt;
+  end;
+
+  { One rule in a list that is sorted the quick way: what decides its order, packed into two QWords, and the place
+    it had in the list before sorting. }
+  TRuleKey = record
+    Key1, Key2: QWord;
+    Index: SizeInt;
+  end;
+
   TElementRuleCollector = class
   private type
     TMatchedRule = record
       Data: PRuleData;
-      LayerOrder: Word;
+      { the proximity itself, for the way that is fallen back to: the keys hold it only when they fit }
       Proximity: LongWord;
-      SheetIndex: LongInt;
+      { what decides where the rule stands, packed as the rule was added. The layer is in the top 16 bits of Key1
+        and the sheet and the position in Key2 whatever happened, so the record needs no fields for them }
+      Key1, Key2: QWord;
     end;
     PMatchedRule = ^TMatchedRule;
   private
@@ -73,6 +106,11 @@ type
     FLayerMap: TCascadeLayerMap;
     FScope: TContainerNode;
     FIsHost: Boolean;
+    { whether every rule added since the last sort fits into the two keys, and whether the keys are in order
+      already. Both are told as each rule is added, so that the sort needs no pass of its own, and they begin
+      again with the next list }
+    FAllKeysFit: Boolean;
+    FKeysInOrder: Boolean;
     procedure CollectFromList(List: TRuleDataList; SheetIndex: LongInt);
     function ContainerMatches(Condition: TContainerCondition): Boolean;
   public
@@ -95,9 +133,331 @@ type
       FEvaluateContainerQuery;
   end;
 
+const
+  { The greatest specificity and proximity that fit into the bits that the two keys have for them. When one rule
+    has a greater value, the whole list is sorted the present way instead. }
+  kMaxPackedSpecificity = $FFFFFF;
+  kMaxPackedProximity = $FFFFFE;
+
+{ Do the specificity and the proximity fit into the bits that the two keys have for them? This is the one test
+  for what does not fit; the layer, the sheet and the position always fit. }
+function RuleKeysFit(Specificity, Proximity: LongWord): Boolean; inline;
+
+{ The proximity turned round, for when RuleKeysFit says that it fits: what stands in no @scope becomes 0, and any
+  other value p becomes $FFFFFF - p. }
+function TurnedProximity(Proximity: LongWord): LongWord; inline;
+
+{ The part of the first key that the layer order makes: its 16 bits at the top. }
+function LayerPartOf(LayerOrder: Word): QWord; inline;
+
+{ The part of the first key that the specificity and the turned proximity make: 24 bits each, under the layer.
+  Called only when RuleKeysFit says that both fit. }
+function SpecPartOf(Specificity, Turned: LongWord): QWord; inline;
+
+{ The part of the second key that the sheet makes: its 32 bits at the top, with the sign turned round, so that
+  comparing the keys as unsigned numbers gives the signed order of the sheets. }
+function SheetPartOf(SheetIndex: LongInt): QWord; inline;
+
+{ Sorts the entries stably by Key1 and then Key2. Afterwards Keys[I].Index says which entry of the list before
+  sorting stands at I. One pass finds out whether the entries are in order already, and then nothing is moved. No
+  memory is taken while the list is short. }
+procedure SortRuleKeys(var Keys: array of TRuleKey);
+
+{ Sorts the entries by insertion at once, without the merging code and without a helper array, for when the list
+  is short. Stable, like SortRuleKeys, and Keys[I].Index tells afterwards which entry stood at I. }
+procedure SortSmallRuleKeys(var Keys: array of TRuleKey);
+
+{ Sorts the entries stably the present way, by comparing the five values themselves. This is what a whole list is
+  sorted by when one value does not fit into the two keys. }
+procedure SortRuleOrderEntries(var Entries: array of TRuleOrderEntry);
+
 implementation
 
 uses Math, blink.atomic_string, blink.string_functions, blink.attribute, blink.css_property_names;
+
+type
+  PRuleKey = ^TRuleKey;
+  PRuleOrderEntry = ^TRuleOrderEntry;
+
+{ What decides the order of a rule is packed into two keys as the rule is added, so that comparing two rules is
+  one or two comparisons of numbers. The values, their types and the highest each of them can take:
+
+  The layer order is a Word, from TCascadeLayerMap.GetLayerOrder, or kImplicitOuterLayerOrder for a rule in no
+  layer. Its highest value is High(Word) = 65535, which kImplicitOuterLayerOrder is, so all 16 bits are needed,
+  and all 16 are there: they are the top of the first key.
+
+  Specificity is a LongWord in TRuleData. Each of its three parts, of ids, of classes and of elements, has 8 bits,
+  and TCSSSelector.Specificity saturates a part at 255 instead of letting it run over into the next; but a selector
+  such as :nth-child() adds the greatest specificity of its list to its own, and that sum can carry into the next
+  part, so no bound smaller than the type's own can be proved. 24 bits are given to it, under the layer, and
+  RuleKeysFit lets only values up to $FFFFFF through.
+
+  Proximity is a LongWord, from TSelectorMatchResult. For a rule in @scope it counts how many ancestors lie
+  between the element and the root of the scope, 0 at the root and one more for each level (Inc in
+  TSelectorChecker.CalculateActivations), so it is bounded by the depth of the tree; kNoProximity = High(LongWord)
+  is kept for what stands in no @scope. It is turned round, because what is nearer to the root comes later:
+  kNoProximity, the greatest value of all, becomes 0, and any other value p becomes $FFFFFF - p, which stays
+  above 0 only while p <= $FFFFFE. RuleKeysFit lets only those through, so 24 bits hold it, in the lowest bits of
+  the first key. The proximity itself is also kept in TMatchedRule, because when it does not fit the key cannot
+  give it back, and the way that is fallen back to needs it.
+
+  SheetIndex is a LongInt, the number of the style sheet that the rule stands in. All 32 bits are kept, with the
+  highest turned round (xor $80000000), so that the unsigned comparison of the keys gives the same order as the
+  signed comparison of the numbers: they are the top of the second key.
+
+  Position is a LongWord in TRuleData, the number of the rule in its sheet (FRuleCount in blink.rule_set). All 32
+  bits are kept, in the lowest bits of the second key.
+
+  The first key is the layer part or the specificity part, which is 16 + 24 + 24 = 64 bits; the second is the
+  sheet part or the position, which is 32 + 32 = 64 bits. The layer, the sheet and the position always fit, so
+  their parts are made whatever RuleKeysFit says, and the first key keeps the layer even when a value does not
+  fit, because the result needs the layer of every rule. No shift and no addition can run over: every part is
+  bounded, by its type or by RuleKeysFit, to the bits that are there for it before it is shifted, and the parts
+  are joined with or, which only sets bits that are 0 in the others. Comparing the two keys as unsigned numbers
+  gives exactly the order of the standard. }
+
+{ One test for what does not fit. }
+function RuleKeysFit(Specificity, Proximity: LongWord): Boolean; inline;
+begin
+  Result := (Specificity <= kMaxPackedSpecificity) and
+    ((Proximity = kNoProximity) or (Proximity <= kMaxPackedProximity));
+end;
+
+{ Called only when RuleKeysFit says that the proximity fits. }
+function TurnedProximity(Proximity: LongWord): LongWord; inline;
+const
+  { the greatest value that the 24 bits for the proximity turned round hold }
+  kTurnedMax = $FFFFFF;
+begin
+  if Proximity = kNoProximity then Result := 0 else Result := kTurnedMax - Proximity;
+end;
+
+function LayerPartOf(LayerOrder: Word): QWord; inline;
+begin
+  Result := QWord(LayerOrder) shl 48;
+end;
+
+{ Called only when RuleKeysFit says that both fit, so neither part runs over into the layer. }
+function SpecPartOf(Specificity, Turned: LongWord): QWord; inline;
+begin
+  Result := (QWord(Specificity) shl 24) or QWord(Turned);
+end;
+
+function SheetPartOf(SheetIndex: LongInt): QWord; inline;
+begin
+  Result := QWord(LongWord(SheetIndex) xor LongWord($80000000)) shl 32;
+end;
+
+{ Does the first pair of keys come before the second? }
+function KeysPrecede(Key1A, Key2A, Key1B, Key2B: QWord): Boolean; inline;
+begin
+  if Key1A <> Key1B then Exit(Key1A < Key1B);
+  Result := Key2A < Key2B;
+end;
+
+{ The present way of comparing two rules: first the layer, then how specific the selector is, then how near the
+  root of its @scope the rule is, where what is nearer comes later, then the sheet, and at last the position in
+  it. }
+function OrderPrecedes(const A, B: TRuleOrder): Boolean; inline;
+begin
+  if A.LayerOrder <> B.LayerOrder then Exit(A.LayerOrder < B.LayerOrder);
+  if A.Specificity <> B.Specificity then Exit(A.Specificity < B.Specificity);
+  if A.Proximity <> B.Proximity then Exit(A.Proximity > B.Proximity);
+  if A.SheetIndex <> B.SheetIndex then Exit(A.SheetIndex < B.SheetIndex);
+  Result := A.Position < B.Position;
+end;
+
+{ Sorts the entries stably by Key1 and then Key2. One pass finds out whether they are in order already, and then
+  nothing is moved and no memory is taken. Otherwise each run of a few is put into order among those before it,
+  and then pairs of ordered parts are merged until there is only one; the helper that the merging needs is on the
+  stack while the list is short. }
+procedure SortRuleKeys(var Keys: array of TRuleKey);
+const
+  { so many next to each other are put in order by a simple way }
+  kRun = 8;
+  { so many entries the helper is kept on the stack for }
+  kOnStack = 64;
+var
+  Count, I, J, Width, Middle, Ende, Left, Right: SizeInt;
+  Entry: TRuleKey;
+  StackHelper: array[0..kOnStack - 1] of TRuleKey;
+  Helper: array of TRuleKey;
+  A, B, Other: PRuleKey;
+  InOrder: Boolean;
+begin
+  Count := Length(Keys);
+  if Count < 2 then Exit;
+  A := @Keys[0];
+  InOrder := True;
+  for I := 1 to Count - 1 do
+    if KeysPrecede(A[I].Key1, A[I].Key2, A[I - 1].Key1, A[I - 1].Key2) then
+    begin
+      InOrder := False;
+      Break;
+    end;
+  if InOrder then Exit;
+  I := 0;
+  while I < Count do
+  begin
+    Ende := Min(I + kRun, Count);
+    for Left := I + 1 to Ende - 1 do
+    begin
+      if not KeysPrecede(A[Left].Key1, A[Left].Key2, A[Left - 1].Key1, A[Left - 1].Key2) then Continue;
+      Entry := A[Left];
+      J := Left;
+      repeat
+        A[J] := A[J - 1];
+        Dec(J);
+      until (J = I) or not KeysPrecede(Entry.Key1, Entry.Key2, A[J - 1].Key1, A[J - 1].Key2);
+      A[J] := Entry;
+    end;
+    I := Ende;
+  end;
+  if Count > kRun then
+  begin
+    if Count <= kOnStack then B := @StackHelper[0]
+    else
+    begin
+      SetLength(Helper, Count);
+      B := @Helper[0];
+    end;
+    Width := kRun;
+    while Width < Count do
+    begin
+      I := 0;
+      while I < Count do
+      begin
+        Middle := Min(I + Width, Count);
+        Ende := Min(I + 2 * Width, Count);
+        Left := I;
+        Right := Middle;
+        for J := I to Ende - 1 do
+          if (Left < Middle) and ((Right = Ende) or
+            not KeysPrecede(A[Right].Key1, A[Right].Key2, A[Left].Key1, A[Left].Key2)) then
+          begin
+            B[J] := A[Left];
+            Inc(Left);
+          end
+          else
+          begin
+            B[J] := A[Right];
+            Inc(Right);
+          end;
+        I := Ende;
+      end;
+      Other := A;
+      A := B;
+      B := Other;
+      Width := Width * 2;
+    end;
+    { the last pass may have left the order in the helper }
+    if A <> @Keys[0] then Move(A[0], Keys[0], Count * SizeOf(TRuleKey));
+  end;
+end;
+
+{ Insertion at once, without the merging code and without a helper array. }
+procedure SortSmallRuleKeys(var Keys: array of TRuleKey);
+var
+  I, J: SizeInt;
+  Entry: TRuleKey;
+begin
+  for I := 1 to High(Keys) do
+  begin
+    if not KeysPrecede(Keys[I].Key1, Keys[I].Key2, Keys[I - 1].Key1, Keys[I - 1].Key2) then Continue;
+    Entry := Keys[I];
+    J := I;
+    repeat
+      Keys[J] := Keys[J - 1];
+      Dec(J);
+    until (J = 0) or not KeysPrecede(Entry.Key1, Entry.Key2, Keys[J - 1].Key1, Keys[J - 1].Key2);
+    Keys[J] := Entry;
+  end;
+end;
+
+{ Sorts the entries stably the present way, by comparing the five values themselves, as the list was sorted before
+  the keys were kept. The same passes as in SortRuleKeys. }
+procedure SortRuleOrderEntries(var Entries: array of TRuleOrderEntry);
+const
+  { so many next to each other are put in order by a simple way }
+  kRun = 8;
+  { so many entries the helper is kept on the stack for }
+  kOnStack = 64;
+var
+  Count, I, J, Width, Middle, Ende, Left, Right: SizeInt;
+  Entry: TRuleOrderEntry;
+  StackHelper: array[0..kOnStack - 1] of TRuleOrderEntry;
+  Helper: array of TRuleOrderEntry;
+  A, B, Other: PRuleOrderEntry;
+  InOrder: Boolean;
+begin
+  Count := Length(Entries);
+  if Count < 2 then Exit;
+  A := @Entries[0];
+  InOrder := True;
+  for I := 1 to Count - 1 do
+    if OrderPrecedes(A[I].Order, A[I - 1].Order) then
+    begin
+      InOrder := False;
+      Break;
+    end;
+  if InOrder then Exit;
+  I := 0;
+  while I < Count do
+  begin
+    Ende := Min(I + kRun, Count);
+    for Left := I + 1 to Ende - 1 do
+    begin
+      if not OrderPrecedes(A[Left].Order, A[Left - 1].Order) then Continue;
+      Entry := A[Left];
+      J := Left;
+      repeat
+        A[J] := A[J - 1];
+        Dec(J);
+      until (J = I) or not OrderPrecedes(Entry.Order, A[J - 1].Order);
+      A[J] := Entry;
+    end;
+    I := Ende;
+  end;
+  if Count > kRun then
+  begin
+    if Count <= kOnStack then B := @StackHelper[0]
+    else
+    begin
+      SetLength(Helper, Count);
+      B := @Helper[0];
+    end;
+    Width := kRun;
+    while Width < Count do
+    begin
+      I := 0;
+      while I < Count do
+      begin
+        Middle := Min(I + Width, Count);
+        Ende := Min(I + 2 * Width, Count);
+        Left := I;
+        Right := Middle;
+        for J := I to Ende - 1 do
+          if (Left < Middle) and ((Right = Ende) or not OrderPrecedes(A[Right].Order, A[Left].Order)) then
+          begin
+            B[J] := A[Left];
+            Inc(Left);
+          end
+          else
+          begin
+            B[J] := A[Right];
+            Inc(Right);
+          end;
+        I := Ende;
+      end;
+      Other := A;
+      A := B;
+      B := Other;
+      Width := Width * 2;
+    end;
+    { the last pass may have left the order in the helper }
+    if A <> @Entries[0] then Move(A[0], Entries[0], Count * SizeOf(TRuleOrderEntry));
+  end;
+end;
 
 { Finds the rules that are for one element, or for one of its pseudo-elements, and puts them into the order in which
   they count. }
@@ -109,6 +469,8 @@ begin
   FChecker := Checker;
   FFilter := Filter;
   FResult := Target;
+  FAllKeysFit := True;
+  FKeysInOrder := True;
 end;
 
 { One of the queries between commas must hold, and that for every @container that the rule stands in. }
@@ -137,6 +499,11 @@ var
   Context: TSelectorCheckingContext;
   Match: TSelectorMatchResult;
   Matched: TMatchedRule;
+  LayerPart, SheetPart, Key1, Key2: QWord;
+  Spec, Prox: LongWord;
+  LastLayer: TCascadeLayer;
+  LastLayerPart: QWord;
+  Last: PMatchedRule;
 begin
   if (List = nil) or List.Rules.IsEmpty then Exit;
   Context := Default(TSelectorCheckingContext);
@@ -144,6 +511,13 @@ begin
   Context.Scope := FScope;
   Context.IsHost := FIsHost;
   Context.PseudoId := FPseudoId;
+  { the sheet is the same for every rule of this list, so its part of the second key is made once before the loop }
+  SheetPart := SheetPartOf(SheetIndex);
+  { with no layer map every rule stands in no layer, so its part of the first key is made once too }
+  if FLayerMap = nil then LayerPart := LayerPartOf(kImplicitOuterLayerOrder);
+  { GetLayerOrder of no layer is kImplicitOuterLayerOrder, which is what the last part begins with }
+  LastLayer := nil;
+  LastLayerPart := LayerPartOf(kImplicitOuterLayerOrder);
   for I := 0 to List.Rules.Size - 1 do
   begin
     Data := List.Rules.Peek(I);
@@ -184,10 +558,39 @@ begin
       Continue;
     end;
     Matched.Data := Data;
-    if FLayerMap = nil then Matched.LayerOrder := kImplicitOuterLayerOrder
-    else Matched.LayerOrder := FLayerMap.GetLayerOrder(Data.Layer);
-    Matched.Proximity := Match.Proximity;
-    Matched.SheetIndex := SheetIndex;
+    { each value is read once, into a local }
+    Spec := Data.Specificity;
+    Prox := Match.Proximity;
+    Matched.Proximity := Prox;
+    if FLayerMap <> nil then
+      { many rules of a list stand in the same layer, so the layer of the last one is remembered }
+      if Data.Layer = LastLayer then LayerPart := LastLayerPart
+      else
+      begin
+        LayerPart := LayerPartOf(FLayerMap.GetLayerOrder(Data.Layer));
+        LastLayer := Data.Layer;
+        LastLayerPart := LayerPart;
+      end;
+    Key2 := SheetPart or QWord(Data.Position);
+    if RuleKeysFit(Spec, Prox) then
+    begin
+      Key1 := LayerPart or SpecPartOf(Spec, TurnedProximity(Prox));
+      { the key is compared with the one before it, so that the sort needs no pass of its own }
+      if FAllKeysFit and (FMatchedRules.Size > 0) then
+      begin
+        Last := FMatchedRules.Peek(FMatchedRules.Size - 1);
+        if (Key1 < Last^.Key1) or ((Key1 = Last^.Key1) and (Key2 < Last^.Key2)) then
+          FKeysInOrder := False;
+      end;
+    end
+    else
+    begin
+      { the layer always fits and is needed for the result, so it is kept whatever happens }
+      Key1 := LayerPart;
+      FAllKeysFit := False;
+    end;
+    Matched.Key1 := Key1;
+    Matched.Key2 := Key2;
     FMatchedRules.PushBack(Matched);
   end;
 end;
@@ -326,96 +729,127 @@ begin
   FIsHost := False;
 end;
 
-{ The order of the standard: first layers, then how specific a selector is, then how near its @scope begins, and at last
-  where it stands. What comes later wins. }
+{ The order of the standard: first layers, then how specific a selector is, then how near its @scope begins, and at
+  last where it stands. What comes later wins. What decides it was packed into two keys as each rule was added,
+  and each key was compared with the one before it then, so the sort needs no pass of its own: when every key fits
+  and they are in order already, nothing is moved. When one value does not fit, the whole list is sorted the
+  present way, by comparing the values themselves. }
 procedure TElementRuleCollector.SortAndTransferMatchedRules(Origin: TCascadeOrigin);
+var
+  I, Count: SizeInt;
+  A: PMatchedRule;
 
-  function Precedes(const A, B: TMatchedRule): Boolean;
+  { puts the rule that stood at Source into the result }
+  procedure Transfer(Source: SizeInt);
+  var Matched: TMatchedProperties;
   begin
-    if A.LayerOrder <> B.LayerOrder then Exit(A.LayerOrder < B.LayerOrder);
-    if A.Data.Specificity <> B.Data.Specificity then Exit(A.Data.Specificity < B.Data.Specificity);
-    { who is nearer to the root of its scope comes later }
-    if A.Proximity <> B.Proximity then Exit(A.Proximity > B.Proximity);
-    if A.SheetIndex <> B.SheetIndex then Exit(A.SheetIndex < B.SheetIndex);
-    Result := A.Data.Position < B.Data.Position;
+    Matched.Properties := A[Source].Data.Rule.Properties;
+    Matched.Origin := Origin;
+    { the layer is in the top 16 bits of the first key, whatever happened when the rule was added }
+    Matched.LayerOrder := Word(A[Source].Key1 >> 48);
+    Matched.ValidPropertyFilter := A[Source].Data.ValidPropertyFilter;
+    Matched.IsInlineStyle := False;
+    FResult.MatchedProperties.PushBack(Matched);
   end;
 
-const
-  { so many next to each other are put in order by a simple way }
-  kRun = 8;
-var
-  I, J, Count, Width, Middle, Ende, Left, Right: SizeInt;
-  Rule: TMatchedRule;
-  Matched: TMatchedProperties;
-  A, B, Other: PMatchedRule;
-  Helper: TVector<TMatchedRule>;
+  { few rules: small entries on the stack, and insertion at once, without the merging code }
+  procedure SortFew;
+  var
+    I: SizeInt;
+    Small: array[0..7] of TRuleKey;
+    R: PMatchedRule;
+    W: PRuleKey;
+  begin
+    R := A;
+    W := @Small[0];
+    for I := 0 to Count - 1 do
+    begin
+      W^.Key1 := R^.Key1;
+      W^.Key2 := R^.Key2;
+      W^.Index := I;
+      Inc(R);
+      Inc(W);
+    end;
+    SortSmallRuleKeys(Small[0..Count - 1]);
+    for I := 0 to Count - 1 do Transfer(Small[I].Index);
+  end;
+
+  { more rules: small entries of key and index, and not the whole records }
+  procedure SortMany;
+  var
+    I: SizeInt;
+    StackKeys: array[0..63] of TRuleKey;
+    Keys: array of TRuleKey;
+    PKeys: PRuleKey;
+    R: PMatchedRule;
+    W: PRuleKey;
+  begin
+    if Count <= 64 then PKeys := @StackKeys[0]
+    else
+    begin
+      SetLength(Keys, Count);
+      PKeys := @Keys[0];
+    end;
+    R := A;
+    W := PKeys;
+    for I := 0 to Count - 1 do
+    begin
+      W^.Key1 := R^.Key1;
+      W^.Key2 := R^.Key2;
+      W^.Index := I;
+      Inc(R);
+      Inc(W);
+    end;
+    SortRuleKeys(PKeys[0..Count - 1]);
+    for I := 0 to Count - 1 do Transfer(PKeys[I].Index);
+  end;
+
+  { one value did not fit into the two keys, so the whole list is sorted the present way. The layer, the sheet and
+    the position are gotten back from the keys, which always hold them; the specificity and the position are also
+    in the data of the rule, and the proximity is kept in the record }
+  procedure SortFallback;
+  var
+    I: SizeInt;
+    StackEntries: array[0..63] of TRuleOrderEntry;
+    Entries: array of TRuleOrderEntry;
+    PEntries: PRuleOrderEntry;
+  begin
+    if Count <= 64 then PEntries := @StackEntries[0]
+    else
+    begin
+      SetLength(Entries, Count);
+      PEntries := @Entries[0];
+    end;
+    for I := 0 to Count - 1 do
+    begin
+      PEntries[I].Order.LayerOrder := Word(A[I].Key1 >> 48);
+      PEntries[I].Order.Specificity := A[I].Data.Specificity;
+      PEntries[I].Order.Proximity := A[I].Proximity;
+      PEntries[I].Order.SheetIndex := LongInt(LongWord(A[I].Key2 >> 32) xor LongWord($80000000));
+      PEntries[I].Order.Position := LongWord(A[I].Key2);
+      PEntries[I].Index := I;
+    end;
+    SortRuleOrderEntries(PEntries[0..Count - 1]);
+    for I := 0 to Count - 1 do Transfer(PEntries[I].Index);
+  end;
+
 begin
   Count := FMatchedRules.Size;
   if Count = 0 then Exit;
   A := PMatchedRule(FMatchedRules.Data);
-  { Most often there are few, and each is simply put into its place among those before it. }
-  I := 0;
-  while I < Count do
+  if FAllKeysFit and FKeysInOrder then
+    { nothing is moved }
+    for I := 0 to Count - 1 do Transfer(I)
+  else if FAllKeysFit then
   begin
-    Ende := Min(I + kRun, Count);
-    for Left := I + 1 to Ende - 1 do
-    begin
-      if not Precedes(A[Left], A[Left - 1]) then Continue;
-      Rule := A[Left];
-      J := Left;
-      repeat
-        A[J] := A[J - 1];
-        Dec(J);
-      until (J = I) or not Precedes(Rule, A[J - 1]);
-      A[J] := Rule;
-    end;
-    I := Ende;
-  end;
-  { On pages with hundreds of sheets there can be hundreds. Then pairs of ordered parts are merged until there is only
-    one. }
-  if Count > kRun then
-  begin
-    Helper.Resize(Count);
-    B := PMatchedRule(Helper.Data);
-    Width := kRun;
-    while Width < Count do
-    begin
-      I := 0;
-      while I < Count do
-      begin
-        Middle := Min(I + Width, Count);
-        Ende := Min(I + 2 * Width, Count);
-        Left := I;
-        Right := Middle;
-        for J := I to Ende - 1 do
-          if (Left < Middle) and ((Right = Ende) or not Precedes(A[Right], A[Left])) then
-          begin
-            B[J] := A[Left];
-            Inc(Left);
-          end
-          else
-          begin
-            B[J] := A[Right];
-            Inc(Right);
-          end;
-        I := Ende;
-      end;
-      Other := A;
-      A := B;
-      B := Other;
-      Width := Width * 2;
-    end;
-  end;
-  for I := 0 to Count - 1 do
-  begin
-    Matched.Properties := A[I].Data.Rule.Properties;
-    Matched.Origin := Origin;
-    Matched.LayerOrder := A[I].LayerOrder;
-    Matched.ValidPropertyFilter := A[I].Data.ValidPropertyFilter;
-    Matched.IsInlineStyle := False;
-    FResult.MatchedProperties.PushBack(Matched);
-  end;
+    if Count <= 8 then SortFew else SortMany;
+  end
+  else
+    SortFallback;
   FMatchedRules.Clear;
+  { the next list begins with no rule in it }
+  FAllKeysFit := True;
+  FKeysInOrder := True;
 end;
 
 { For declarations that are in no rule: the style attribute, and old attributes such as width and bgcolor. }
