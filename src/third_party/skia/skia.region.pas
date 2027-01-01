@@ -324,6 +324,40 @@ begin
 end;
 
 { the line round all of them together }
+{ The outline of a list has the rectangle of the list and those of all that is in it, often thousands. What lies within
+  the largest one changes nothing, and is left out before the work begins that grows with the square of their number. }
+function WithoutCovered(const Rects: array of TRect): TArray<TRect>;
+var
+  I, Largest, Count: LongInt;
+  Area, Most: Int64;
+begin
+  Largest := -1;
+  Most := 0;
+  for I := 0 to High(Rects) do
+    if not Rects[I].IsEmpty then
+    begin
+      Area := Int64(Rects[I].Width) * Rects[I].Height;
+      if Area > Most then
+      begin
+        Most := Area;
+        Largest := I;
+      end;
+    end;
+  Result := nil;
+  if Largest < 0 then
+    Exit;
+  SetLength(Result, Length(Rects));
+  Count := 0;
+  for I := 0 to High(Rects) do
+    if (I = Largest) or (Rects[I].X < Rects[Largest].X) or (Rects[I].Y < Rects[Largest].Y) or
+      (Rects[I].Right > Rects[Largest].Right) or (Rects[I].Bottom > Rects[Largest].Bottom) then
+    begin
+      Result[Count] := Rects[I];
+      Inc(Count);
+    end;
+  SetLength(Result, Count);
+end;
+
 function SkBoundaryPath(const Rects: array of TRect): TSkPath;
 var
   Bands: TArray<TBand>;
@@ -331,7 +365,7 @@ var
   Path: TSkPathBuilder;
   I: LongInt;
 begin
-  Bands := BandsOf(Rects);
+  Bands := BandsOf(WithoutCovered(Rects));
   { there is nothing to go round }
   if Bands = nil then
     Exit(TSkPath.Empty);
