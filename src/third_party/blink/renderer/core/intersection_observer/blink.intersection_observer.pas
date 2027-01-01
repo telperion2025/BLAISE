@@ -250,6 +250,9 @@ var
   { The whole of the window that Window is at the moment. }
   function RootRect: TRectF;
   begin
+    { of a page within one of another process, it is the part that can be seen }
+    if (Window.Frame <> nil) and (Window.Frame.Parent <> nil) and Window.Frame.Parent.IsRemote then
+      Exit(Window.Frame.Seen);
     Result := TRectF.Create(0, 0, SizeOfWindow(Window).Width, SizeOfWindow(Window).Height);
   end;
 
@@ -288,9 +291,9 @@ begin
   begin
     { the outermost }
     Page := LaidOut(Element);
-    while (Window.Frame <> nil) and (Window.Frame.Parent <> nil) do
-      Window := Window.Frame.Parent.Window;
-    Result.IsSameOrigin := Window.Origin = WindowOf(Element).Origin;
+    if Window.Frame <> nil then
+      Window := Window.Frame.Root.Window;
+    Result.IsSameOrigin := (Window.Origin = WindowOf(Element).Origin) and (Window.Frame.Parent = nil);
     if Result.IsSameOrigin then
       Result.Root := Widened(RootRect, RootMargins)
     else
@@ -334,14 +337,14 @@ begin
     if not IsSeen or IsRootFound then
       Break;
     { At the edge of the page: this is the root, if none was given or it is this document. }
-    if (Root = Window.Document) or (Root = nil) and ((Window.Frame = nil) or (Window.Frame.Parent = nil)) then
+    if (Root = Window.Document) or (Root = nil) and ((Window.Frame = nil) or (Window.Frame.Root = Window.Frame)) then
     begin
       IsRootFound := True;
       IsSeen := ClipTo(Rect, Result.Root);
       Break;
     end;
     { out of the frame }
-    if (Window.Frame = nil) or (Window.Frame.Parent = nil) then
+    if (Window.Frame = nil) or (Window.Frame.Root = Window.Frame) then
       Break;
     { On in the page around it: Rect is now counted from the corner of that one, and X and Y remember by how much it has
       moved. }

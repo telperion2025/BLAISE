@@ -15,7 +15,7 @@ implementation
 
 uses
   SysUtils, base.strings.string_view, blaise.platform, blaise.processes, blaise.testing, skia.pixmap,
-  ui.platform_window, url.gurl, blink.cookie_jar, blink.fetcher, blink.local_frame,
+  ui.platform_window, url.gurl, url.url_util, blink.cookie_jar, blink.fetcher, blink.local_frame,
   blink.v8_binding, content.page_channel, content.page_host, content.page_messages, content.web_contents;
 
 type
@@ -107,6 +107,26 @@ begin
     '</script>';
 end;
 
+{ A page whose script stands in its address. For such scripts there are:
+  say(x)                  writes it into the title, one after the other
+  tell(x)                 sends it to the page around it, which says it
+  page(site, js)          the address of such a page. js is text or a function
+  frame(site, js, about)  puts one into an iframe in the middle, about has more attributes for that }
+function PageToRun: RawByteString;
+begin
+  Result := '<!DOCTYPE html><title>-</title><body style="margin:0;background:white"><script>let log = ""; ' +
+    'function say(x) { log += x + ";"; document.title = log; } ' +
+    'function tell(x) { parent.postMessage(x, "*"); } ' +
+    'function page(site, js) { return "https://" + site + ".test/run?" + ' +
+    'encodeURIComponent(typeof js == "function" ? `(${js})()` : js || ""); } ' +
+    'function frame(site, js, about) { let f = document.createElement("iframe"); ' +
+    'f.style.cssText = "position:absolute;left:50px;top:50px;width:200px;height:100px;border:0"; ' +
+    'for (let a in about) f.setAttribute(a, about[a]); f.src = page(site, js); document.body.append(f); return f; } ' +
+    'function color(c) { document.body.style.background = c; } ' +
+    'addEventListener("message", e => { if (typeof e.data == "string") (parent === window ? say : tell)(e.data); }); ' +
+    'eval(decodeURIComponent(location.search.slice(1)));</script>';
+end;
+
 function Serve(const Request: TFetchRequest; out Answer: TFetched): Boolean;
 var
   Name: RawByteString;
@@ -131,7 +151,13 @@ begin
   Name := RawByteString(Request.Url.Host) + RawByteString(Request.Url.Path);
   Log := Log + ' ' + Name;
   Add('Content-Type', 'text/html; charset=utf-8');
-  if Name = 'a.test/echo' then
+  if Pos('/run', Name) = Pos('.test/', Name) + 5 then Give(PageToRun)
+  else if Name = 'b.test/deny' then
+  begin
+    Add('X-Frame-Options', 'SAMEORIGIN');
+    Give(PageToRun);
+  end
+  else if Name = 'a.test/echo' then
   begin
     { which headers the server has seen }
     Answer.Body := 'seen';
@@ -179,6 +205,32 @@ begin
   else if Name = 'a.test/list' then
     Give('<!DOCTYPE html><title>list</title><body style="margin:0"><select style="display:block;width:300px;' +
       'height:200px" onchange="document.title = value"><option>one<option>two</select>')
+  else if Name = 'a.test/outer' then
+    { a page with one of another site in its middle }
+    Give('<!DOCTYPE html><title>-</title><body style="margin:0;background:white"><script>let log = "", port; ' +
+      'function say(s) { log += s + ";"; document.title = log; } addEventListener("message", e => { ' +
+      'let d = e.data; say(e.origin + " " + JSON.stringify(d) + " " + (e.source === frames[0])); ' +
+      'if (d[0] == "key") { let c = new MessageChannel; c.port1.onmessage = m => { say("port " + m.data); ' +
+      'frames[0].location.href = "https://b.test/inner#x"; }; c.port1.postMessage(41); ' +
+      'frames[0].postMessage({ port: c.port2 }, "https://b.test", [c.port2]); ' +
+      'frames[0].postMessage(1, "https://c.test"); }' +
+      ' if (d[0] == "hash") { frames[0].postMessage("go", "*"); } if (d[0] == "inner" && home) { ' +
+      'document.querySelector("iframe").remove(); say("left " + length); } }); let home = false; ' +
+      'function isHome() { home = true; say("home " + history.length); ' +
+      'setTimeout(() => history.back(), 1); }</script>' +
+      '<iframe name="inner" src="https://b.test/inner" onload="say(''loaded'')" style="position:absolute;left:100px;' +
+      'top:50px;width:100px;height:100px;border:0"></iframe>')
+  else if Name = 'b.test/inner' then
+    Give(PageWith('00ff00', 'let n = 0; function tell(x) { parent.postMessage(x, "*"); } ' +
+      'addEventListener("message", e => { if (e.data == "go") location.href = "https://a.test/inner"; else ' +
+      'if (e.data.port) { e.data.port.onmessage = m => e.data.port.postMessage(m.data + 1); } ' +
+      'else tell({ echo: e.data, from: e.origin }); }); ' +
+      'addEventListener("hashchange", e => tell(["hash", location.hash, history.length])); ' +
+      'addEventListener("mousedown", e => tell(["down", e.clientX, e.clientY])); ' +
+      'addEventListener("keydown", e => tell(["key", e.key, document.hasFocus()])); ' +
+      'tell(["inner", innerWidth, innerHeight, parent === top, name, parent.length, history.length])'))
+  else if Name = 'a.test/inner' then
+    Give(PageWith('ff00ff', 'parent.isHome()'))
   else if Name = 'a.test/empty' then Answer.Status := 204
   else if Name = 'a.test/hang' then
     Give(PageWith('ffffff', 'document.title = "hangs"; setTimeout(() => { while (true); }, 300)'))
@@ -200,7 +252,7 @@ const
 procedure RunIfHostile;
 var
   Channel: TPageChannel;
-  Frame: LongInt;
+  Frame, Serial: Int64;
   Url: TGURL;
   What: RawByteString;
   M: TMessageWriter;
@@ -280,8 +332,9 @@ begin
   M := NewMessage(TFromPage.kReady);
   M.Bytes('');
   Channel.Send(M);
+  Serial := Wait(TToPage.kHello).Int;
   R := Wait(TToPage.kNavigate);
-  Frame := R.Small;
+  Frame := R.Int;
   Url := ReadUrl(R);
   Request := TFetchRequest.Get(Url);
   Request.Destination := 'document';
@@ -336,7 +389,6 @@ begin
     Request.Destination := 'iframe';
     Request.Frame := 0;
     Got := Got + ',' + Take(Request);
-    { with that the other site is a guest here, but its cookies are still only for its own pages }
     M := NewMessage(TFromPage.kGetCookies);
     WriteUrl(M, Asker.Initiator);
     WriteAsker(M, Asker);
@@ -401,6 +453,8 @@ begin
   begin
     M := NewMessage(TFromPage.kPainted);
     M.Int(Frame);
+    M.Int(0);
+    M.Int(0);
     M.Int(99999);
     M.Int(99999);
     Channel.Send(M);
@@ -422,7 +476,7 @@ begin
     for Sent := 1 to 1000 do
     begin
       M := NewMessage(TFromPage.kNewFrame);
-      M.Int(-Sent);
+      M.Int(Serial shl 32 + Sent);
       M.Flag(True);
       Channel.Send(M);
     end;
@@ -552,13 +606,13 @@ begin
   Tab.Navigate(TGURL.Create(SV(Address)));
 end;
 
-procedure Press(Tab: TWebContents);
+procedure Press(Tab: TWebContents; X: LongInt = 100; Y: LongInt = 100);
 var
   Event: TWindowEvent;
 begin
   Event := Default(TWindowEvent);
-  Event.X := 100;
-  Event.Y := 100;
+  Event.X := X;
+  Event.Y := Y;
   Event.Kind := kMouseMove;
   Tab.Current.SendEvent(Event);
   Event.Kind := kMouseDown;
@@ -910,9 +964,7 @@ begin
   RoleOfPages := kRoleOfHostile;
   EXPECT_EQ('got ', Try_('cookies'));
   EXPECT_EQ('got ', Try_('storage'));
-  { A page within the page is still in the same process. It is a known gap, and gets no cookies that are only for its
-    own site. }
-  EXPECT_EQ('got nothing,nothing,,<!DOCTYPE html>the secret of b,,0', Try_('fetch'));
+  EXPECT_EQ('got nothing,nothing,,nothing,,0', Try_('fetch'));
   EXPECT_EQ('got nothing,nothing,', Try_('files'));
   EXPECT_EQ('got ', Try_('clipboard'));
   EXPECT_EQ('', string(Written));
@@ -937,8 +989,264 @@ begin
   OnWriteText := nil;
 end;
 
+{ A page within one of another site is in the process of its own site. }
+procedure Frames;
+var
+  Tab: TWebContents;
+  Said: UnicodeString;
+  Event: TWindowEvent;
+begin
+  Begin_;
+  Tab := NewTab;
+  Go(Tab, 'https://a.test/outer');
+  Said := 'https://b.test ["inner",100,100,true,"inner",1,1] true;loaded;';
+  EXPECT_EQ(string(Said), WaitForTitle(Tab, Said));
+  EXPECT_EQ(2, Length(PageProcesses));
+  { its picture is in that of the page }
+  EXPECT_EQ('00ff00', WaitForColor(Tab, '00ff00'));
+  { the mouse is over it, and with that it gets the keyboard }
+  Press(Tab);
+  Said := Said + 'https://b.test ["down",0,50] true;';
+  EXPECT_EQ(string(Said), WaitForTitle(Tab, Said));
+  Event := Default(TWindowEvent);
+  Event.Kind := kKeyDown;
+  Event.Key := 'a';
+  Event.Code := 'KeyA';
+  Tab.Current.SendEvent(Event);
+  Said := Said + 'https://b.test ["key","a",true] true;';
+  { A port goes along with a message. Then the address of the frame changes behind #, then a page of the own site comes
+    into it, and the history leads back to the one before. Then it is taken out }
+  Said := Said + 'port 42;https://b.test ["hash","#x",2] true;home 3;loaded;' +
+    'https://b.test ["inner",100,100,true,"inner",1,3] true;left 0;';
+  EXPECT_EQ(string(Said), WaitForTitle(Tab, Said));
+  Tab.Free;
+  End_;
+  EXPECT_EQ(Trouble, '');
+end;
+
+{ A tab of a.test with a page that runs this }
+function Run(const Script: RawByteString): TWebContents;
+begin
+  Watcher.Color := '';
+  Result := NewTab;
+  Go(Result, 'https://a.test/run?' + EncodeUriComponent(SV(Script)));
+end;
+
+{ it has to say this }
+procedure Says(const Script: RawByteString; const What: UnicodeString);
+var
+  Tab: TWebContents;
+begin
+  Tab := Run(Script);
+  EXPECT_EQ(string(What), WaitForTitle(Tab, What));
+  Tab.Free;
+end;
+
+{ what scripts see of frames in other processes }
+procedure FramesWithin;
+var
+  Tab: TWebContents;
+begin
+  Begin_;
+  { a page around b, around a, around c. The two of a are in the same process, and reach each other }
+  Tab := Run('frame("b", () => frame("a", () => { top.say("same " + (top.frames[0][0] === window) + frames.length); ' +
+    'let f = frame("c", () => { color("#0000ff"); tell([top.length, parent.length, parent.parent.length, ' +
+    'parent.parent.parent === top].join()) }); f.style.left = f.style.top = 0; }).style.top = 0)');
+  EXPECT_EQ('same true0;1,1,1,true;', WaitForTitle(Tab, 'same true0;1,1,1,true;'));
+  EXPECT_EQ('0000ff', WaitForColor(Tab, '0000ff'));
+  EXPECT_EQ(3, Length(PageProcesses));
+  Tab.Free;
+  { nothing of the other one can be reached }
+  Says('let f = frame("b", "tell(\"there\")"); f.onload = () => { let w = f.contentWindow; ' +
+    'for (let t of [() => w.document, () => w.location.href, () => w.x, () => w.localStorage]) ' +
+    'try { t(); say("bad") } catch (e) { say(e.name) } say(f.contentDocument + typeof w.postMessage); }',
+    'there;SecurityError;SecurityError;SecurityError;SecurityError;nullfunction;');
+  { one of nobody }
+  Says('addEventListener("message", e => say(e.origin)); frame("b", ' +
+    '"try { localStorage } catch (e) { tell(e.name + origin) }", { sandbox: "allow-scripts" })',
+    'SecurityErrornull;null;');
+  { no scripts there }
+  Says('frame("b", "tell(1)", { sandbox: "" }).onload = () => say("loaded")', 'loaded;');
+  { a page that does not want to be there. The one around it is not told }
+  Says('let f = frame("b", "tell(1)"); f.src = f.src.replace("run", "deny"); ' +
+    'f.onload = () => say("loaded " + f.contentDocument)', 'loaded null;');
+  { a page that leads the one around it elsewhere }
+  Says('frame("b", "top.location = page(\"a\", \"say(`moved`)\")")', 'moved;');
+  { the size of the frame, and pictures that come one after the other }
+  Says('let f = frame("b", "onresize = () => { tell(`now ${innerWidth}`); requestAnimationFrame(() => ' +
+    'requestAnimationFrame(() => tell(`drawn`))) }; tell(`was ${innerWidth}`)"); ' +
+    'addEventListener("message", e => { if (e.data == "was 200") f.style.width = "80px" })',
+    'was 200;now 80;drawn;');
+  End_;
+  EXPECT_EQ('', string(Trouble));
+end;
+
+{ storage and cookies of a site within another one are others than those that it has at home }
+procedure FramesKeep;
+var
+  Tab: TWebContents;
+begin
+  Begin_;
+  Says('frame("b", "localStorage.x = 1; sessionStorage.y = 2; document.cookie = `c=1; SameSite=None; Secure`; ' +
+    'document.cookie = `d=1`; tell(`set ` + document.cookie)")', 'set c=1;');
+  Says('frame("b", "tell(localStorage.x + sessionStorage.y)")', '1undefined;');
+  Tab := NewTab;
+  Go(Tab, 'https://b.test/run?say(localStorage.x)');
+  EXPECT_EQ('undefined;', WaitForTitle(Tab, 'undefined;'));
+  Tab.Free;
+  End_;
+  EXPECT_EQ('', string(Trouble));
+end;
+
+{ the process of a frame ends, and the page around it goes on }
+procedure FramesCrash;
+var
+  Tab: TWebContents;
+  Process, Other: TPageProcess;
+begin
+  Begin_;
+  Tab := Run('let f = frame("b", "color(`#00ff00`); tell(`one`)"); onmousedown = () => { say("go"); f.src = ' +
+    'page("b", "color(`#ff0000`); tell(`two`)") }');
+  EXPECT_EQ('one;', WaitForTitle(Tab, 'one;'));
+  EXPECT_EQ('00ff00', WaitForColor(Tab, '00ff00'));
+  Other := nil;
+  for Process in PageProcesses do
+    if Process <> Tab.Current.Process then Other := Process;
+  EXPECT_TRUE(Other <> nil);
+  if Other = nil then Exit;
+  Other.Distrust;
+  StepPageProcesses;
+  EXPECT_FALSE(Tab.IsCrashed);
+  RunFor(Tab, 300000);
+  EXPECT_FALSE(Watcher.Color = '00ff00');
+  Press(Tab, 10, 10);
+  EXPECT_EQ('one;go;two;', WaitForTitle(Tab, 'one;go;two;'));
+  EXPECT_EQ('ff0000', WaitForColor(Tab, 'ff0000'));
+  { loaded again, everything starts anew }
+  Tab.Reload;
+  EXPECT_EQ('one;', WaitForTitle(Tab, 'one;'));
+  EXPECT_EQ('00ff00', WaitForColor(Tab, '00ff00'));
+  { once the page is gone, nobody needs the process of the frame any more }
+  Go(Tab, 'https://a.test/run?say(1)');
+  EXPECT_EQ('1;', WaitForTitle(Tab, '1;'));
+  RunFor(Tab, 300000);
+  EXPECT_EQ(1, Length(PageProcesses));
+  Tab.Free;
+  End_;
+end;
+
+{ mouse, wheel, keys, and what hangs over a page }
+procedure FramesListen;
+var
+  Tab: TWebContents;
+  Said: UnicodeString;
+
+  procedure Send(Kind: TWindowEventKind; X, Y: LongInt; const Key: UnicodeString = ''; Delta: Double = 0);
+  var
+    Event: TWindowEvent;
+  begin
+    Event := Default(TWindowEvent);
+    Event.Kind := Kind;
+    Event.X := X;
+    Event.Y := Y;
+    Event.Key := Key;
+    Event.Code := Key;
+    Event.DeltaY := Delta;
+    Tab.Current.SendEvent(Event);
+  end;
+
+  procedure Expect(const What: UnicodeString);
+  begin
+    Said := Said + What;
+    EXPECT_EQ(string(Said), WaitForTitle(Tab, Said));
+  end;
+
+begin
+  Begin_;
+  Said := '';
+  { something of the page lies over the frame, and the frame is twice as large as it thinks }
+  Tab := Run('let f = frame("b", "onmousedown = e => tell(`in ${e.clientX},${e.clientY}`); onmouseout = e => ' +
+    '{ if (!e.relatedTarget) tell(`left`) }; tell(`there`)"); f.style.cssText += ";width:100px;height:50px;' +
+    'transform-origin:0 0;transform:scale(2)"; let d = document.createElement("div"); d.style.cssText = ' +
+    '"position:absolute;left:60px;top:60px;width:20px;height:20px;background:red"; document.body.append(d); ' +
+    'onmousedown = e => say("out " + e.target.localName)');
+  Expect('there;');
+  WaitForPicture(Tab);
+  RunFor(Tab, 100000);
+  Send(kMouseMove, 150, 100);
+  Send(kMouseDown, 150, 100);
+  Send(kMouseUp, 150, 100);
+  Expect('in 50,25;');
+  Send(kMouseMove, 70, 70);
+  Expect('left;');
+  Send(kMouseDown, 70, 70);
+  Send(kMouseUp, 70, 70);
+  Expect('out div;');
+  Tab.Free;
+  { the wheel: first the frame, and when that is at its end the page around it }
+  Said := '';
+  Tab := Run('document.body.style.height = "1000px"; onscroll = () => say("page " + (scrollY > 0)); ' +
+    'frame("b", "document.body.style.height = `110px`; onscroll = () => { if (scrollY == 10) tell(`frame`) }; ' +
+    'requestAnimationFrame(() => tell(`there`))")');
+  Expect('there;');
+  RunFor(Tab, 100000);
+  Send(kMouseMove, 150, 100);
+  Send(kMouseWheel, 150, 100, '', 100);
+  Expect('frame;');
+  RunFor(Tab, 300000);
+  Send(kMouseWheel, 150, 100, '', 30);
+  Said := Said + 'page true;';
+  EXPECT_EQ(string(Said), Copy(WaitForTitle(Tab, Said), 1, Length(Said)));
+  Tab.Free;
+  { Tab goes through the page, the frame and the page again }
+  Said := '';
+  Tab := Run('function field(n) { let i = document.createElement("input"); document.body.append(i); ' +
+    'i.onfocus = () => say(n); i.onblur = () => say("-" + n); } field(1); ' +
+    'frame("b", "for (let n of [2, 3]) { let i = document.createElement(`input`); document.body.append(i); ' +
+    'i.onfocus = () => tell(`in` + n) } tell(`there`)"); field(4)');
+  Expect('there;');
+  Send(kKeyDown, 0, 0, 'Tab');
+  Expect('1;');
+  Send(kKeyDown, 0, 0, 'Tab');
+  Expect('-1;in2;');
+  Send(kKeyDown, 0, 0, 'Tab');
+  Expect('in3;');
+  Send(kKeyDown, 0, 0, 'Tab');
+  Expect('4;');
+  Tab.Free;
+  { a list that hangs over the page, and a question }
+  Said := '';
+  Watcher.HasQuestion := False;
+  Tab := Run('frame("b", () => { document.body.innerHTML = `<select style="display:block;width:200px;height:100px">' +
+    '<option>one<option>two</select>`; document.querySelector("select").onchange = e => { alert("hello"); tell(e.target.value) }; ' +
+    'tell("there") })');
+  Expect('there;');
+  WaitForPicture(Tab);
+  RunFor(Tab, 100000);
+  Press(Tab);
+  WaitForChoice(Tab);
+  EXPECT_TRUE(Watcher.HasQuestion);
+  if not Watcher.HasQuestion then Exit;
+  EXPECT_EQ(50, Watcher.Question.Area.X);
+  EXPECT_EQ(50, Watcher.Question.Area.Y);
+  EXPECT_EQ(200, Watcher.Question.Area.Width);
+  Tab.Current.Choose(Watcher.Question.Number, Watcher.Question.Items[1].Value);
+  WaitForQuestion(Tab);
+  EXPECT_EQ('hello', string(Tab.Current.Asking.Text));
+  Tab.Current.Answer(True, '');
+  Expect('two;');
+  Tab.Free;
+  End_;
+  EXPECT_EQ('', string(Trouble));
+end;
+
 procedure RegisterTests;
 begin
+  TEST('WebContentsTest', 'FramesWithin', FramesWithin);
+  TEST('WebContentsTest', 'FramesKeep', FramesKeep);
+  TEST('WebContentsTest', 'FramesCrash', FramesCrash);
+  TEST('WebContentsTest', 'FramesListen', FramesListen);
+  TEST('WebContentsTest', 'Frames', Frames);
   TEST('WebContentsTest', 'Shows', Shows);
   TEST('WebContentsTest', 'Sites', Sites);
   TEST('WebContentsTest', 'Leads', Leads);

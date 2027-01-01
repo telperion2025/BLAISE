@@ -54,7 +54,7 @@ implementation
 uses
   v8.roots, blink.intersection_observer, blink.string_functions, blink.script_wrappable, blink.idl, blink.reflection,
   blink.dom_methods, blink.embedded_page, blink.fragment_painter, blink.page_layout, blink.paint_artifact,
-  cc.paint_op_buffer;
+  cc.paint_op_buffer, gfx.geometry, skia.rect;
 
 { Only an object belongs to a form. }
 function TFrameOwnerElement.IsFormAssociated: Boolean;
@@ -221,11 +221,25 @@ var
   Page: TPageLayout;
   Artifact: TPaintArtifact;
   List: TDisplayItemList;
+  Size: TSize;
+  Recorder: TPaintRecorder;
 begin
   Rec := nil;
   Result := (Owner is TFrameOwnerElement) and (TFrameOwnerElement(Owner).Frame <> nil);
   if not Result then
     Exit;
+  { the picture of a page in another process is put there by the browser }
+  if TFrameOwnerElement(Owner).Frame.IsRemote then
+  begin
+    Size := SizeOfWindow(TFrameOwnerElement(Owner).Frame.Window);
+    if Size.IsEmpty then
+      Exit;
+    Recorder := TPaintRecorder.Create;
+    Recorder.DrawHole(TFrameOwnerElement(Owner).Frame.Id, TSkRect.MakeWH(Size.Width, Size.Height));
+    Rec := Recorder.Finish;
+    Recorder.Free;
+    Exit;
+  end;
   Page := LaidOut(TFrameOwnerElement(Owner).Frame.Window.Document);
   if (Page = nil) or (Page.Result_ = nil) or Page.Size.IsEmpty then
     Exit;

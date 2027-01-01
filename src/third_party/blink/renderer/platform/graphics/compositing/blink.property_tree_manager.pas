@@ -64,7 +64,7 @@ type
     { in the space of Transform }
     Offset: TVector2dF;
     Size: TSize;
-    DrawsContent, IsOpaque, HasText, IsBackdropMask: Boolean;
+    DrawsContent, IsOpaque, HasText, HasHoles, IsBackdropMask: Boolean;
     { it needs no pixels of its own }
     IsSolid: Boolean;
     { with IsSolid all that there is }
@@ -661,6 +661,7 @@ begin
   Layer.Transform := Pending.State.Transform;
   Layer.Clip := Pending.State.Clip;
   Layer.HasText := Pending.HasText;
+  Layer.HasHoles := Pending.HasHoles;
   if Pending.Kind <> kScrollHitTestLayer then
   begin
     Layer.IsSolid := Pending.UsesSolidColorLayer;

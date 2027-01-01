@@ -1,13 +1,13 @@
 { content.page_messages - what the browser and its page processes say to each other, and how the larger things among
-  that are written. In place of Chromium 150's content/common/*.mojom and third_party/blink/public/mojom.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
-
-  A page process shows the pages of one site. It calculates and draws. All else is with the browser: files, the network,
-  cookies, the window, and the parts of the window around the page. So most of what a page process says is a question,
-  and the browser looks whether it may ask that: see content.child_process_security_policy.
-
-  A place for a page, the topmost TFrame of a tab, has a number in these messages. Those that the browser makes count up
-  from 1, and those that a script opens count down from -1. }
+  that are written. In place of Chromium 150's content/common/*.mojom and third_party/blink/public/mojom. Copyright
+  (c) 2026 telperion2025. BSD licence, see LICENSE.  A page process shows the pages of one site. It calculates and
+  draws. All else is with the browser: files, the network, cookies, the window, and the parts of the window around the
+  page. So most of what a page process says is a question, and the browser looks whether it may ask that: see
+  content.child_process_security_policy.  Every frame has a number in these messages, which is the same in all
+  processes. Those that the browser makes, the places for pages in its tabs, count up from 1. All others are made by
+  pages. In the upper half of their numbers is that of the process, which it hears in kHello, so that two processes
+  never give the same one.  A page can have frames that are in other processes, see content.frame_tree. Such a frame
+  is a part, and has a place like that of a tab: in TToPage "Frame" can be either, if nothing else is said. }
 unit content.page_messages;
 
 {$mode delphi}{$H+}
@@ -39,7 +39,7 @@ type
     kSetShown,
     { has it the keyboard? [Frame, flag] }
     kSetFocus,
-    { [Frame, event] }
+    { [Frame, number, event] }
     kEvent,
     { the button of the mouse is up, whatever was said. [Frame] }
     kReleaseMouse,
@@ -84,7 +84,44 @@ type
     { Are you still there? It answers with kPong, whatever else it has to do }
     kPing,
     { It answers with kFinished when all is done that was said before }
-    kFinish);
+    kFinish,
+    { The first of all. [the number of the process] }
+    kHello,
+    { All frames of a page in which this process has one. Each frame is: its number, name, origin, sandbox, how many
+      are in it, and those. [how many places the history has, the topmost frame] }
+    kTree,
+    { A frame of kTree shall be shown here, and its element is in another process. [Frame, IsShown, TPageView] }
+    kOpenPart,
+    { the element of that frame is gone. [Frame] }
+    kClosePart,
+    { no frame of that page is here any more. [topmost frame] }
+    kDropTree,
+    { Another process shows this frame from now on, or shows something new in it. [Frame] }
+    kLeaveFrame,
+    { a frame whose element is here has all that it needs. [Frame] }
+    kPartLoaded,
+    { which part of its page can be seen in the page around it. [Frame, x, y, width, height] }
+    kSetSeen,
+    { which frame has the keyboard, wherever it is. [Frame] }
+    kFocusIs,
+    { The tabulator has come to this frame. IsInto: to its page; else out of it, to what comes after its element.
+      [Frame, IsForward, IsInto] }
+    kTab,
+    { Nothing in the frame could be scrolled, so what is around it may be. [Frame, x, y, TPersonScrolls] }
+    kScrollAround,
+    { window.postMessage. [target, source, origin, wanted origin, bytes, count, and each port] }
+    kPosted,
+    { something for a port, or that the other end was closed. [port, bytes, count, and each port]; [port] }
+    kPortHasCome,
+    kPortClosed,
+    { A frame of this page shows something else. [Frame, number of the place in its process, address, IsNew] }
+    kPlaceElsewhere,
+    { it shall show that again. [Frame, number of the place, address] }
+    kShowPlace,
+    { a script in another process wants to go back or forward. [Frame, steps, IsHeld] }
+    kTraverseFrom,
+    { its page stays, and only what is behind # in the address is another one. [Frame, address] }
+    kGoToHash);
 
   { from a page process }
   TFromPage = (
@@ -94,7 +131,8 @@ type
     kState,
     { all that it can go back and forward to, for kRestore. [Frame, history] }
     kHistory,
-    { There is a new picture in the shared memory. [Frame, width, height] }
+    { There is a new picture in the shared memory. X and Y: where its corner is in the page. The holes as WriteHoles has
+      them. [Frame, X, Y, width, height, holes] }
     kPainted,
     { What the mouse looks like, and where the link under it leads. [Frame, cursor, address] }
     kLook,
@@ -144,7 +182,31 @@ type
     { it is not needed any more. [number] }
     kSocketFree,
     kPong,
-    kFinished);
+    kFinished,
+    { All frames of this process in one of its places. Each frame is: its name, origin, address, how many are in it,
+      and for each of those: number, name, sandbox, width, height, whether it is here, and if so, the frame. [Frame,
+      frame] }
+    kFrames,
+    { It shows this frame now, which another process had. [Frame, how many kLeaveFrame have come] }
+    kClaim,
+    { the page in it has all that it needs. [Frame] }
+    kPartIsLoaded,
+    { An event was in a frame of another process. Frame 0: the mouse is not in one any more. [Frame, event, frame
+      within] }
+    kOver,
+    { a frame has the keyboard now. [Frame] }
+    kFocused,
+    { as kTab and kScrollAround, before the browser has found out whom it concerns }
+    kTabGoes,
+    kScrollGoes,
+    { as kPosted, kPortHasCome and kPortClosed }
+    kPost,
+    kPortPost,
+    kPortClose,
+    { as kPlaceElsewhere, kShowPlace and kTraverseFrom }
+    kPlaceMade,
+    kGoToPlace,
+    kTraverseGoes);
 
   { what a page wants to have chosen }
   TQuestion = (
@@ -402,7 +464,7 @@ begin
   Result.Asker := ReadAsker(M);
   Result.IsForFile := M.Flag;
   Result.FileName := M.Text;
-  Result.Frame := M.Small;
+  Result.Frame := M.Int;
   Result.Kind := M.Number(Ord(High(TNavigationKind)));
   Result.Sandbox := M.Number(High(LongInt));
 end;

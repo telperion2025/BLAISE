@@ -21,6 +21,8 @@ type
     FFrame: TFrame;
     { which buttons of the mouse are down, as MouseEvent.buttons has it }
     FButtons: LongInt;
+    { the same for FHolder }
+    FHeldButtons: LongInt;
     { where the mouse is, if it is over the page }
     FMouseX, FMouseY: LongInt;
     FHasMouse: Boolean;
@@ -37,25 +39,37 @@ type
     FRoom: TSize;
     FScreenScale, FZoom: Double;
     FTiles: TTileCache;
+    FHoles: TPictureHoles;
+    { the frame of another process that the mouse is over, and the one that its button went down in. That one has the
+      mouse until all buttons are up }
+    FForwarded, FOver, FHolder: TFrame;
     procedure SetScreenScale(Value: Double);
     procedure SetZoom(Value: Double);
     procedure Fit;
     function HandleScrollbars(const Event: TWindowEvent): Boolean;
     procedure HandleMouse(const Event: TWindowEvent; X, Y: LongInt);
+    function Forwards(const Event: TWindowEvent): Boolean;
     procedure HandleKey(const Event: TWindowEvent);
   public
     constructor Create(AFrame: TFrame);
     destructor Destroy; override;
     procedure Trace(Visitor: TVisitor); override;
-    { How much room the page has. This and all places in the window are in the pixels of a style sheet, of which each has
-      ScreenScale pixels of the screen. The page itself gets less room than that if it is shown larger. }
+    { How much room the page has. This and all places in the window are in the pixels of a style sheet, of which each
+      has ScreenScale pixels of the screen. The page itself gets less room than that if it is shown larger. }
     procedure Resize(Width, Height: LongInt);
     { something that somebody did. X and Y are where the corner of the page is in the window }
     procedure Handle(const Event: TWindowEvent; X, Y: LongInt);
     { something has changed since it was drawn }
     function NeedsPaint: Boolean;
-    { draws all of it. Target has the size of Resize times ScreenScale }
-    procedure Paint(const Target: TSkPixmap);
+    { Draws all of it. Target has the size of Resize times ScreenScale. Or it is only a part of that, whose corner is at
+      X and Y, in pixels of the screen. A page within one of another process leaves those pixels transparent where it
+      has no background }
+    procedure Paint(const Target: TSkPixmap; X: LongInt = 0; Y: LongInt = 0);
+    { After Paint: the places in the picture that belong to other processes }
+    property Holes: TPictureHoles read FHoles;
+    { In which frame something happened that Handle was told last, if another process shows that frame. Then this page
+      has not done anything about it. nil: it was for this page }
+    property Forwarded: TFrame read FForwarded;
     { the next Paint is needed whatever happens }
     procedure Invalidate;
     { nobody sees it now, and memory is short: what was drawn goes. False if there was nothing }
@@ -84,6 +98,10 @@ uses
 type
   Kw = TCSSValueID;
 
+const
+  { from the number of a button to its bit in "buttons" }
+  kBits: array[0..4] of LongInt = (1, 4, 2, 8, 16);
+
 constructor TWebFrameWidget.Create(AFrame: TFrame);
 begin
   FFrame := AFrame;
@@ -105,6 +123,9 @@ begin
   Visitor.Trace(FFrame);
   Visitor.Trace(FPaintedWindow);
   Visitor.Trace(FBar.Node);
+  Visitor.Trace(FForwarded);
+  Visitor.Trace(FOver);
+  Visitor.Trace(FHolder);
 end;
 
 function TWebFrameWidget.ForgetPictures: Boolean;
@@ -198,16 +219,55 @@ begin
   end;
 end;
 
+{ Is the mouse in a frame that another process shows? This page hears once that it is over the element of that frame,
+  and then nothing more. What is pressed down in one page belongs to that one until it is up again. }
+function TWebFrameWidget.Forwards(const Event: TWindowEvent): Boolean;
+var
+  Inner: TFrame;
+  Input: TPointerInput;
+begin
+  Inner := FHolder;
+  if (Inner <> nil) and (Inner.IsClosed or not Inner.IsRemote) then
+  begin
+    { it was taken out while the button was down }
+    FHolder := nil;
+    FHeldButtons := 0;
+    Inner := nil;
+  end;
+  if (Inner = nil) and (FButtons = 0) and (FBar.Node = nil) and (FFrame.Window.Document <> nil) then
+    Inner := PlaceAt(FFrame, FMouseX, FMouseY).Remote;
+  Result := Inner <> nil;
+  if not Result then
+  begin
+    FOver := nil;
+    Exit;
+  end;
+  FForwarded := Inner;
+  if FOver <> Inner then
+  begin
+    FOver := Inner;
+    Input := PointerInput(TPointerKind.kMouse, FMouseX, FMouseY);
+    Input.Modifiers := ModifiersOf(Event);
+    PointerMoves(FFrame, Input);
+  end;
+  if not (Event.Button in [0..4]) then Exit;
+  if Event.Kind = kMouseDown then
+  begin
+    FHeldButtons := FHeldButtons or kBits[Event.Button];
+    FHolder := Inner;
+  end;
+  if Event.Kind = kMouseUp then FHeldButtons := FHeldButtons and not kBits[Event.Button];
+  if FHeldButtons = 0 then FHolder := nil;
+end;
+
 procedure TWebFrameWidget.HandleMouse(const Event: TWindowEvent; X, Y: LongInt);
-const
-  { from the number of a button to its bit in "buttons" }
-  kBits: array[0..4] of LongInt = (1, 4, 2, 8, 16);
 var
   Input: TPointerInput;
 begin
   FMouseX := Floor((Event.X - X) / FZoom);
   FMouseY := Floor((Event.Y - Y) / FZoom);
   FHasMouse := True;
+  if Forwards(Event) then Exit;
   if HandleScrollbars(Event) then Exit;
   Input := PointerInput(TPointerKind.kMouse, FMouseX, FMouseY);
   Input.Modifiers := ModifiersOf(Event);
@@ -249,6 +309,7 @@ procedure TWebFrameWidget.Handle(const Event: TWindowEvent; X, Y: LongInt);
 var
   Input: TPointerInput;
 begin
+  FForwarded := nil;
   case Event.Kind of
     kMouseMove, kMouseDown, kMouseUp, kMouseWheel: HandleMouse(Event, X, Y);
     kMouseLeave:
@@ -257,10 +318,11 @@ begin
         ActiveNode := nil;
         { it is somewhere outside of all that there is }
         FHasMouse := False;
+        FOver := nil;
         Input := PointerInput(TPointerKind.kMouse, -1, -1);
         Input.Button := -1;
         Input.Buttons := FButtons;
-        PointerMoves(FFrame, Input);
+        PointerLeaves(FFrame, Input);
       end;
     kKeyDown, kKeyUp: HandleKey(Event);
   end;
@@ -309,18 +371,25 @@ begin
   Inc(Window.MarkVersion);
 end;
 
-procedure TWebFrameWidget.Paint(const Target: TSkPixmap);
+procedure TWebFrameWidget.Paint(const Target: TSkPixmap; X, Y: LongInt);
 var
   Wait: Double;
   Layout: TPageLayout;
   Artifact: TPaintArtifact;
   T0, T1, T2, T3, T4: Int64;
+  I: LongInt;
 begin
   T0 := PlatformMicros;
   Styled(FFrame.Window.Document);
   T1 := PlatformMicros;
   Layout := LaidOut(FFrame.Window.Document);
   T2 := PlatformMicros;
+  FHoles := nil;
+  if FFrame.Parent <> nil then
+  begin
+    for I := 0 to Target.Height - 1 do FillDWord(Target.Addr32(0, I)^, Target.Width, 0);
+    if Layout <> nil then Layout.View.IsTransparent := True;
+  end;
   if Layout <> nil then
   begin
     PictureTime := LoopTime / 1000000;
@@ -329,7 +398,7 @@ begin
     try
       PaintPage(Layout.View, Layout.Result_.Box, Layout.Engine.Images, Artifact, True);
       T3 := PlatformMicros;
-      DrawArtifact(Artifact, Target, FTiles, FFrame.PixelRatio);
+      DrawArtifact(Artifact, Target, FTiles, FFrame.PixelRatio, @FHoles, X, Y);
       T4 := PlatformMicros;
       Inc(WorkMicros, T4 - T2);
       if GetEnvironmentVariable('BLAISE_TIMES') = '1' then
@@ -346,8 +415,8 @@ begin
   FPaintedMoves := MovesOfAll(FFrame);
   FPaintedSize := TSize.Create(FFrame.Width, FFrame.Height);
   if IsInfinite(PictureWait) then Exit;
-  { There are at most 60 pictures a second. Painting may take half of the time at most, so that something is left for all
-    others. }
+  { There are at most 60 pictures a second. Painting may take half of the time at most, so that something is left for
+    all others. }
   Wait := Max(Max(PictureWait * 1000, 16.0), (PlatformMicros - T0) / 1000);
   if (FFrame.Window.PictureDue > 0) and (FFrame.Window.PictureDue <= FFrame.Window.Now + Wait) then Exit;
   FFrame.Window.PictureDue := FFrame.Window.Now + Wait;
@@ -365,6 +434,8 @@ var
   Input: TPointerInput;
 begin
   FBar := Default(TScrollbarHit);
+  FHolder := nil;
+  FHeldButtons := 0;
   if FButtons = 0 then Exit;
   FButtons := 0;
   { outside, so that nothing is clicked by it }

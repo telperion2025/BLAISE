@@ -74,8 +74,8 @@ implementation
 
 uses
   base.base64, base.strings.string_view, base.time.time, url.gurl, blink.body_stream_buffer, blink.event_loop,
-  blink.fetcher, blink.idl, blink.local_frame, blink.text_resource_decoder, blink.structured_clone, v8.promise,
-  v8.roots;
+  blink.fetcher, blink.idl, blink.local_frame, blink.text_resource_decoder, blink.serialized_value,
+  blink.structured_clone, v8.promise, v8.roots;
 
 { In whole milliseconds. }
 function CurrentTimeMs: Double;
@@ -616,6 +616,115 @@ begin
   end;
 end;
 
+{ --- as bytes, for a page in another process --- }
+
+const
+  kFiles = 'files';
+
+procedure PutPart(var Bytes: RawByteString; const Part: RawByteString);
+var
+  Size: Int64;
+  Before: SizeInt;
+begin
+  Size := Length(Part);
+  Before := Length(Bytes);
+  SetLength(Bytes, Before + SizeOf(Size) + Size);
+  Move(Size, Bytes[Before + 1], SizeOf(Size));
+  if Size > 0 then
+    Move(Part[1], Bytes[Before + 1 + SizeOf(Size)], Size);
+end;
+
+{ False if the bytes end before that. They may come from a process that means no good. }
+function TakePart(const Bytes: RawByteString; var At_: SizeInt; out Part: RawByteString): Boolean;
+var
+  Size: Int64;
+begin
+  Part := '';
+  if Length(Bytes) - At_ < SizeOf(Size) then
+    Exit(False);
+  Move(Bytes[At_ + 1], Size, SizeOf(Size));
+  Inc(At_, SizeOf(Size));
+  Result := (Size >= 0) and (Size <= Length(Bytes) - At_);
+  if not Result then
+    Exit;
+  Part := Copy(Bytes, At_ + 1, Size);
+  Inc(At_, Size);
+end;
+
+{ First what it is (a blob, a file, or a list of files), then for each one its texts, its time and its data. }
+function PackBlob(Obj: TScriptWrappable; out Name, Bytes: RawByteString): Boolean;
+var
+  F: TFile;
+
+  procedure PutBlob(B: TBlob);
+  var
+    Time: RawByteString;
+  begin
+    PutPart(Bytes, UTF8Encode(B.MimeType));
+    PutPart(Bytes, B.Data);
+    if not (B is TFile) then
+      Exit;
+    PutPart(Bytes, UTF8Encode(TFile(B).Name));
+    PutPart(Bytes, UTF8Encode(TFile(B).RelativePath));
+    SetString(Time, PAnsiChar(@TFile(B).LastModified), SizeOf(Double));
+    PutPart(Bytes, Time);
+  end;
+
+begin
+  Name := kFiles;
+  Bytes := '';
+  Result := True;
+  if Obj is TFileList then
+  begin
+    PutPart(Bytes, 'list');
+    for F in TFileList(Obj).Files do
+      PutBlob(F);
+  end
+  else if Obj is TFile then
+  begin
+    PutPart(Bytes, 'file');
+    PutBlob(TFile(Obj));
+  end
+  else if Obj is TBlob then
+  begin
+    PutPart(Bytes, 'blob');
+    PutBlob(TBlob(Obj));
+  end
+  else
+    Result := False;
+end;
+
+function UnpackBlob(const Bytes: RawByteString): TScriptWrappable;
+var
+  Kind, MimeType, Data, FileName_, Path, Time: RawByteString;
+  At_: SizeInt;
+  Stamp: Double;
+  F: TFile;
+begin
+  Result := nil;
+  At_ := 0;
+  if not TakePart(Bytes, At_, Kind) then
+    Exit;
+  if Kind = 'list' then
+    Result := TFileList.Create;
+  while At_ < Length(Bytes) do
+  begin
+    if not TakePart(Bytes, At_, MimeType) or not TakePart(Bytes, At_, Data) then
+      Exit(nil);
+    if Kind = 'blob' then
+      Exit(TBlob.Create(Data, UTF8Decode(MimeType)));
+    if not TakePart(Bytes, At_, FileName_) or not TakePart(Bytes, At_, Path) or not TakePart(Bytes, At_, Time) or
+      (Length(Time) <> SizeOf(Stamp)) then
+      Exit(nil);
+    Move(Time[1], Stamp, SizeOf(Stamp));
+    F := TFile.Create(Data, UTF8Decode(FileName_), UTF8Decode(MimeType), Stamp);
+    F.RelativePath := UTF8Decode(Path);
+    if Result = nil then
+      Exit(F);
+    TFileList(Result).Add(F);
+  end;
+end;
+
 function CloneBlob(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
 begin
   Result := CloneFile(Obj);
@@ -655,6 +764,7 @@ begin
   Method(URL_revokeObjectURL, RevokeUrl);
   OnFetchBlob := FetchBlob;
   AddCloner(CloneBlob);
+  AddPacker(PackBlob, kFiles, UnpackBlob);
 end;
 
 end.

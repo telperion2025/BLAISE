@@ -1790,7 +1790,7 @@ begin
   { Painting and laying out have taken so much time since the last frame, and as much is left for all else. }
   Wait := Min(WorkMicros / 1000000, kLongestWait);
   WorkMicros := 0;
-  if Window.Frame.Top.IsHidden then Wait := kWaitWhileHidden;
+  if Window.Frame.Root.IsHidden then Wait := kWaitWhileHidden;
   if not IsAny then
   begin
     FIsMoving := False;

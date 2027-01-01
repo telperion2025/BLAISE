@@ -293,13 +293,13 @@ begin
 end;
 
 { Of a pop-up window it is what the script asked for, of a page the size of the browser, and of a frame that of the
-  element around it. }
+  element around it. If that element is in another process, the browser has told the size. }
 function SizeOfWindow(Window: TDOMWindow): TSize;
 var
   Box: TLayoutObject;
   Size: TPhysicalSize;
 begin
-  if (Window.Frame <> nil) and (Window.Frame.Parent = nil) and (Window.Frame.Width > 0) then
+  if (Window.Frame <> nil) and (Window.Frame.Root = Window.Frame) and (Window.Frame.Width > 0) then
     Exit(TSize.Create(Window.Frame.Width, Window.Frame.Height));
   if (Window.Frame = nil) or (Window.Frame.Owner = nil) then Exit(TSize.Create(WindowWidth, WindowHeight));
   { So the page around it has to be laid out first. }
@@ -313,7 +313,7 @@ end;
 { The same for a page and all the frames in it. }
 function PixelRatioOf(Window: TDOMWindow): Double;
 begin
-  if Window.Frame = nil then Result := 1 else Result := Window.Frame.Top.PixelRatio;
+  if Window.Frame = nil then Result := 1 else Result := Window.Frame.Root.PixelRatio;
 end;
 
 { --- TPageLayout --- }

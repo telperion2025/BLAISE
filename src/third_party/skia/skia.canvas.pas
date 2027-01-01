@@ -97,6 +97,8 @@ type
     procedure ClipRRect(const R: TSkRRect; AntiAlias: Boolean; Op: TSkClipOp = kSkClipIntersect);
     procedure ClipPath(const Path: TSkPath; AntiAlias: Boolean; Op: TSkClipOp = kSkClipIntersect);
     function IsClipEmpty: Boolean;
+    { is it a layer that is drawn on now, and not yet the pixels themselves? }
+    function IsOnLayer: Boolean;
     { in pixels }
     function DeviceClipBounds: TSkIRect;
     { what is drawn already within Path is seen through Filter. Mask, if it is not nil, says with its alpha how much of
@@ -646,6 +648,15 @@ begin
 end;
 
 { True: whatever is drawn, nothing will be seen }
+function TSkCanvas.IsOnLayer: Boolean;
+var
+  I: LongInt;
+begin
+  Result := False;
+  for I := 0 to FCount - 1 do
+    Result := Result or FStates[I].IsLayer;
+end;
+
 function TSkCanvas.IsClipEmpty: Boolean;
 begin
   Result := FStates[FCount - 1].Clip.IsEmpty;

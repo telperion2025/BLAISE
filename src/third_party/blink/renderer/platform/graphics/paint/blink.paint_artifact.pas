@@ -32,6 +32,8 @@ type
     Outset: TRasterEffectOutset;
     Background: TBackgroundColor;
     HasText: Boolean;
+    { there are places in it for pictures of other processes. It is a single item then }
+    HasHoles: Boolean;
     { clicks go through all of it }
     IsClickedThrough: Boolean;
     { it is there, but so faint that it is not drawn }
@@ -242,6 +244,8 @@ begin
   Place := TightVisualRect(Rec, VisualRect);
   FItems[FItemCount].Rec := Rec;
   FItems[FItemCount].VisualRect := Place;
+  if Rec.Buffer.HasHoles then
+    ForceNewChunk;
   EnsureChunk;
   Chunk := @FChunks[FChunkCount - 1];
   Inc(Chunk.Count);
@@ -258,6 +262,13 @@ begin
   end;
   if Outset > Chunk.Outset then
     Chunk.Outset := Outset;
+  { Such an item is drawn by itself, and not on the tiles of others: see blink.layer_drawing. }
+  if Rec.Buffer.HasHoles then
+  begin
+    Chunk.HasHoles := True;
+    Chunk.OpaqueRect := TRect.Create(0, 0, 0, 0);
+    ForceNewChunk;
+  end;
 end;
 
 { clicks go through a chunk only if they go through all of it }

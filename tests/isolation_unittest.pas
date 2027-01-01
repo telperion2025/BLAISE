@@ -239,23 +239,20 @@ begin
   A := AnswerOf('https://b.test/x', 'application/json', '{"secret":1}');
   A.Kind := TAnswerKind.kCors;
   EXPECT_TRUE(Lock.CleanAnswer(R, A));
-  { A page in an iframe becomes a guest. From then on the process may speak for it, but not for others }
-  EXPECT_FALSE(Lock.AllowsOrigin('https://b.test'));
+  { A page in an iframe does not give the process the right to speak for it: see WebContentsTest for where it goes }
   R.Destination := 'iframe';
   A := AnswerOf('https://b.test/x', 'text/html', '<html>');
   EXPECT_TRUE(Lock.CleanAnswer(R, A));
-  EXPECT_TRUE(Lock.AllowsOrigin('https://b.test'));
-  EXPECT_FALSE(Lock.AllowsOrigin('https://www.b.test'));
-  { unless it does not want to be there }
-  A := AnswerOf('https://c.test/x', 'text/html', '<html>', 'X-Frame-Options', 'deny');
-  EXPECT_FALSE(Lock.CleanAnswer(R, A));
-  EXPECT_FALSE(Lock.AllowsOrigin('https://c.test'));
-  { what it has at home it does not get here }
+  EXPECT_FALSE(Lock.AllowsOrigin('https://b.test'));
+  { What a site keeps within another one is only for it, and only when the browser has put a page of it in there }
   EXPECT_TRUE(Lock.AllowsArea('https://a.test'));
   EXPECT_FALSE(Lock.AllowsArea('https://b.test'));
-  EXPECT_TRUE(Lock.AllowsArea('https://b.test^https://a.test'));
+  EXPECT_FALSE(Lock.AllowsArea('https://b.test^https://a.test'));
+  EXPECT_FALSE(Lock.AllowsArea('https://a.test^https://b.test'));
+  Lock.AddTop('https://b.test');
+  EXPECT_TRUE(Lock.AllowsArea('https://a.test^https://b.test'));
+  EXPECT_FALSE(Lock.AllowsArea('https://a.test^https://c.test'));
   EXPECT_FALSE(Lock.AllowsArea('https://b.test^https://b.test'));
-  EXPECT_FALSE(Lock.AllowsArea('https://c.test^https://a.test'));
   EXPECT_FALSE(Lock.AllowsArea('file://'));
   EXPECT_FALSE(Lock.AllowsArea('null'));
   Lock.Free;

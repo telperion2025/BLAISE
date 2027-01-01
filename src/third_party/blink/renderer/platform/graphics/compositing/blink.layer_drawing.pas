@@ -9,6 +9,8 @@
     layer after the other is drawn, tile by tile, on what is there already; tiles outside of the window are never made;
   - nothing is animated, and the page is as large as its author wants it;
   - a mask for what is seen through a filter has to be where it belongs by whole pixels;
+  - a page in another process has no layer. There is a hole in the picture of the page around it, and the browser puts
+    that of the other page behind it;
   - what lies in another plane is not sorted by its distance. }
 unit blink.layer_drawing;
 
@@ -17,9 +19,26 @@ unit blink.layer_drawing;
 interface
 
 uses
-  skia.pixmap, blink.paint_artifact, blink.property_tree_manager;
+  gfx.geometry, skia.matrix, skia.pixmap, blink.paint_artifact, blink.property_tree_manager;
 
 type
+  { A place in a picture for that of another process, which this one must not have. Nothing is drawn there but what lies
+    above the other picture. So all comes out right if Behind is drawn first, then the other one, and then this. }
+  TPictureHole = record
+    { which frame }
+    Id: Int64;
+    { from the frame, which is Width times Height, to pixels }
+    Matrix: TSkMatrix;
+    Width, Height: Single;
+    Opacity: Single;
+    { the pixels that it can touch, and what was there before. Without Area nothing of it can be seen }
+    Area: TRect;
+    Behind: TSkBitmap;
+  end;
+  { in the order in which they were drawn }
+  TPictureHoles = array of TPictureHole;
+  PPictureHoles = ^TPictureHoles;
+
   { Keeps the tiles that were drawn, for the next picture of the same page. Then only those with something new in them
     are drawn again, and when the page is scrolled those that come into sight. What a tile shows is known by a number
     that stands for all steps that draw in it. }
@@ -52,19 +71,22 @@ type
     constructor Create;
   end;
 
-{ Target is as large as the window. Cache may be nil. Scale says how many pixels of Target one unit of the page has: 2
-  on most screens with small pixels. Letters and pictures are then drawn that much finer, not made larger afterwards }
-procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache = nil; Scale: Single = 1);
+{ Target is as large as the window, or a part of it whose corner is at X and Y. Cache may be nil. Scale says how many
+  pixels of Target one unit of the page has: 2 on most screens with small pixels. Letters and pictures are then drawn
+  that much finer, not made larger afterwards }
+procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache = nil; Scale: Single = 1;
+  Holes: PPictureHoles = nil; X: LongInt = 0; Y: LongInt = 0);
 { all from the beginning: finds the layers too }
-procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache = nil; Scale: Single = 1);
+procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache = nil; Scale: Single = 1;
+  Holes: PPictureHoles = nil; X: LongInt = 0; Y: LongInt = 0);
 
 implementation
 
 uses
-  Math, base.content_hash, base.threading.worker_pool, cc.paint_image, cc.paint_op_buffer, gfx.geometry,
-    gfx.transform, skia.blend_mode,
+  Math, base.content_hash, base.threading.worker_pool, cc.paint_image, cc.paint_op_buffer, gfx.transform,
+  skia.blend_mode,
     skia.canvas, skia.color,
-  skia.draw, skia.image, skia.image_filter_types, skia.image_shader, skia.m44, skia.matrix, skia.paint, skia.path,
+  skia.draw, skia.image, skia.image_filter_types, skia.image_shader, skia.m44, skia.paint, skia.path,
   skia.rect, skia.rrect, skia.shader, blink.compositor_filter_operations, blink.paint_property_nodes,
   blink.heap, blink.pending_layer;
 
@@ -139,6 +161,9 @@ type
     FPlacings: array of TPlacing;
     { those that are drawn on, each the target of the next }
     FOpen: array of TSurface;
+    { where to write down the places for others. nil: nobody wants to know }
+    FHoles: PPictureHoles;
+    FWindowPixels: TSkPixmap;
     function SurfaceOf(Effect: TLayerEffect): TSurface;
     function ToScreen(Node: TTransformNode): TTransform;
     function ToTarget(Node: TTransformNode; Surface: TSurface): TTransform;
@@ -157,9 +182,11 @@ type
     procedure DrawLayer(const P: TPlacing);
     procedure DrawSolid(const P: TPlacing);
     procedure DrawTiles(const P: TPlacing);
+    procedure DrawWithHoles(const P: TPlacing);
+    procedure MakeHole(const P: TPlacing; Canvas: TSkCanvas; Id: Int64; const Area: TSkRect);
     function DrawMask(Layer: TCompositedLayer; Surface: TSurface; out X, Y: LongInt): TSkBitmap;
   public
-    constructor Create(ATree: TLayerTree; const ATarget: TSkPixmap; AScale: Single);
+    constructor Create(ATree: TLayerTree; const ATarget: TSkPixmap; AScale: Single; X, Y: LongInt);
     destructor Destroy; override;
     procedure Draw;
   end;
@@ -378,13 +405,14 @@ end;
 { --- TLayerDrawing: where things are --- }
 
 { the first surface is the window itself, so its pixels are the ones that were given }
-constructor TLayerDrawing.Create(ATree: TLayerTree; const ATarget: TSkPixmap; AScale: Single);
+constructor TLayerDrawing.Create(ATree: TLayerTree; const ATarget: TSkPixmap; AScale: Single; X, Y: LongInt);
 var
   S: TSurface;
 begin
   inherited Create;
   FTree := ATree;
-  FWindow := TRect.Create(0, 0, ATarget.Width, ATarget.Height);
+  FWindow := TRect.Create(X, Y, ATarget.Width, ATarget.Height);
+  FWindowPixels := ATarget;
   FWindowScale := AScale;
   S := TSurface.Create;
   S.FEffect := ATree.Root;
@@ -1219,12 +1247,143 @@ begin
   Canvas.Restore;
 end;
 
+var
+  { those that are at work just now, for OnHole }
+  Driller: TLayerDrawing;
+  DrilledPlacing: PPlacing;
+
+procedure HoleIsDrawn(Canvas: TSkCanvas; Id: Int64; const Area: TSkRect);
+begin
+  Driller.MakeHole(DrilledPlacing^, Canvas, Id, Area);
+end;
+
+{ Draws a layer without tiles, straight to where it belongs. On a tile a hole would only show the layers below. }
+procedure TLayerDrawing.DrawWithHoles(const P: TPlacing);
+var
+  Canvas: TSkCanvas;
+begin
+  Canvas := P.Surface.FCanvas;
+  Canvas.Save;
+  SetClip(P.Surface, P.IsClipped, P.ClipRect, P.HasCorners, P.Corners);
+  Canvas.SetMatrix(DeviceMatrix(P.ToTarget, P.Surface));
+  Driller := Self;
+  DrilledPlacing := @P;
+  if FHoles <> nil then
+    OnHole := HoleIsDrawn;
+  try
+    P.Layer.List.Raster(Canvas);
+  finally
+    OnHole := nil;
+  end;
+  Canvas.Restore;
+end;
+
+{ Takes out what is there already, all the way down to the window: also from the targets of the surface, which have
+  what lies behind it on them by now. What was in the window is kept in Behind. What comes later is drawn into the
+  hole, and so lies above the other picture. }
+procedure TLayerDrawing.MakeHole(const P: TPlacing; Canvas: TSkCanvas; Id: Int64; const Area: TSkRect);
+var
+  Hole: TPictureHole;
+  Nothing: TSkPaint;
+  Below: TSkCanvas;
+  M: TTransform;
+  ToWindow: TSkM44;
+  Clip: TRect;
+  Bounds: TSkIRect;
+  S: TSurface;
+  Opacity: Single;
+
+  procedure CopyBehind;
+  var
+    I: LongInt;
+  begin
+    Hole.Behind.Allocate(Hole.Area.Width, Hole.Area.Height);
+    for I := 0 to Hole.Area.Height - 1 do
+      Move(FWindowPixels.Addr32(Hole.Area.X, Hole.Area.Y + I)^, Hole.Behind.Pixmap.Addr32(0, I)^,
+        Hole.Area.Width * 4);
+  end;
+
+  { the whole pixels that R has a part in }
+  function Around(const R: TSkRect): TRect;
+  begin
+    Result := ToEnclosingRect(TRectF.Create(R.Left, R.Top, R.Right - R.Left, R.Bottom - R.Top));
+  end;
+
+begin
+  Nothing.BlendMode := kSkBlendClear;
+  Nothing.AntiAlias := True;
+  { first where it is on the surface, and which part of that the clips have left }
+  ToWindow := Canvas.CTM;
+  Bounds := Canvas.DeviceClipBounds;
+  Clip := TRect.Create(Bounds.Left, Bounds.Top, Bounds.Right - Bounds.Left, Bounds.Bottom - Bounds.Top);
+  Clip.Intersect(Around(ToWindow.AsM33.MapRect(Area)));
+  Hole := Default(TPictureHole);
+  Hole.Id := Id;
+  Hole.Width := Area.Right - Area.Left;
+  Hole.Height := Area.Bottom - Area.Top;
+  Opacity := P.Opacity;
+  { then from surface to surface }
+  S := P.Surface;
+  while S.FTarget <> nil do
+  begin
+    M := S.FToTarget;
+    ToWindow := TSkM44.Concat(DeviceMatrix(M, S.FTarget),
+      TSkM44.Concat(TSkM44.Make(TSkMatrix.Translate(S.FContent.X, S.FContent.Y)),
+      ToWindow));
+    Clip := MapEnclosing(M, TRect.Create(Clip.X + S.FContent.X, Clip.Y + S.FContent.Y, Clip.Width, Clip.Height));
+    if S.FIsClipped then
+      Clip.Intersect(S.FClipRect);
+    Clip := TRect.Create(Clip.X - S.FTarget.FContent.X, Clip.Y - S.FTarget.FContent.Y, Clip.Width, Clip.Height);
+    Opacity := Opacity * S.FOpacity;
+    S := S.FTarget;
+  end;
+  Clip.Intersect(TRect.Create(0, 0, FWindow.Width, FWindow.Height));
+  Hole.Area := Clip;
+  Hole.Opacity := Opacity;
+  Hole.Matrix := ToWindow.AsM33;
+  if not Clip.IsEmpty then
+    CopyBehind;
+  { now it is made, in each of them }
+  Canvas.DrawRect(Area, Nothing);
+  ToWindow := Canvas.CTM;
+  S := P.Surface;
+  if Canvas.IsOnLayer then
+  begin
+    { something in the list is drawn on pixels of its own, which will come onto those of the surface later }
+    if S.FTarget = nil then
+      Below := TSkCanvas.Create(FWindowPixels)
+    else
+      Below := TSkCanvas.Create(S.FPixels.Pixmap);
+    Below.ClipRect(TSkRect.MakeXYWH(Bounds.Left, Bounds.Top, Bounds.Right - Bounds.Left, Bounds.Bottom - Bounds.Top));
+    Below.SetMatrix(ToWindow);
+    Below.DrawRect(Area, Nothing);
+    Below.Free;
+  end;
+  while S.FTarget <> nil do
+  begin
+    ToWindow := TSkM44.Concat(DeviceMatrix(S.FToTarget, S.FTarget), TSkM44.Concat(TSkM44.Make(TSkMatrix.Translate(
+      S.FContent.X, S.FContent.Y)), ToWindow));
+    with S.FTarget.FCanvas do
+    begin
+      Save;
+      SetClip(S.FTarget, S.FIsClipped, S.FClipRect, S.FHasCorners, S.FCorners);
+      SetMatrix(ToWindow);
+      DrawRect(Area, Nothing);
+      Restore;
+    end;
+    S := S.FTarget;
+  end;
+  Insert(Hole, FHoles^, Length(FHoles^));
+end;
+
 { the part that can be seen may be empty }
 procedure TLayerDrawing.DrawLayer(const P: TPlacing);
 begin
   if P.IsClipped and P.ClipRect.IsEmpty or P.VisibleRect.IsEmpty then
     Exit;
-  if P.Layer.IsSolid then
+  if P.Layer.HasHoles then
+    DrawWithHoles(P)
+  else if P.Layer.IsSolid then
     DrawSolid(P)
   else
     DrawTiles(P);
@@ -1569,12 +1728,14 @@ begin
   Inc(FPicture);
 end;
 
-procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache; Scale: Single);
+procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache; Scale: Single;
+  Holes: PPictureHoles; X, Y: LongInt);
 var
   Drawing: TLayerDrawing;
 begin
-  Drawing := TLayerDrawing.Create(Tree, Target, Scale);
+  Drawing := TLayerDrawing.Create(Tree, Target, Scale, X, Y);
   Drawing.FCache := Cache;
+  Drawing.FHoles := Holes;
   if Cache <> nil then
   begin
     Cache.Drawn := 0;
@@ -1590,7 +1751,8 @@ begin
 end;
 
 { for tests and for pages that are drawn only once }
-procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache; Scale: Single);
+procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache; Scale: Single;
+  Holes: PPictureHoles; X, Y: LongInt);
 var
   Pending: TPendingLayers;
   Tree: TLayerTree;
@@ -1599,7 +1761,7 @@ begin
   Pending := Layerize(Artifact);
   Tree := TLayerTree.Create(Pending, Artifact.Trees.Root);
   try
-    DrawLayers(Tree, Target, Cache, Scale);
+    DrawLayers(Tree, Target, Cache, Scale, Holes, X, Y);
   finally
     Tree.Free;
     for I := 0 to High(Pending) do

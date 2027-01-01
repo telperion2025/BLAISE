@@ -232,9 +232,8 @@ begin
   Delete(FPlaces, Index, 1);
   if FCurrent > Index then Dec(FCurrent);
   if FComing = Place then FComing := nil;
-  { A script that has opened it holds it by a number below zero. It may still want to close it, or to send it elsewhere
-    }
-  if (Place.Id < 0) and (Place.Process <> nil) then
+  { A script that has opened it still holds its window. It may want to close it, or to send it elsewhere }
+  if Place.IsOfPage and (Place.Process <> nil) then
   begin
     if not Place.IsParked then Place.Park(0);
     Place.State := Default(TPageState);
@@ -573,7 +572,7 @@ end;
 function TWebContents.Discard: Boolean;
 begin
   Result := not FIsShown and (FComing = nil) and (Current.Process <> nil) and Current.HasHistory and
-    Current.State.CanComeBack and not Current.State.IsLoading and (Current.Id > 0);
+    Current.State.CanComeBack and not Current.State.IsLoading and not Current.IsOfPage;
   if not Result then Exit;
   Current.LetGo;
   FIsDiscarded := True;

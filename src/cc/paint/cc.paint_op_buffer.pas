@@ -122,7 +122,7 @@ type
     FCount, FSlowPaths: LongInt;
     { of all steps, once somebody has asked for it }
     FHash: QWord;
-    FHasHash: Boolean;
+    FHasHash, FHasHoles: Boolean;
     function GetOp(Index: LongInt): TPaintOp; inline;
     { Indices: of those that are to be drawn; nil for all }
     procedure PlaybackSome(Canvas: TSkCanvas; IsPattern, KeepsState: Boolean; Indices: PLongInt;
@@ -135,6 +135,8 @@ type
     function ContentHash: QWord;
     procedure Playback(Canvas: TSkCanvas; IsPattern: Boolean = False; KeepsState: Boolean = True);
     property Count: LongInt read FCount;
+    { something is left out in it, or in a list in it, for a picture of another process: see DrawHole }
+    property HasHoles: Boolean read FHasHoles;
     property Ops[Index: LongInt]: TPaintOp read GetOp; default;
   end;
 
@@ -184,6 +186,9 @@ type
       IsStrict: Boolean = True);
     procedure DrawText(const Runs: TGlyphRuns; X, Y: Single; const Flags: TPaintFlags);
     procedure DrawRecord(const Rec: IPaintRecord; KeepsState: Boolean = True);
+    { Here is a picture that this process does not have: that of a page in another one. Id says whose. It is as large as
+      Area. Whoever plays the list hears of it by OnHole, and has to see to it that the picture is seen there. }
+    procedure DrawHole(Id: Int64; const Area: TSkRect);
     destructor Destroy; override;
   end;
 
@@ -273,6 +278,11 @@ function MakeSaveLayerOp(Bounds: PSkRect; const Flags: TPaintFlags): TPaintOp;
 function MakeSaveBackdropLayerOp(const Flags: TPaintFlags; const Path: TSkPath; const Filter: ISkImageFilter): TPaintOp;
 function MakeSaveLayerAlphaOp(Bounds: PSkRect; Alpha: Single): TPaintOp;
 function MakeDrawRecordOp(const Rec: IPaintRecord; KeepsState: Boolean = True): TPaintOp;
+
+var
+  { Canvas is where the picture belongs, with its matrix and its clip. Only while a list with holes is played by
+    somebody who knows what to do with them. Otherwise nothing is drawn there }
+  OnHole: procedure(Canvas: TSkCanvas; Id: Int64; const Area: TSkRect);
 
 implementation
 
@@ -795,6 +805,30 @@ type
     procedure AddTo(var Hash: TContentHash); override;
   end;
 
+  { a place for a picture of another process }
+  THoleOp = class(TPaintOp)
+  private
+    FId: Int64;
+    FArea: TSkRect;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
+  end;
+
+procedure THoleOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  if Assigned(OnHole) and not IsPattern then
+    OnHole(Canvas, FId, FArea);
+end;
+
+procedure THoleOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Add(FId);
+  Hash.AddBytes(@FArea, SizeOf(FArea));
+end;
+
 procedure TSaveOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
 begin
   Canvas.Save;
@@ -1136,6 +1170,10 @@ begin
   FOps[FCount] := Op;
   Inc(FCount);
   FHasHash := False;
+  if Op is THoleOp then
+    FHasHoles := True
+  else if Op is TDrawRecordOp then
+    FHasHoles := FHasHoles or TDrawRecordOp(Op).FRecord.Buffer.HasHoles;
 end;
 
 { the only thing that Op draws, or nil if it draws none or more }
@@ -1581,6 +1619,16 @@ procedure TPaintRecorder.DrawRecord(const Rec: IPaintRecord; KeepsState: Boolean
 begin
   if (Rec <> nil) and (Rec.Buffer.Count > 0) then
     FBuffer.Push(MakeDrawRecordOp(Rec, KeepsState));
+end;
+
+procedure TPaintRecorder.DrawHole(Id: Int64; const Area: TSkRect);
+var
+  Op: THoleOp;
+begin
+  Op := THoleOp.Create;
+  Op.FId := Id;
+  Op.FArea := Area;
+  FBuffer.Push(Op);
 end;
 
 { ---- TDisplayItemList -------------------------------------------------------------- }

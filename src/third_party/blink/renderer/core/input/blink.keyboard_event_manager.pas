@@ -47,6 +47,9 @@ var
   KeyForList: function(Select: THTMLSelectElement; const Key: UnicodeString; HasAlt: Boolean): Boolean;
   { the arrows move the end of the selection }
   MovesCaret: function(Target: TNode; const Key: UnicodeString; Modifiers: TModifiers): Boolean;
+  { In a page process. The focus goes by the tabulator into a frame whose page is in another process, and out of one
+    whose element is in another process }
+  TabEnters, TabLeaves: procedure(Frame: TFrame; IsForward: Boolean);
 
 procedure KeyGoesDown(Page: TFrame; const Input: TKeyInput);
 procedure KeyGoesUp(Page: TFrame; const Input: TKeyInput);
@@ -67,6 +70,8 @@ function AskBeforeInput(Target: TElement; const InputType, Data: UnicodeString; 
 procedure StepInput(Input: THTMLInputElement; Direction: Double);
 { to the next element that the tabulator stops at, also in other frames }
 procedure AdvanceFocus(Page: TFrame; IsForward: Boolean);
+{ the same from Start, which is the element of a frame that the focus was in until now }
+procedure AdvanceFocusFrom(Start: TElement; IsForward: Boolean);
 
 implementation
 
@@ -544,10 +549,8 @@ end;
 
 { To the next element that the tabulator stops at, also in other frames. Goes into frames that it meets, and out of them
   at their ends. }
-procedure AdvanceFocus(Page: TFrame; IsForward: Boolean);
+procedure GoOnByTab(Window: TDOMWindow; Start: TNode; IsForward: Boolean);
 var
-  Window: TDOMWindow;
-  Start: TNode;
   E: TElement;
   Inner: TFrame;
   Kind: TFocusKind;
@@ -555,13 +558,6 @@ begin
   Kind := TFocusKind.kBackward;
   if IsForward then
     Kind := TFocusKind.kForward;
-  Window := FocusedWindow;
-  if (Window = nil) or (Window.Frame = nil) or (Window.Frame.Top <> Page) then
-    Window := Page.Window;
-  { From the element with the focus, or from where somebody has clicked. }
-  Start := Window.Document.FocusedElement;
-  if Start = nil then
-    Start := StartOfTab(Window.Document);
   repeat
     E := NextByTab(Window.Document, Start, IsForward);
     { At the end of this page: on in the one around it, from the element of this frame. At the end of all of them nobody
@@ -570,6 +566,13 @@ begin
     begin
       if Window.Frame.Owner = nil then
       begin
+        { the page around it is in another process, and goes on from the element of this frame }
+        if (Window.Frame.Parent <> nil) and Assigned(TabLeaves) then
+        begin
+          SetFocusedElement(Window.Document, nil, Kind);
+          TabLeaves(Window.Frame, IsForward);
+          Exit;
+        end;
         SetFocusedElement(Window.Document, nil, Kind);
         if FocusedWindow <> Window then
         begin
@@ -593,6 +596,15 @@ begin
         SelectAllIn(E);
       Exit;
     end;
+    { what is in it only the other process knows }
+    if Inner.IsRemote then
+    begin
+      SetFocusedElement(FocusedWindow.Document, nil, Kind);
+      SetFocusedWindow(Inner.Window);
+      if Assigned(TabEnters) then
+        TabEnters(Inner, IsForward);
+      Exit;
+    end;
     { frames without anything to stop at get the focus themselves }
     if NextByTab(Inner.Window.Document, nil, IsForward) = nil then
     begin
@@ -606,6 +618,27 @@ begin
   until False;
 end;
 
+procedure AdvanceFocus(Page: TFrame; IsForward: Boolean);
+var
+  Window: TDOMWindow;
+  Start: TNode;
+begin
+  Window := FocusedWindow;
+  if (Window = nil) or (Window.Frame = nil) or Window.Frame.IsRemote or (Window.Frame.Root <> Page) then
+    Window := Page.Window;
+  { From the element with the focus, or from where somebody has clicked. }
+  Start := Window.Document.FocusedElement;
+  if Start = nil then
+    Start := StartOfTab(Window.Document);
+  GoOnByTab(Window, Start, IsForward);
+end;
+
+procedure AdvanceFocusFrom(Start: TElement; IsForward: Boolean);
+begin
+  if (WindowOf(Start) <> nil) and WindowOf(Start).IsShown then
+    GoOnByTab(WindowOf(Start), Start, IsForward);
+end;
+
 { --- the keys --- }
 
 { Who gets the events: the element with the focus, else the body, else what there is. }
@@ -615,7 +648,7 @@ var
   Body: TElement;
 begin
   Window := FocusedWindow;
-  if (Window = nil) or (Window.Frame = nil) or (Window.Frame.Top <> Page) then
+  if (Window = nil) or (Window.Frame = nil) or Window.Frame.IsRemote or (Window.Frame.Root <> Page) then
     Window := Page.Window;
   Result := Window.Document.FocusedElement;
   if Result <> nil then

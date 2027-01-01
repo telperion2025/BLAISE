@@ -1,21 +1,18 @@
 { content.page_process - what a page process does from its beginning to its end. In place of Chromium 150's
   content/renderer/renderer_main.*, render_thread_impl.* and render_frame_impl.*. Copyright 2012-2025 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
-
-  It is this same program, started once more with the word --page behind it. It has Blink and V8 in it, reads and draws
-  the pages of one site, and runs their scripts. Whatever a page brings with it is only ever looked at in here.
-
-  At first it is a program like others: it reads which fonts there are, what time it is here, and how much memory the
-  computer has. Then it gives up all rights, and only after that it hears of the first page. From then on it can do
-  nothing but calculate, and speak with the browser over one channel. See blaise.processes for how that is done, and
-  content.page_messages for what they say.
-
-  Like in the browser, there is one queue of tasks. Whenever it is empty, the process waits for the channel. What comes
-  from there is put into a list, and a task goes through that. Only the answers to what is asked for do not wait there,
-  as a script may be waiting for them in the middle of a task.
-
-  The pictures go through memory that both have. The page draws one, says so, and then leaves the memory alone until the
-  browser says that it has taken it. }
+  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.  It is this same program,
+  started once more with the word --page behind it. It has Blink and V8 in it, reads and draws the pages of one site,
+  and runs their scripts. Whatever a page brings with it is only ever looked at in here.  At first it is a program
+  like others: it reads which fonts there are, what time it is here, and how much memory the computer has. Then it
+  gives up all rights, and only after that it hears of the first page. From then on it can do nothing but calculate,
+  and speak with the browser over one channel. See blaise.processes for how that is done, and content.page_messages
+  for what they say.  Like in the browser, there is one queue of tasks. Whenever it is empty, the process waits for
+  the channel. What comes from there is put into a list, and a task goes through that. Only the answers to what is
+  asked for do not wait there, as a script may be waiting for them in the middle of a task.  A page here can have
+  frames that are in other processes, and can itself be a frame within a page of another process. In both cases there
+  is a stand-in here for what is elsewhere, see TFrame.IsRemote, and the browser says what becomes of it. See
+  content.frame_tree.  The pictures go through memory that both have. The page draws one, says so, and then leaves the
+  memory alone until the browser says that it has taken it. }
 unit content.page_process;
 
 {$mode delphi}{$H+}
@@ -39,10 +36,12 @@ uses
   blink.dom_websocket, blink.dom_window, blink.dom_window_storage, blink.element_geometry, blink.event_handler,
   blink.event_loop, blink.fetcher, blink.focus_controller, blink.form_controls, blink.form_state,
   blink.fragment_painter, blink.heap, blink.image, blink.image_resource, blink.keyboard_event_manager,
-  blink.local_frame, blink.names, cc.paint_op_buffer, blink.qualified_name, blink.reflection, blink.scroll_animator,
+  blink.local_frame, blink.message_port, blink.names, blink.page_layout, cc.paint_op_buffer, blink.qualified_name,
+  blink.reflection, blink.scroll_animator,
   blink.scrollbar, blink.selection, blink.string_functions, blink.text_finder, blink.undo_stack, blink.unified_heap,
   blink.v8_binding, blink.web_frame_widget, chrome.popup, chrome.popup_contents, chrome.system_fonts,
-  components.localized_error, content.page_channel, content.page_messages;
+  components.localized_error, content.page_channel, content.page_messages,
+  content.page_compositor;
 
 const
   { microseconds that a caret is seen, and is not seen }
@@ -59,7 +58,8 @@ const
   kStateEvery = 20000;
 
 type
-  { a place for a page, as the browser knows it: a frame that is in no other }
+  { A place for a page, as the browser knows it: a frame that is in no other. Or a part: one that is in a frame of
+    another process }
   TPlace = class(TGarbageCollected)
   public
     Frame: TFrame;
@@ -68,6 +68,13 @@ type
     { what the browser was told last }
     Sent: TPageState;
     WasSent: Boolean;
+    IsPart, IsShown: Boolean;
+    { what is painted already of a part, in pixels of a style sheet }
+    Painted: TRect;
+    { the last thing that the mouse did was in a frame of another process }
+    WasOver: Boolean;
+    { all that kFrames said last }
+    Frames: RawByteString;
     Cursor: TWindowCursor;
     Link: UnicodeString;
     { whose history the browser has, see TellHistory }
@@ -76,7 +83,10 @@ type
     Icon: RawByteString;
     IconOf: TDOMWindow;
     procedure Trace(Visitor: TVisitor); override;
-    function Id: LongInt;
+    function Id: Int64;
+    function WantsPaint: Boolean;
+    { tells the browser which frames there are, if that is new }
+    procedure TellFrames;
     function State: TPageState;
     procedure FindIcon;
     procedure TellHistory;
@@ -94,14 +104,16 @@ type
   TPageLoop = class(TGarbageCollected)
   public
     Places: array of TPlace;
-    { the one that is seen, or nil }
-    Shown: TPlace;
+    { which was painted last: each has its turn }
+    LastPainted: LongInt;
     { what was asked and not answered yet }
     Asked: array of TAsked;
     { of the last menu }
     MenuTarget: TElement;
     procedure Trace(Visitor: TVisitor); override;
-    function Find(Id: LongInt): TPlace;
+    function Find(Id: Int64): TPlace;
+    { one that is seen, or nil }
+    function Shown: TPlace;
     function Add(Frame: TFrame): TPlace;
   end;
 
@@ -148,7 +160,7 @@ var
   { What has come and is not an answer. An event has been read already: then there is no reader }
   Messages: array of record
     Reader: TMessageReader;
-    Frame: LongInt;
+    Frame, Number: Int64;
     Event: TWindowEvent;
   end;
   { the answer to a question that something waits for }
@@ -157,8 +169,10 @@ var
   Sockets: array of TRemoteSocket;
   { they are never used twice }
   LastNumber: Int64;
-  { of the frames that pages open themselves }
-  LastFrame: LongInt;
+  { how many kLeaveFrame have come }
+  Leaves: Int64;
+  { the frame that has the keyboard, as the browser knows it }
+  LastFocus: Int64;
   { a TStepTask is on its way }
   HasTask: Boolean;
   { the browser has taken the last picture }
@@ -232,14 +246,27 @@ var
     and does not lag behind. }
   procedure TakeEvent;
   var
-    Frame, Last: LongInt;
+    Frame, Number: Int64;
+    Last: LongInt;
     Event: TWindowEvent;
+
+    { The browser sends each turn on by itself if it was over a frame of another process, so none may get lost }
+    function IsOver: Boolean;
+    var
+      Place: TPlace;
+    begin
+      Place := Loop.Obj.Find(Frame);
+      Result := (Place <> nil) and Place.WasOver;
+    end;
+
   begin
-    Frame := M.Small;
+    Frame := M.Int;
+    Number := M.Int;
     Event := ReadEvent(M);
     Last := High(Messages);
     if (Last < 0) or (Messages[Last].Reader <> nil) or (Messages[Last].Frame <> Frame) or
-      (Messages[Last].Event.Kind <> Event.Kind) or not (Event.Kind in [kMouseMove, kMouseWheel]) then
+      (Messages[Last].Event.Kind <> Event.Kind) or not (Event.Kind in [kMouseMove, kMouseWheel]) or
+      (Event.Kind = kMouseWheel) and IsOver then
     begin
       Inc(Last);
       SetLength(Messages, Last + 1);
@@ -251,6 +278,7 @@ var
       Event.DeltaY := Event.DeltaY + Messages[Last].Event.DeltaY;
     end;
     Messages[Last].Event := Event;
+    Messages[Last].Number := Number;
   end;
 
 begin
@@ -310,6 +338,7 @@ end;
 { --- what Blink wants from outside --- }
 
 procedure LookForFrames; forward;
+function PlaceOf(Window: TDOMWindow): TPlace; forward;
 
 destructor TRemoteStep.Destroy;
 var
@@ -336,9 +365,14 @@ function FetchElsewhere(const Request: TFetchRequest): TFetchStep;
 var
   Step: TRemoteStep;
   M: TMessageWriter;
+  Place: TPlace;
 begin
   { the browser has to know the frame that this is for }
-  if Request.Frame < 0 then LookForFrames;
+  if (Request.Destination = 'document') or (Request.Destination = 'iframe') then
+  begin
+    LookForFrames;
+    for Place in Loop.Obj.Places do Place.TellFrames;
+  end;
   Step := TRemoteStep.Create;
   Inc(LastNumber);
   Step.Number := LastNumber;
@@ -374,7 +408,7 @@ begin
   Channel.Send(M);
 end;
 
-procedure LoadArea(Page: LongInt; const Origin: UnicodeString; out Keys, Values: TNameArray);
+procedure LoadArea(Page: Int64; const Origin: UnicodeString; out Keys, Values: TNameArray);
 var
   M: TMessageWriter;
   R: TMessageReader;
@@ -387,7 +421,7 @@ begin
   R.Free;
 end;
 
-procedure SaveArea(Page: LongInt; const Origin: UnicodeString; const Keys, Values: TNameArray);
+procedure SaveArea(Page: Int64; const Origin: UnicodeString; const Keys, Values: TNameArray);
 var
   M: TMessageWriter;
 begin
@@ -408,14 +442,25 @@ begin
   SaveArea(0, Origin, Keys, Values);
 end;
 
+{ The browser only knows places of this process. The page itself may be in another one }
+function IdForBrowser(Page: TFrame): Int64;
+var
+  Place: TPlace;
+begin
+  Result := Page.Id;
+  if Page.IsRemote then
+    for Place in Loop.Obj.Places do
+      if Place.Frame.Top = Page then Result := Place.Id;
+end;
+
 procedure LoadSession(Page: TFrame; const Origin: UnicodeString; out Keys, Values: TNameArray);
 begin
-  LoadArea(Page.Id, Origin, Keys, Values);
+  LoadArea(IdForBrowser(Page), Origin, Keys, Values);
 end;
 
 procedure SaveSession(Page: TFrame; const Origin: UnicodeString; const Keys, Values: TNameArray);
 begin
-  SaveArea(Page.Id, Origin, Keys, Values);
+  SaveArea(IdForBrowser(Page), Origin, Keys, Values);
 end;
 
 { What pages have stored since the last time. IsNow: whatever else there is to do }
@@ -540,9 +585,69 @@ begin
   Visitor.Trace(IconOf);
 end;
 
-function TPlace.Id: LongInt;
+function TPlace.Id: Int64;
 begin
   Result := Frame.Id;
+end;
+
+{ A part is only painted where it can be seen, and a bit around that. }
+function TPlace.WantsPaint: Boolean;
+var
+  Seen: TRect;
+begin
+  Result := IsShown and not Frame.IsClosed and not Frame.IsRemote;
+  if not Result or not IsPart then Exit(Result and Widget.NeedsPaint);
+  Seen := ToEnclosingRect(Frame.Seen);
+  Result := not Seen.IsEmpty and (Widget.NeedsPaint or not Painted.Contains(Seen));
+end;
+
+procedure TPlace.TellFrames;
+var
+  M: TMessageWriter;
+  Bytes: RawByteString;
+
+  procedure Put(F: TFrame);
+  var
+    Child: TFrame;
+    Size: TSize;
+  begin
+    M.Text(F.Name);
+    M.Text(F.Window.Origin);
+    M.Text(F.Window.Document.Url);
+    M.Int(Length(F.Children));
+    for Child in F.Children do
+    begin
+      { Only another process has to hear how large it is. As long as something is new in the page, its boxes are not
+        where they will be. Then the size from before counts. }
+      if (Child.IsRemote or (Child.Navigation <> nil)) and ((Child.Width = 0) or not Widget.NeedsPaint) then
+      begin
+        Size := SizeOfWindow(Child.Window);
+        Child.Width := Size.Width;
+        Child.Height := Size.Height;
+      end;
+      M.Int(Child.Id);
+      M.Text(Child.Name);
+      M.Int(NumberOfSandbox(Child.Sandbox));
+      M.Int(EnsureRange(Child.Width, 0, 1000000));
+      M.Int(EnsureRange(Child.Height, 0, 1000000));
+      M.Flag(not Child.IsRemote);
+      if not Child.IsRemote then Put(Child);
+    end;
+  end;
+
+begin
+  if Frame.IsClosed or Frame.IsRemote then Exit;
+  M := NewMessage(TFromPage.kFrames);
+  M.Int(Id);
+  Put(Frame);
+  Bytes := M.AsStringView.ToString;
+  if Bytes = Frames then
+  begin
+    M.Free;
+    Exit;
+  end;
+  Frames := Bytes;
+  Channel.Send(M);
 end;
 
 { Would it ask before it goes? Only if somebody has done something in it. }
@@ -560,6 +665,13 @@ var
 begin
   Window := Frame.Window;
   Result := Default(TPageState);
+  Result.HistoryCount := 1;
+  if IsPart then
+  begin
+    { nobody asks for more than that }
+    Result.Memory := Int64(GetFPCHeapStatus.CurrHeapUsed) + Int64(HeapMapped);
+    Exit;
+  end;
   Result.Address := Window.Document.Url;
   if Result.Address = 'about:blank' then Result.Address := '';
   Result.Title := Window.Document.Title;
@@ -678,11 +790,17 @@ begin
   inherited Trace(Visitor);
   for Place in Places do Visitor.Trace(Place);
   for A in Asked do Visitor.Trace(A);
-  Visitor.Trace(Shown);
   Visitor.Trace(MenuTarget);
 end;
 
-function TPageLoop.Find(Id: LongInt): TPlace;
+function TPageLoop.Shown: TPlace;
+begin
+  for Result in Places do
+    if Result.IsShown then Exit;
+  Result := nil;
+end;
+
+function TPageLoop.Find(Id: Int64): TPlace;
 var
   I: SizeInt;
 begin
@@ -701,14 +819,6 @@ begin
   Insert(Result, Places, Length(Places));
 end;
 
-{ A script or a link has opened a page of its own. }
-procedure PageWasMade(Frame: TFrame);
-begin
-  { one that the browser has ordered gets another number right after this }
-  Dec(LastFrame);
-  Frame.Id := LastFrame;
-end;
-
 { Gives a place to each new frame that is in no other, and tells the browser which have come and gone. }
 procedure LookForFrames;
 var
@@ -721,6 +831,8 @@ begin
   if Pages.Obj <> nil then
     for Frame in Copy(Pages.Obj.Frames) do
     begin
+      { that is in another process, and only something within it is here }
+      if Frame.IsRemote then Continue;
       IsKnown := False;
       for Place in Loop.Obj.Places do IsKnown := IsKnown or (Place.Frame = Frame);
       if IsKnown then Continue;
@@ -737,19 +849,30 @@ begin
   for I := High(Loop.Obj.Places) downto 0 do
     if Loop.Obj.Places[I].Frame.IsClosed then
     begin
-      M := NewMessage(TFromPage.kFrameClosed);
-      M.Int(Loop.Obj.Places[I].Id);
-      Channel.Send(M);
-      if Loop.Obj.Shown = Loop.Obj.Places[I] then Loop.Obj.Shown := nil;
+      if not Loop.Obj.Places[I].IsPart then
+      begin
+        M := NewMessage(TFromPage.kFrameClosed);
+        M.Int(Loop.Obj.Places[I].Id);
+        Channel.Send(M);
+      end;
       Delete(Loop.Obj.Places, I, 1);
     end;
 end;
 
 { which place a window is in, or nil }
 function PlaceOf(Window: TDOMWindow): TPlace;
+var
+  Top: TFrame;
 begin
   Result := nil;
-  if (Window <> nil) and (Window.Frame <> nil) then Result := Loop.Obj.Find(Window.Frame.Top.Id);
+  if (Window = nil) or (Window.Frame = nil) then Exit;
+  Result := Loop.Obj.Find(Window.Frame.Root.Id);
+  if Result <> nil then Exit;
+  { it is elsewhere. Then any part of the same page will do }
+  Top := Window.Frame.Top;
+  for Result in Loop.Obj.Places do
+    if Result.Frame.Top = Top then Exit;
+  Result := nil;
 end;
 
 { --- what a page wants the person to do --- }
@@ -764,7 +887,7 @@ begin
   X := Box.X;
   Y := Box.Y;
   blink.event_handler.ToPage(WindowOf(Element), X, Y);
-  Zoom := Loop.Obj.Shown.Widget.Zoom;
+  Zoom := PlaceOf(WindowOf(Element)).Widget.Zoom;
   Result := TRect.Create(Round(X * Zoom), Round(Y * Zoom), Max(0, Round(Box.Width * Zoom)),
     Max(0, Round(Box.Height * Zoom)));
 end;
@@ -783,7 +906,7 @@ begin
   Loop.Obj.Asked := nil;
   Insert(A, Loop.Obj.Asked, 0);
   Result := NewMessage(TFromPage.kAskToChoose);
-  Result.Int(Loop.Obj.Shown.Id);
+  Result.Int(PlaceOf(WindowOf(Element)).Id);
   Result.Int(A.Number);
   Result.Int(Ord(Question));
   WriteRect(Result, Area);
@@ -791,8 +914,11 @@ end;
 
 { Is it in the page that is seen? Others cannot ask for anything }
 function IsSeen(Element: TElement): Boolean;
+var
+  Place: TPlace;
 begin
-  Result := (Loop.Obj.Shown <> nil) and (PlaceOf(WindowOf(Element)) = Loop.Obj.Shown);
+  Place := PlaceOf(WindowOf(Element));
+  Result := (Place <> nil) and Place.IsShown;
 end;
 
 function OpenList(Select: THTMLSelectElement): Boolean;
@@ -861,7 +987,7 @@ begin
   About.CanRedo := CanRedo(WindowOf(Target));
   About.HasMarked := MarkedText(WindowOf(Target)) <> '';
   Loop.Obj.MenuTarget := Target;
-  Zoom := Loop.Obj.Shown.Widget.Zoom;
+  Zoom := PlaceOf(WindowOf(Target)).Widget.Zoom;
   M := NewQuestion(Target, kFromMenu, TRect.Create(Round(X * Zoom), Round(Y * Zoom), 1, 1));
   WriteMenu(M, About);
   Channel.Send(M);
@@ -878,7 +1004,7 @@ begin
   Answer := '';
   Place := PlaceOf(Window);
   { a page that nobody sees cannot ask anything }
-  if (Place = nil) or (Place <> Loop.Obj.Shown) then Exit(False);
+  if (Place = nil) or not Place.IsShown then Exit(False);
   M := NewMessage(TFromPage.kAsk);
   M.Int(Place.Id);
   M.Int(Ord(Kind));
@@ -910,7 +1036,12 @@ var
   M: TMessageWriter;
 begin
   M := NewMessage(TFromPage.kSaveFile);
-  M.Int(Frame.Top.Id);
+  if PlaceOf(Frame.Window) = nil then
+  begin
+    M.Free;
+    Exit;
+  end;
+  M.Int(PlaceOf(Frame.Window).Id);
   WriteAnswer(M, Answer);
   M.Text(Name);
   Channel.Send(M);
@@ -1015,14 +1146,386 @@ begin
   ClearCompilationCache;
   for Place in Loop.Obj.Places do
   begin
-    Place.Frame.ForgetLayouts(Place <> Loop.Obj.Shown);
-    if Place <> Loop.Obj.Shown then Place.Widget.ForgetPictures;
+    Place.Frame.ForgetLayouts(not Place.IsShown);
+    if not Place.IsShown then Place.Widget.ForgetPictures;
     if (Level > 1) and (Place.Frame.History <> nil) then Place.Frame.History.ForgetAllPages;
   end;
   CollectAllGarbage;
 end;
 
 procedure ShowCaret; forward;
+
+{ --- frames of other processes --- }
+
+procedure TellFocus; forward;
+
+procedure ClosePortElsewhere(Number: Int64);
+var
+  M: TMessageWriter;
+begin
+  M := NewMessage(TFromPage.kPortClose);
+  M.Int(Number);
+  Channel.Send(M);
+end;
+
+{ All frames of a page, as the browser has put them together. Frames that are here are known better here, so only what
+  stands for others is brought into line with that. }
+procedure TakeTree(M: TMessageReader);
+var
+  Count: LongInt;
+
+  function Put(Parent: TFrame; IsWanted: Boolean): TFrame;
+  var
+    Id: Int64;
+    Name, Origin: UnicodeString;
+    Sandbox, I, Number: LongInt;
+    Child: TFrame;
+    Children: array of TFrame;
+  begin
+    Result := nil;
+    Id := M.Int;
+    Name := M.Text;
+    Origin := M.Text;
+    Sandbox := M.Number(High(LongInt));
+    Number := M.Number(M.Left);
+    if M.IsBad then Exit;
+    if IsWanted then
+      if Parent = nil then
+      begin
+        Result := FrameOfId(Id);
+        if Result = nil then Result := NewRemotePage(Id, Name, Origin);
+        if Result.IsRemote then Result.PlacesBefore := Count;
+      end
+      else
+      begin
+        for Child in Parent.Children do
+          if Child.Id = Id then Result := Child;
+        if (Result = nil) and Parent.IsRemote then Result := TFrame.CreateRemote(Parent, Id, Name, Origin);
+      end;
+    if Result <> nil then
+    begin
+      Result.DescribeRemote(Name, Origin);
+      { whoever has the element of the frame knows that himself }
+      if Result.Owner = nil then Result.Sandbox := SandboxOfNumber(Sandbox);
+    end;
+    Children := nil;
+    for I := 1 to Number do
+    begin
+      Child := Put(Result, Result <> nil);
+      if M.IsBad then Exit;
+      if Child <> nil then Insert(Child, Children, Length(Children));
+    end;
+    if (Result = nil) or not Result.IsRemote then Exit;
+    { those that are not in the list are gone, and the others are in that order }
+    for Child in Copy(Result.Children) do
+    begin
+      I := High(Children);
+      while (I >= 0) and (Children[I] <> Child) do Dec(I);
+      if I < 0 then Child.Detach;
+    end;
+    for I := 0 to Min(High(Children), High(Result.Children)) do Result.Children[I] := Children[I];
+  end;
+
+begin
+  Count := M.Number(1000000);
+  Put(nil, True);
+end;
+
+procedure DropPlace(Frame: TFrame);
+var
+  I: SizeInt;
+begin
+  for I := High(Loop.Obj.Places) downto 0 do
+    if (Loop.Obj.Places[I].Frame = Frame) and Loop.Obj.Places[I].IsPart then Delete(Loop.Obj.Places, I, 1);
+end;
+
+function ReadPorts(M: TMessageReader): TPortNumbers;
+var
+  I: SizeInt;
+begin
+  Result := nil;
+  SetLength(Result, M.Number(M.Left));
+  for I := 0 to High(Result) do Result[I] := M.Int;
+end;
+
+{ What the browser says about frames, windows and ports. False if it is something else. }
+function TakeOfFrames(Kind: TToPage; M: TMessageReader): Boolean;
+var
+  Frame, Source: TFrame;
+  Place: TPlace;
+  Request: TFetchRequest;
+  Answer: TFetched;
+  Number, Port: Int64;
+  Text, Origin, Wanted: UnicodeString;
+  Bytes: RawByteString;
+  Ports: TPortNumbers;
+  X, Y: Double;
+  Steps_: LongInt;
+  Flag: Boolean;
+  NavigationKind: TNavigationKind;
+  Url: TGURL;
+begin
+  Result := (Kind = TToPage.kTakeAnswer) or (Kind >= TToPage.kHello);
+  if not Result then Exit;
+  Number := 0;
+  if Kind <> TToPage.kTree then Number := M.Int;
+  case Kind of
+    TToPage.kHello:
+      begin
+        LastFrameId := Number shl 32;
+        Exit;
+      end;
+    TToPage.kTree:
+      begin
+        TakeTree(M);
+        Exit;
+      end;
+    TToPage.kPortHasCome:
+      begin
+        Bytes := M.Bytes;
+        PortHasCome(Number, Bytes, ReadPorts(M));
+        Exit;
+      end;
+    TToPage.kPortClosed:
+      begin
+        PortWasClosed(Number);
+        Exit;
+      end;
+    TToPage.kLeaveFrame: Inc(Leaves);
+  end;
+  Frame := FrameOfId(Number);
+  if Kind = TToPage.kPosted then
+  begin
+    Source := FrameOfId(M.Int);
+    Origin := M.Text;
+    Wanted := M.Text;
+    Bytes := M.Bytes;
+    Ports := ReadPorts(M);
+    if (Frame <> nil) and not Frame.IsRemote then PostHasCome(Frame, Source, Origin, Wanted, Bytes, Ports)
+    else
+      for Port in Ports do ClosePortElsewhere(Port);
+    Exit;
+  end;
+  { it has been taken out meanwhile }
+  if Frame = nil then Exit;
+  case Kind of
+    TToPage.kTakeAnswer:
+      begin
+        Request := ReadRequest(M);
+        Answer := ReadAnswer(M);
+        NavigationKind := TNavigationKind.kReplace;
+        { a tab sees to its history itself, but that of a frame is in the page around it }
+        if (Frame.Parent <> nil) and (Request.Kind in [Ord(TNavigationKind.kPush),
+          Ord(TNavigationKind.kLink), Ord(TNavigationKind.kForm)]) then
+          NavigationKind := TNavigationKind.kPush;
+        Frame.ShowAnswer(Request, Answer, SandboxOfNumber(Request.Sandbox), NavigationKind);
+      end;
+    TToPage.kOpenPart:
+      begin
+        if (Loop.Obj.Find(Frame.Id) <> nil) or (Frame.Parent = nil) or not Frame.Parent.IsRemote then Exit;
+        Place := Loop.Obj.Add(Frame);
+        Place.IsPart := True;
+        Place.IsShown := M.Flag;
+        Frame.Top.IsHidden := not Place.IsShown;
+        SetView(Place, ReadView(M));
+      end;
+    TToPage.kClosePart:
+      begin
+        Frame.Detach;
+        DropPlace(Frame);
+        SaveStorage(True);
+      end;
+    TToPage.kDropTree:
+      if Frame.IsRemote then Frame.Detach;
+    TToPage.kLeaveFrame:
+      begin
+        Frame.MakeRemote;
+        DropPlace(Frame);
+        { there is a hole now where it was }
+        for Place in Loop.Obj.Places do Place.Widget.Invalidate;
+      end;
+    TToPage.kPartLoaded:
+      begin
+        { it may have read something new by itself, and then the event comes once more }
+        Frame.RemoteIsLoading;
+        Frame.RemoteIsLoaded;
+      end;
+    TToPage.kSetSeen:
+      begin
+        Frame.Seen := TRectF.Create(ReadRect(M));
+        if not Frame.IsRemote then RequestFrame(Frame.Window);
+      end;
+    TToPage.kFocusIs:
+      begin
+        LastFocus := Number;
+        SetFocusedWindow(Frame.Window);
+      end;
+    TToPage.kTab:
+      begin
+        Flag := M.Flag;
+        if M.Flag then
+        begin
+          if Frame.IsRemote then Exit;
+          SetFocusedWindow(Frame.Window);
+          AdvanceFocus(Frame, Flag);
+        end
+        else if Frame.Owner <> nil then AdvanceFocusFrom(Frame.Owner, Flag);
+      end;
+    TToPage.kScrollAround:
+      begin
+        X := M.Real;
+        Y := M.Real;
+        Steps_ := M.Number(Ord(High(TPersonScrolls)));
+        if Frame.Owner <> nil then ScrollFrom(Frame.Owner, X, Y, TPersonScrolls(Steps_));
+      end;
+    TToPage.kPlaceElsewhere:
+      begin
+        Number := M.Int;
+        Text := M.Text;
+        Frame.PlaceIsElsewhere(Number, GURL(Text), M.Flag);
+      end;
+    TToPage.kShowPlace:
+      begin
+        Number := M.Int;
+        Text := M.Text;
+        if not Frame.GoToPlace(Number) then Frame.Navigate(GURL(Text), TNavigationKind.kReplace);
+      end;
+    TToPage.kTraverseFrom:
+      begin
+        Steps_ := M.Small;
+        Frame.Traverse(Steps_, M.Flag);
+      end;
+    TToPage.kGoToHash:
+      begin
+        Url := ReadUrl(M);
+        if not Frame.IsRemote then Frame.Navigate(Url);
+      end;
+  end;
+end;
+
+{ --- what Blink says about them --- }
+
+procedure ClaimFrame(Frame: TFrame);
+var
+  M: TMessageWriter;
+begin
+  M := NewMessage(TFromPage.kClaim);
+  M.Int(Frame.Id);
+  M.Int(Leaves);
+  Channel.Send(M);
+end;
+
+procedure TellPartIsLoaded(Frame: TFrame);
+var
+  M: TMessageWriter;
+begin
+  M := NewMessage(TFromPage.kPartIsLoaded);
+  M.Int(Frame.Id);
+  Channel.Send(M);
+end;
+
+procedure TellPlace(Frame: TFrame; Key: Int64; const Url: TGURL; IsNew: Boolean);
+var
+  M: TMessageWriter;
+begin
+  M := NewMessage(TFromPage.kPlaceMade);
+  M.Int(Frame.Id);
+  M.Int(Key);
+  M.Text(UTF8Decode(Url.Spec));
+  M.Flag(IsNew);
+  Channel.Send(M);
+end;
+
+procedure TraverseElsewhere(Frame: TFrame; Delta: LongInt; IsHeld: Boolean);
+var
+  M: TMessageWriter;
+begin
+  M := NewMessage(TFromPage.kTraverseGoes);
+  M.Int(Frame.Id);
+  M.Int(Delta);
+  M.Flag(IsHeld);
+  Channel.Send(M);
+end;
+
+procedure GoToPlaceElsewhere(Frame: TFrame; Key: Int64; const Url: TGURL);
+var
+  M: TMessageWriter;
+begin
+  M := NewMessage(TFromPage.kGoToPlace);
+  M.Int(Frame.Id);
+  M.Int(Key);
+  M.Text(UTF8Decode(Url.Spec));
+  Channel.Send(M);
+end;
+
+procedure WritePorts(M: TMessageWriter; const Ports: TPortNumbers);
+var
+  Port: Int64;
+begin
+  M.Int(Length(Ports));
+  for Port in Ports do M.Int(Port);
+end;
+
+procedure PostElsewhere(Target, Source: TFrame; const Origin, Wanted: UnicodeString; const Bytes: RawByteString;
+  const Ports: TPortNumbers);
+var
+  M: TMessageWriter;
+begin
+  M := NewMessage(TFromPage.kPost);
+  M.Int(Target.Id);
+  M.Int(Source.Id);
+  M.Text(Origin);
+  M.Text(Wanted);
+  M.Bytes(Bytes);
+  WritePorts(M, Ports);
+  Channel.Send(M);
+end;
+
+procedure SendToPortElsewhere(Number: Int64; const Bytes: RawByteString; const Ports: TPortNumbers);
+var
+  M: TMessageWriter;
+begin
+  M := NewMessage(TFromPage.kPortPost);
+  M.Int(Number);
+  M.Bytes(Bytes);
+  WritePorts(M, Ports);
+  Channel.Send(M);
+end;
+
+procedure TellTab(Frame: TFrame; IsForward, IsInto: Boolean);
+var
+  M: TMessageWriter;
+begin
+  { where the focus goes now only the other process knows }
+  M := NewMessage(TFromPage.kTabGoes);
+  M.Int(Frame.Id);
+  M.Flag(IsForward);
+  M.Flag(IsInto);
+  Channel.Send(M);
+end;
+
+procedure TabEntersElsewhere(Frame: TFrame; IsForward: Boolean);
+begin
+  TellFocus;
+  TellTab(Frame, IsForward, True);
+end;
+
+procedure TabLeavesElsewhere(Frame: TFrame; IsForward: Boolean);
+begin
+  TellTab(Frame, IsForward, False);
+end;
+
+procedure ScrollElsewhere(Frame: TFrame; DeltaX, DeltaY: Double; Way: TPersonScrolls);
+var
+  M: TMessageWriter;
+begin
+  M := NewMessage(TFromPage.kScrollGoes);
+  M.Int(Frame.Id);
+  M.Real(DeltaX);
+  M.Real(DeltaY);
+  M.Int(Ord(Way));
+  Channel.Send(M);
+end;
 
 procedure TakeMessage(M: TMessageReader);
 var
@@ -1066,18 +1569,19 @@ begin
       end;
     TToPage.kOpenFrame:
       begin
-        Index := M.Small;
+        Number := M.Int;
         Frame := NewPage;
-        Frame.Id := Index;
+        Frame.Id := Number;
         Place := Loop.Obj.Add(Frame);
         Frame.IsHidden := not M.Flag;
         Frame.IsOfScript := M.Flag;
         SetView(Place, ReadView(M));
-        if not Frame.IsHidden then Loop.Obj.Shown := Place;
+        Place.IsShown := not Frame.IsHidden;
         Exit;
       end;
   end;
-  Place := Loop.Obj.Find(M.Small);
+  if TakeOfFrames(Kind, M) then Exit;
+  Place := Loop.Obj.Find(M.Int);
   { it was closed, and the browser had not heard of that yet }
   if Place = nil then Exit;
   Frame := Place.Frame;
@@ -1095,12 +1599,6 @@ begin
         end;
         Frame.Navigate(Request, TNavigationKind.kPush, nil);
       end;
-    TToPage.kTakeAnswer:
-      begin
-        Request := ReadRequest(M);
-        Answer := ReadAnswer(M);
-        Frame.ShowAnswer(Request, Answer, SandboxOfNumber(Request.Sandbox));
-      end;
     TToPage.kRestore:
       begin
         Places := ReadPlaces(M);
@@ -1112,25 +1610,27 @@ begin
     TToPage.kSetShown:
       begin
         Flag := M.Flag;
+        Place.IsShown := Flag;
+        { pages ask the outermost one whether somebody sees them }
+        if Place.IsPart then Frame.Top.IsHidden := not Flag;
         if Flag then
         begin
-          Loop.Obj.Shown := Place;
           Place.Widget.Invalidate;
           WindowWidth := Place.View.Width;
           WindowHeight := Place.View.Height;
         end
         else
         begin
-          if Loop.Obj.Shown = Place then Loop.Obj.Shown := nil;
           { how far it is scrolled is in there }
-          if not Frame.IsParked and not Frame.Window.IsInitial then Place.TellHistory;
+          if not Place.IsPart and not Frame.IsParked and not Frame.Window.IsInitial then Place.TellHistory;
         end;
         Frame.SetHidden(not Flag);
       end;
     TToPage.kSetFocus:
       begin
         HasFocus := M.Flag;
-        if HasFocus and not Frame.IsClosed and ((FocusedWindow = nil) or (PlaceOf(FocusedWindow) <> Place)) then
+        if HasFocus and not Frame.IsClosed and not Place.IsPart and ((FocusedWindow = nil) or
+          (PlaceOf(FocusedWindow) <> Place)) then
           SetFocusedWindow(Frame.Window);
         if HasFocus then ShowCaret;
       end;
@@ -1159,7 +1659,7 @@ begin
     TToPage.kPark:
       begin
         Frame.Park(M.Small);
-        if Loop.Obj.Shown = Place then Loop.Obj.Shown := nil;
+        Place.IsShown := False;
         SaveStorage(True);
         Place.TellHistory;
       end;
@@ -1167,8 +1667,8 @@ begin
       begin
         RefreshSession(Frame);
         Frame.Unpark(M.Small);
-        { The browser waits to hear that the page is there. If it has rested only for a moment, nothing about it is new, but
-          that has to be said all the same. }
+        { The browser waits to hear that the page is there. If it has rested only for a moment, nothing about it is
+          new, but that has to be said all the same. }
         Place.WasSent := False;
       end;
     TToPage.kSetAround:
@@ -1192,14 +1692,23 @@ begin
   end;
 end;
 
-procedure HandleEvent(Frame: LongInt; const Event: TWindowEvent);
+procedure HandleEvent(Frame, Number: Int64; const Event: TWindowEvent);
 var
   Place: TPlace;
+  M: TMessageWriter;
 begin
   Place := Loop.Obj.Find(Frame);
   if Place = nil then Exit;
   if Event.Kind in [kKeyDown, kKeyUp, kMouseDown] then ShowCaret;
   Place.Widget.Handle(Event, 0, 0);
+  if Event.Kind in [kKeyDown, kKeyUp] then Exit;
+  if (Place.Widget.Forwarded = nil) and not Place.WasOver then Exit;
+  Place.WasOver := Place.Widget.Forwarded <> nil;
+  M := NewMessage(TFromPage.kOver);
+  M.Int(Frame);
+  M.Int(Number);
+  if Place.WasOver then M.Int(Place.Widget.Forwarded.Id) else M.Int(0);
+  Channel.Send(M);
 end;
 
 { --- the caret, and drawing --- }
@@ -1209,17 +1718,18 @@ var
   Window: TDOMWindow;
 begin
   Result := False;
-  if (Loop.Obj.Shown = nil) or not HasFocus then Exit;
+  if not HasFocus then Exit;
   { it may be in a frame within the page }
   Window := FocusedWindow;
-  Result := (Window <> nil) and (Window.Document <> nil) and (Window.Document.FocusedElement <> nil) and
+  Result := (PlaceOf(Window) <> nil) and PlaceOf(Window).IsShown and not Window.Frame.IsRemote and
+    (Window.Document <> nil) and (Window.Document.FocusedElement <> nil) and
     ShowsCaret(Window.Document.FocusedElement);
 end;
 
 { shows it and begins to count again }
 procedure ShowCaret;
 begin
-  if IsCaretHidden and HasCaret then Loop.Obj.Shown.Widget.Invalidate;
+  if IsCaretHidden and HasCaret then PlaceOf(FocusedWindow).Widget.Invalidate;
   IsCaretHidden := False;
   NextBlink := PlatformMicros + kBlink;
 end;
@@ -1247,12 +1757,26 @@ begin
     IsCaretHidden := False;
   end
   else IsCaretHidden := not IsCaretHidden;
-  Loop.Obj.Shown.Widget.Invalidate;
+  PlaceOf(FocusedWindow).Widget.Invalidate;
+end;
+
+{ the next one that has something new to be seen, or nil }
+function NextToPaint: TPlace;
+var
+  I, Index: LongInt;
+begin
+  for I := 1 to Length(Loop.Obj.Places) do
+  begin
+    Index := (Loop.Obj.LastPainted + I) mod Length(Loop.Obj.Places);
+    Result := Loop.Obj.Places[Index];
+    if Result.WantsPaint then Exit;
+  end;
+  Result := nil;
 end;
 
 function TimeToPaint: Int64;
 begin
-  if (Loop.Obj.Shown = nil) or not MayPaint or not Loop.Obj.Shown.Widget.NeedsPaint then Exit(-1);
+  if not MayPaint or (NextToPaint = nil) then Exit(-1);
   Result := Max(0, NextPaint - PlatformMicros);
 end;
 
@@ -1262,11 +1786,33 @@ var
   Target: TSkPixmap;
   M: TMessageWriter;
   Start: Int64;
+  X, Y, I: LongInt;
+  Ratio: Double;
+  Area: TRect;
+const
+  { so much is painted around what can be seen of a part, so that it need not be painted each time it is scrolled }
+  kMargin = 200;
 begin
-  Place := Loop.Obj.Shown;
+  Place := NextToPaint;
+  for I := 0 to High(Loop.Obj.Places) do
+    if Loop.Obj.Places[I] = Place then Loop.Obj.LastPainted := I;
   Target := Default(TSkPixmap);
   Target.Width := Place.View.ScreenWidth;
   Target.Height := Place.View.ScreenHeight;
+  X := 0;
+  Y := 0;
+  if Place.IsPart then
+  begin
+    Area := ToEnclosingRect(Place.Frame.Seen);
+    Area := TRect.Create(Area.X - kMargin, Area.Y - kMargin, Area.Width + 2 * kMargin, Area.Height + 2 * kMargin);
+    Area.Intersect(TRect.Create(0, 0, Place.Frame.Width, Place.Frame.Height));
+    Place.Painted := Area;
+    Ratio := Place.Frame.PixelRatio;
+    X := Floor(Area.X * Ratio);
+    Y := Floor(Area.Y * Ratio);
+    Target.Width := Min(Target.Width, Ceil((Area.X + Area.Width) * Ratio)) - X;
+    Target.Height := Min(Target.Height, Ceil((Area.Y + Area.Height) * Ratio)) - Y;
+  end;
   if (Target.Width <= 0) or (Target.Height <= 0) then
   begin
     NextPaint := PlatformMicros + kFrame;
@@ -1279,14 +1825,19 @@ begin
   Target.Format := kSkN32;
   Target.IsOpaque := True;
   Start := PlatformMicros;
-  Place.Widget.Paint(Target);
+  Place.Widget.Paint(Target, X, Y);
   MayPaint := False;
   M := NewMessage(TFromPage.kPainted);
   M.Int(Place.Id);
+  M.Int(X);
+  M.Int(Y);
   M.Int(Target.Width);
   M.Int(Target.Height);
+  WriteHoles(M, Place.Widget.Holes, Shared, PtrUInt(Target.RowBytes) * PtrUInt(Target.Height), SharedSize);
   Channel.Send(M);
   PaintTook := PlatformMicros - Start;
+  { only now is it known how large the frames in it are }
+  if Place.Frame.Children <> nil then Place.TellFrames;
   NextPaint := Start + kFrame;
   { what takes long is not done all the time while a page is still being read }
   if Place.Frame.Window.Stage < TLoadStage.kLoaded then Inc(NextPaint, 3 * PaintTook);
@@ -1305,7 +1856,8 @@ begin
   StatesAt := PlatformMicros;
   for Place in Loop.Obj.Places do
   begin
-    Place.FindIcon;
+    if not Place.IsPart then Place.FindIcon;
+    Place.TellFrames;
     State := Place.State;
     if Place.WasSent and (State = Place.Sent) then Continue;
     Result := True;
@@ -1318,7 +1870,7 @@ begin
     WriteState(M, State);
     Channel.Send(M);
     { of a page that is there }
-    if not Place.HasHistory and State.HasPage and not State.IsLoading then Place.TellHistory;
+    if not Place.IsPart and not Place.HasHistory and State.HasPage and not State.IsLoading then Place.TellHistory;
   end;
 end;
 
@@ -1329,17 +1881,35 @@ var
   Cursor: TWindowCursor;
   M: TMessageWriter;
 begin
-  Place := Loop.Obj.Shown;
-  if Place = nil then Exit;
-  Cursor := Place.Widget.Cursor;
-  LookAround(Place.Widget.ElementUnderMouse, Link, Image);
-  if (Cursor = Place.Cursor) and (Link = Place.Link) then Exit;
-  Place.Cursor := Cursor;
-  Place.Link := Link;
-  M := NewMessage(TFromPage.kLook);
-  M.Int(Place.Id);
-  M.Int(Ord(Cursor));
-  M.Text(Link);
+  for Place in Loop.Obj.Places do
+  begin
+    if not Place.IsShown or Place.Frame.IsRemote then Continue;
+    Cursor := Place.Widget.Cursor;
+    LookAround(Place.Widget.ElementUnderMouse, Link, Image);
+    if (Cursor = Place.Cursor) and (Link = Place.Link) then Continue;
+    Place.Cursor := Cursor;
+    Place.Link := Link;
+    M := NewMessage(TFromPage.kLook);
+    M.Int(Place.Id);
+    M.Int(Ord(Cursor));
+    M.Text(Link);
+    Channel.Send(M);
+  end;
+end;
+
+{ Another frame has the keyboard than the browser knows. }
+procedure TellFocus;
+var
+  Window: TDOMWindow;
+  Place: TPlace;
+  M: TMessageWriter;
+begin
+  Window := FocusedWindow;
+  Place := PlaceOf(Window);
+  if (Place = nil) or not Place.IsShown or (Window.Frame.Id = LastFocus) then Exit;
+  LastFocus := Window.Frame.Id;
+  M := NewMessage(TFromPage.kFocused);
+  M.Int(LastFocus);
   Channel.Send(M);
 end;
 
@@ -1349,7 +1919,7 @@ procedure TStepTask.Run;
 var
   M: TMessageReader;
   Event: TWindowEvent;
-  Frame: LongInt;
+  Frame, Number: Int64;
   Start: Int64;
 begin
   HasTask := False;
@@ -1359,9 +1929,10 @@ begin
     { what it brings may take long, and wait for the browser, so that more is put into the list meanwhile }
     M := Messages[0].Reader;
     Frame := Messages[0].Frame;
+    Number := Messages[0].Number;
     Event := Messages[0].Event;
     Delete(Messages, 0, 1);
-    if M = nil then HandleEvent(Frame, Event) else TakeMessage(M);
+    if M = nil then HandleEvent(Frame, Number, Event) else TakeMessage(M);
     M.Free;
   end;
   LookForFrames;
@@ -1369,6 +1940,7 @@ begin
   TellStates;
   if TimeToPaint = 0 then Paint;
   TellLook;
+  TellFocus;
   SaveStorage(False);
 end;
 
@@ -1395,7 +1967,8 @@ begin
   { something that the browser should know }
   for Place in Loop.Obj.Places do
     if Place.Frame.IsClosed or not Place.WasSent or not (Place.State = Place.Sent) or
-      (Place.IconOf <> Place.Frame.Window) and (Place.Frame.Window.Stage >= TLoadStage.kWaiting) then
+      not Place.IsPart and (Place.IconOf <> Place.Frame.Window) and
+        (Place.Frame.Window.Stage >= TLoadStage.kWaiting) then
       WaitUntil(StatesAt + kStateEvery);
 end;
 
@@ -1462,8 +2035,18 @@ begin
   Tell := TellAll;
   AsksToStay := AskToStay;
   KeepDownload := SaveFile;
-  PageIsMade := PageWasMade;
   GoesBeyond := GoBeyond;
+  FrameIsTaken := ClaimFrame;
+  PartIsLoaded := TellPartIsLoaded;
+  PlaceIsMade := TellPlace;
+  TraversesElsewhere := TraverseElsewhere;
+  GoesToPlace := GoToPlaceElsewhere;
+  PostsElsewhere := PostElsewhere;
+  SendsToPort := SendToPortElsewhere;
+  ClosesPort := ClosePortElsewhere;
+  TabEnters := TabEntersElsewhere;
+  TabLeaves := TabLeavesElsewhere;
+  ScrollLeaves := ScrollElsewhere;
   OnFetchElsewhere := FetchElsewhere;
   OnCookiesForScript := CookiesOfBrowser;
   OnTakeCookieOfScript := CookieToBrowser;

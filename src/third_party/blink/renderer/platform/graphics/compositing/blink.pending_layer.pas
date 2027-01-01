@@ -29,7 +29,7 @@ type
     { of the chunk whose colour is all that is to be seen; or -1 }
     FSolidChunk: LongInt;
     FKind: TLayerKind;
-    FHasText, FDrawsContent, FHasDecompositedBlendMode: Boolean;
+    FHasText, FHasHoles, FDrawsContent, FHasDecompositedBlendMode: Boolean;
     FOffset: TVector2dF;
     { the scrollers whose content is drawn into the layer }
     FScrollers: array of TTransformNode;
@@ -63,6 +63,8 @@ type
     property OpaqueRect: TRectF read FOpaqueRect;
     property Kind: TLayerKind read FKind;
     property HasText: Boolean read FHasText;
+    { it has places for pictures of other processes, and nobody else is on it }
+    property HasHoles: Boolean read FHasHoles;
     property DrawsContent: Boolean read FDrawsContent;
     property IsSolidColor: Boolean read GetIsSolidColor;
   end;
@@ -134,6 +136,7 @@ begin
     FSolidChunk := Chunk;
   FKind := AKind;
   FHasText := First.HasText;
+  FHasHoles := First.HasHoles;
   FDrawsContent := First.DrawsContent;
   FOffset := TVector2dF.Create(0, 0);
   { what lies beyond the limit is never seen }
@@ -252,7 +255,7 @@ var
   HasLimit, IsTight, IsOtherTight: Boolean;
   Solid, I, Count: LongInt;
 begin
-  if not CanUpcast(Guest, Guest.FState, IsComposited, Common) then
+  if FHasHoles or Guest.FHasHoles or not CanUpcast(Guest, Guest.FState, IsComposited, Common) then
     Exit(False);
   HasLimit := VisibilityLimit(Common, Limit);
   Solid := -1;

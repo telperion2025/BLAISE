@@ -47,6 +47,8 @@ type
     Chain: TNodes;
     { of the window that shows it }
     X, Y: Double;
+    { the frame of Target, if what it shows is in another process. Only good right after PlaceAt }
+    Remote: TFrame;
     function Target: TElement;
     function WasRemoved: Boolean;
   end;
@@ -73,11 +75,15 @@ var
   { the middle button on something }
   MiddleClicked: procedure(Target: TElement; Event: TEvent);
   MarksText: procedure(Target: TElement; X, Y: Double; Count: LongInt; Modifiers: TModifiers);
+  { nothing in Frame can be scrolled that far any more, and what is around it is in another process }
+  ScrollLeaves: procedure(Frame: TFrame; DeltaX, DeltaY: Double; Way: TPersonScrolls);
 
 { An input with nothing pressed, to be filled in further. }
 function PointerInput(Kind: TPointerKind; X, Y: Double): TPointerInput;
 { A mouse, a pen or a finger has moved; it goes down, or up. These three are what the program with the window calls. }
 procedure PointerMoves(Page: TFrame; const Input: TPointerInput);
+{ the mouse is not over the page any more }
+procedure PointerLeaves(Page: TFrame; const Input: TPointerInput);
 procedure PointerGoesDown(Page: TFrame; const Input: TPointerInput);
 procedure PointerGoesUp(Page: TFrame; const Input: TPointerInput);
 { the system wants that finger for something else }
@@ -461,6 +467,12 @@ begin
     Inner := FrameIn(Page, E);
     if Inner = nil then
       Break;
+    { what is at that place in it, only the other process knows }
+    if Inner.IsRemote then
+    begin
+      Result.Remote := Inner;
+      Break;
+    end;
     CornerOfFrame(Inner, DX, DY);
     X := X - DX;
     Y := Y - DY;
@@ -792,7 +804,7 @@ begin
   Window := WindowOf(TElement(C.This));
   if (Window <> nil) and Window.IsShown then
   begin
-    State := StateOf(Window.Frame.Top);
+    State := StateOf(Window.Frame.Root);
     for I := 0 to High(State.Pointers) do
       if State.Pointers[I].Id = C.Int(0) then
         Exit(State.Pointers[I]);
@@ -1042,13 +1054,16 @@ begin
   if Moves(Window.Document) then Exit(True);
   Result := (Window.Frame <> nil) and (Window.Frame.Owner <> nil) and
     ScrollFrom(Window.Frame.Owner, DeltaX, DeltaY, Way);
+  { then the page around it may scroll, which is in another process }
+  if (Window.Frame <> nil) and (Window.Frame.Owner = nil) and (Window.Frame.Parent <> nil) and
+    Assigned(ScrollLeaves) then
+    ScrollLeaves(Window.Frame, DeltaX, DeltaY, Way);
 end;
 
-{ the one that all others are in }
+{ the one that all others of this process are in }
 function PageOf(Frame: TFrame): TFrame;
 begin
-  Result := Frame;
-  while Result.Parent <> nil do Result := Result.Parent;
+  Result := Frame.Root;
 end;
 
 { how far a place is outside of the stretch from Least to Most, and with which sign }
@@ -1355,6 +1370,22 @@ begin
 end;
 
 { The order is: pointer events, then touch events for a finger, or mouse events for the others. }
+{ Those that it was over hear that it is not there any more. Whoever has captured it keeps it. }
+procedure PointerLeaves(Page: TFrame; const Input: TPointerInput);
+var
+  State: TInputState;
+  P: TPointer;
+begin
+  State := StateOf(Page);
+  P := State.PointerOf(Input);
+  P.Last := Input;
+  ProcessCapture(P, Input);
+  if (P.Captured <> nil) or State.IsDragging then
+    Exit;
+  MovePointerTo(P, Default(TPlace), Input);
+  MoveMouseTo(P, Default(TPlace), Input, not P.NoMouse);
+end;
+
 procedure PointerMoves(Page: TFrame; const Input: TPointerInput);
 var
   State: TInputState;

@@ -57,7 +57,8 @@ type
     FileName: UnicodeString;
     { For the page in the address line, when the browser is another process: the number of its frame, how it changes the
       history, and what the page may not do. The answer may become a page in yet another process then. 0 for all else }
-    Frame, Kind, Sandbox: LongInt;
+    Frame: Int64;
+    Kind, Sandbox: LongInt;
     class function Get(const AUrl: TGURL): TFetchRequest; static;
   end;
 

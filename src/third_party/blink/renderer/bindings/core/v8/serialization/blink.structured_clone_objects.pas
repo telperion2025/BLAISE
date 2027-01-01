@@ -15,8 +15,9 @@ procedure RegisterCloneOfObjects;
 implementation
 
 uses
-  v8.isolate, blink.canvas_rendering_context_host, blink.dom_geometry, blink.idl, blink.image_bitmap, blink.image_data,
-  blink.offscreen_canvas, blink.script_wrappable, blink.structured_clone, blink.v8_binding;
+  v8.isolate, gfx.transform, blink.canvas_rendering_context_host, blink.dom_geometry, blink.idl, blink.image_bitmap,
+  blink.image_data, blink.offscreen_canvas, blink.script_wrappable, blink.serialized_value,
+  blink.structured_clone, blink.v8_binding;
 
 { Throws a DOMException and does not come back. }
 procedure Refuse(const Why: UnicodeString; Code: TDOMExceptionCode = TDOMExceptionCode.kDataCloneError);
@@ -109,9 +110,116 @@ begin
   TOffscreenCanvas(Obj).Host := nil;
 end;
 
+const
+  kGeometry = 'geometry';
+
+type
+  { one of the objects that are only numbers, for another process. Which one it is, is Kind }
+  TGeometry = packed record
+    Kind, Flag: LongInt;
+    Numbers: array[0..15] of Double;
+  end;
+
+{ Points, rectangles, four points and matrices as bytes. What is missing: ImageData and bitmaps, which cannot be sent to
+  a page in another process yet. }
+function PackGeometry(Obj: TScriptWrappable; out Name, Bytes: RawByteString): Boolean;
+var
+  G: TGeometry;
+  I: LongInt;
+
+  procedure PutPoint(At_: LongInt; P: TDOMPoint);
+  begin
+    G.Numbers[At_] := P.X;
+    G.Numbers[At_ + 1] := P.Y;
+    G.Numbers[At_ + 2] := P.Z;
+    G.Numbers[At_ + 3] := P.W;
+  end;
+
+begin
+  Name := kGeometry;
+  Bytes := '';
+  G := Default(TGeometry);
+  if Obj is TDOMPoint then
+  begin
+    G.Kind := 1;
+    G.Flag := Ord(TDOMPoint(Obj).IsReadOnly);
+    PutPoint(0, TDOMPoint(Obj));
+  end
+  else if Obj is TDOMRect then
+  begin
+    G.Kind := 2;
+    G.Flag := Ord(TDOMRect(Obj).IsReadOnly);
+    G.Numbers[0] := TDOMRect(Obj).X;
+    G.Numbers[1] := TDOMRect(Obj).Y;
+    G.Numbers[2] := TDOMRect(Obj).Width;
+    G.Numbers[3] := TDOMRect(Obj).Height;
+  end
+  else if Obj is TDOMQuad then
+  begin
+    G.Kind := 3;
+    for I := 0 to 3 do
+      PutPoint(I * 4, TDOMQuad(Obj).Points[I]);
+  end
+  else if Obj is TDOMMatrix then
+  begin
+    G.Kind := 4;
+    G.Flag := Ord(TDOMMatrix(Obj).IsReadOnly) + 2 * Ord(TDOMMatrix(Obj).Is2D);
+    for I := 0 to 15 do
+      G.Numbers[I] := TDOMMatrix(Obj).Matrix.GetRC(I mod 4, I div 4);
+  end
+  else
+    Exit(False);
+  SetString(Bytes, PAnsiChar(@G), SizeOf(G));
+  Result := True;
+end;
+
+function UnpackGeometry(const Bytes: RawByteString): TScriptWrappable;
+var
+  G: TGeometry;
+  M: TTransform;
+  I: LongInt;
+
+  function PointAt(At_: LongInt): TDOMPoint;
+  begin
+    Result := TDOMPoint.Create(G.Numbers[At_], G.Numbers[At_ + 1], G.Numbers[At_ + 2], G.Numbers[At_ + 3]);
+  end;
+
+begin
+  Result := nil;
+  if Length(Bytes) <> SizeOf(G) then
+    Exit;
+  Move(Pointer(Bytes)^, G, SizeOf(G));
+  case G.Kind of
+    1:
+      begin
+        Result := PointAt(0);
+        TDOMPoint(Result).IsReadOnly := Odd(G.Flag);
+      end;
+    2:
+      begin
+        Result := TDOMRect.Create(G.Numbers[0], G.Numbers[1], G.Numbers[2], G.Numbers[3]);
+        TDOMRect(Result).IsReadOnly := Odd(G.Flag);
+      end;
+    3:
+      begin
+        Result := TDOMQuad.Create;
+        for I := 0 to 3 do
+          TDOMQuad(Result).Points[I] := PointAt(I * 4);
+      end;
+    4:
+      begin
+        for I := 0 to 15 do
+          M.SetRC(I mod 4, I div 4, G.Numbers[I]);
+        Result := TDOMMatrix.Create(M, G.Flag and 2 <> 0);
+        TDOMMatrix(Result).IsReadOnly := Odd(G.Flag);
+      end;
+  end;
+end;
+
 procedure RegisterCloneOfObjects;
 begin
   AddCloner(CloneObject);
+  AddPacker(PackGeometry, kGeometry, UnpackGeometry);
   AddMover(CanMove, MoveObject);
 end;
 

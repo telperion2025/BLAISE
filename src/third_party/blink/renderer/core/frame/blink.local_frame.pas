@@ -16,9 +16,9 @@ unit blink.local_frame;
 interface
 
 uses
-  v8.objects, url.gurl, blink.heap, blink.event_loop, blink.cookie_jar, blink.fetcher, blink.script_wrappable,
-  blink.v8_binding,
-  blink.event, blink.dom, blink.dom_origin, blink.html_document_parser, blink.session_history;
+  v8.objects, gfx.geometry, url.gurl, blink.heap, blink.event_loop, blink.cookie_jar, blink.fetcher,
+  blink.script_wrappable, blink.v8_binding, blink.event, blink.dom, blink.dom_origin, blink.html_document_parser,
+  blink.session_history;
 
 type
   TFrame = class;
@@ -86,8 +86,9 @@ type
     { nobody sees it, but it is kept for when somebody comes back: nothing runs in it. What was to run }
     IsKept: Boolean;
     Held: array of TTask;
-    { somebody has come back to it }
-    IsRestored: Boolean;
+    { Somebody has come back to it. And with the second one it was only loaded again: then the frames in it begin with
+      what the page says of them, and not with what they showed last }
+    IsRestored, IsReloaded: Boolean;
     { how often something was scrolled in it, or moved by an animation without a new layout }
     MoveVersion: LongInt;
     { how often something was marked in it, or a picture in it has moved }
@@ -212,6 +213,7 @@ type
     end;
     procedure Commit(const Url: TGURL; const Answer: TFetched; NavigateTask: TTask);
     procedure NewWindow(const Url: TGURL; IsReused: Boolean);
+    procedure MakeEmptyWindow(const AOrigin: UnicodeString);
     { Url is that of another document, or, if Source is the one from before, of another place in it }
     procedure AddItem(const Url: TGURL; State: TTagged; Kind: TNavigationKind; Source: TGarbageCollected);
     procedure GoTo_(AItem: THistoryItem; Kind: TNavigationKind);
@@ -264,21 +266,46 @@ type
     IsInBackground: Boolean;
     { what it showed when that page was left. Its first navigation leads there }
     Restores: THistoryItem;
-    { In a page process. By which number the browser knows it; 0 for one within another. How many places the history of
-      the tab has before the first and after the last one here, which are pages of other processes. And whether one of
-      those is shown now, so that this one rests: see Park }
-    Id, PlacesBefore, PlacesAfter: LongInt;
+    { By which number the other processes know it. It is the same in all of them and never changes, whatever pages come
+      and go in the frame }
+    Id: Int64;
+    { What it shows is in another process. This one only knows that it is there, what it is called and whose page is in
+      it: a stand-in, with an empty window that belongs to nobody. See MakeRemote }
+    IsRemote: Boolean;
+    { Of one whose element is in another process: which part of it can be seen there }
+    Seen: TRectF;
+    { In a page process. How many places the history of the tab has before the first and after the last one here, which
+      are pages of other processes. And whether one of those is shown now, so that this one rests: see Park }
+    PlacesBefore, PlacesAfter: LongInt;
     IsParked: Boolean;
     { it begins with about:blank }
     constructor Create(AParent: TFrame; AOwner: TElement; const AName: UnicodeString; const BaseUrl: UnicodeString =
       '');
+    { one whose page is in another process. Nobody has an element for it here, or AOwner is that }
+    constructor CreateRemote(AParent: TFrame; AId: Int64; const AName, AOrigin: UnicodeString);
     procedure Trace(Visitor: TVisitor); override;
+    { the outermost page, wherever that is }
     function Top: TFrame;
+    { The outermost page around this one that is in this process, with no other process in between. All that has to do
+      with the mouse, with what is drawn and with the size of things is counted from there }
+    function Root: TFrame;
+    { The page goes, as another process shows the next one. The frame stays, and whoever holds its window too. The page
+      around it goes on waiting until RemoteIsLoaded }
+    procedure MakeRemote;
+    { what is known of a page elsewhere }
+    procedure DescribeRemote(const AName, AOrigin: UnicodeString);
+    { the page elsewhere has all that it needs, so the element of the frame hears its event load }
+    procedure RemoteIsLoaded;
+    { the page elsewhere begins to read something new }
+    procedure RemoteIsLoading;
+    { is there a page of another process somewhere in it? }
+    function HasRemote: Boolean;
     procedure Navigate(const Url: TGURL; Kind: TNavigationKind = TNavigationKind.kPush; Source: TDOMWindow = nil);
       overload;
     procedure Navigate(const Request: TFetchRequest; Kind: TNavigationKind; Source: TDOMWindow); overload;
     { The answer is there already: another process has asked for this page. Flags: what it may not do }
-    procedure ShowAnswer(const Request: TFetchRequest; const Answer: TFetched; Flags: TSandbox);
+    procedure ShowAnswer(const Request: TFetchRequest; const Answer: TFetched; Flags: TSandbox;
+      Kind: TNavigationKind = TNavigationKind.kReplace);
     { A page of another process takes the place of this one. The page goes as if it had been left, and may be kept for
       coming back. Places: how many entries of the history stay, or -1 for all. Whoever holds this window still has it:
       it is empty then, and belongs to nobody }
@@ -295,7 +322,12 @@ type
     procedure StopLoading;
     procedure SetHidden(Value: Boolean);
     { back or forward }
-    procedure Traverse(Delta: LongInt);
+    procedure Traverse(Delta: LongInt; IsHeld: Boolean = False);
+    { Of the topmost page's process, for a frame whose page is elsewhere: it shows something else now. IsNew: that is a
+      new entry }
+    procedure PlaceIsElsewhere(AKey: Int64; const Url: TGURL; IsNew: Boolean);
+    { Of the process that has told about AKey: shows that again. False if it is not known any more }
+    function GoToPlace(AKey: Int64): Boolean;
     procedure Reload;
     { For when memory is short. The first one shows an error page in place of the page. The second one tells whether the
       page can be thrown away and loaded again without a loss, as far as that can be known. The third one throws away
@@ -331,14 +363,24 @@ type
 var
   { all that are in no other }
   Pages: TPersistent<TPages>;
+  { The number of the frame that was made last. A page process begins to count where no other one does }
+  LastFrameId: Int64;
+  { In a page process. Another process has shown this frame, and now this one does }
+  FrameIsTaken: procedure(Frame: TFrame);
+  { the event load of a page has been whose frame has its element in another process }
+  PartIsLoaded: procedure(Frame: TFrame);
   { of the scripts of a page that wait for its end: runs the next ones. False if there are no more }
   RunDeferred: function(Window: TDOMWindow): Boolean;
   { of javascript: addresses. False if it has no text }
   RunScriptUrl: function(Window: TDOMWindow; const Text: UnicodeString; out Answer: UnicodeString): Boolean;
-  { In a page process. NewPage has made one: it gets a number, and the browser hears of it. }
-  PageIsMade: procedure(Frame: TFrame);
   { in a page process: a script wants to go so far from here that the page is one of another process }
   GoesBeyond: procedure(Frame: TFrame; Delta: LongInt);
+  { In a page process, of a page whose topmost frame is elsewhere. The history is there, so it has to hear of each new
+    place, and of a script that wants to go back or forward. IsHeld: its sandbox forbids to move what is around it }
+  PlaceIsMade: procedure(Frame: TFrame; Key: Int64; const Url: TGURL; IsNew: Boolean);
+  TraversesElsewhere: procedure(Frame: TFrame; Delta: LongInt; IsHeld: Boolean);
+  { in the process of the topmost frame: this one shall show a place that another process has told about }
+  GoesToPlace: procedure(Frame: TFrame; Key: Int64; const Url: TGURL);
   { a frame has a new window: the units that keep something for each window prepare it }
   WindowIsMade: procedure(Window: TDOMWindow);
   { the event load of a page has been }
@@ -372,6 +414,10 @@ function IsActive(Window: TDOMWindow): Boolean;
 { it counts only once }
 procedure ConsumeActivation(Window: TDOMWindow);
 function NewPage(const Name: UnicodeString = ''; Opener: TFrame = nil): TFrame;
+{ the same for one whose page is in another process. Only frames within it are here }
+function NewRemotePage(Id: Int64; const Name, Origin: UnicodeString): TFrame;
+{ the frame with that number, or nil }
+function FrameOfId(Id: Int64): TFrame;
 { of its document; nil if no window shows that }
 function WindowOf(Node: TNode): TDOMWindow; inline;
 function WindowOfRealm(Realm: TRealm): TDOMWindow; inline;
@@ -603,6 +649,10 @@ end;
 
 { An origin of 'null' is the safe thing to begin with: it is equal to no other. RefreshDelay below zero means that
   nothing has asked for a refresh. }
+const
+  { ERR_FAILED of net.net_errors: nobody has said why }
+  kErrFailed = -2;
+
 constructor TDOMWindow.Create;
 var
   M: TLoadMoment;
@@ -759,6 +809,16 @@ end;
   of nobody gets IsKeyed, so that setting document.domain cannot open it for others. }
 function TDOMWindow.GetSecurity: TDOMOrigin;
 begin
+  { The origin of a page in another process is known, but nobody here may look into its window. }
+  if (Frame <> nil) and Frame.IsRemote then
+  begin
+    if (FSecurity = nil) or (FSecurity.Text <> 'null') then
+    begin
+      FSecurity := TDOMOrigin.Create('null');
+      FSecurity.IsKeyed := True;
+    end;
+    Exit(FSecurity);
+  end;
   if (FSecurity = nil) or (FSecurity.Text <> Origin) then
   begin
     FSecurity := TDOMOrigin.Create(Origin);
@@ -853,6 +913,9 @@ end;
   HTML has it. }
 procedure TDOMWindow.GoOn;
 begin
+  { how far a page elsewhere is, that one says itself }
+  if (Frame <> nil) and Frame.IsRemote then
+    Exit;
   { The stage is looked at twice, because RunDeferred runs scripts, and they may call document.open and with it begin
     all over again. }
   if (Stage = TLoadStage.kDeferred) and not (Assigned(RunDeferred) and RunDeferred(Self)) and
@@ -941,7 +1004,9 @@ begin
     F.Owner.Fire('load');
     if (F.Parent <> nil) and not F.IsLate then
       F.Parent.Window.RemoveBlocker;
-  end;
+  end
+  else if (F.Parent <> nil) and F.Parent.IsRemote and IsShown and Assigned(PartIsLoaded) then
+    PartIsLoaded(F);
 end;
 
 { Text is a number of seconds, and maybe a separator and an address with or without "url=" before it and quotes around
@@ -1125,8 +1190,45 @@ begin
     Result.Window.ReferrerPolicy := Opener.Window.ReferrerPolicy;
   end;
   Insert(Result, Pages.Obj.Frames, Length(Pages.Obj.Frames));
-  if Assigned(PageIsMade) then
-    PageIsMade(Result);
+end;
+
+function NewRemotePage(Id: Int64; const Name, Origin: UnicodeString): TFrame;
+begin
+  if Pages.Obj = nil then
+    Pages.Obj := TPages.Create;
+  Result := TFrame.CreateRemote(nil, Id, Name, Origin);
+  Result.LeaveGroup;
+  Insert(Result, Pages.Obj.Frames, Length(Pages.Obj.Frames));
+end;
+
+function FrameOfId(Id: Int64): TFrame;
+
+  function Find(F: TFrame): TFrame;
+  var
+    Child: TFrame;
+  begin
+    if F.Id = Id then
+      Exit(F);
+    for Child in F.Children do
+    begin
+      Result := Find(Child);
+      if Result <> nil then
+        Exit;
+    end;
+    Result := nil;
+  end;
+
+var
+  F: TFrame;
+begin
+  Result := nil;
+  if Pages.Obj <> nil then
+    for F in Pages.Obj.Frames do
+    begin
+      Result := Find(F);
+      if Result <> nil then
+        Exit;
+    end;
 end;
 
 { --- TFrame --- }
@@ -1160,7 +1262,7 @@ constructor TFrame.Create(AParent: TFrame; AOwner: TElement; const AName, BaseUr
     Node := Top.History.Find(Parent.Path);
     if Node = nil then
       Exit;
-    if Parent.Window.IsRestored and (Node.Child(Key) <> nil) then
+    if Parent.Window.IsRestored and not Parent.Window.IsReloaded and (Node.Child(Key) <> nil) then
       Restores := Node.Child(Key).Item
     else
       Node.Put(THistoryNode.Create(Key, Item));
@@ -1173,6 +1275,8 @@ begin
   Owner := AOwner;
   Name := AName;
   PixelRatio := 1;
+  Inc(LastFrameId);
+  Id := LastFrameId;
   { What the sandbox of the element and that of the page around it forbid adds up. }
   if Parent <> nil then
     Insert(Self, Parent.Children, Length(Parent.Children));
@@ -1230,11 +1334,129 @@ begin
   Visitor.Trace(Restores);
 end;
 
+{ It has no history of its own: that is in the process of the outermost page. }
+constructor TFrame.CreateRemote(AParent: TFrame; AId: Int64; const AName, AOrigin: UnicodeString);
+var
+  Source: TPageSource;
+begin
+  Parent := AParent;
+  Name := AName;
+  PixelRatio := 1;
+  Id := AId;
+  IsRemote := True;
+  if Parent <> nil then
+  begin
+    Insert(Self, Parent.Children, Length(Parent.Children));
+    Key := '#' + UnicodeString(IntToStr(Parent.Window.FrameCount));
+    Inc(Parent.Window.FrameCount);
+  end;
+  MakeEmptyWindow(AOrigin);
+  Source := TPageSource.Create;
+  Source.Request := TFetchRequest.Get(GURL(UnicodeString('about:blank')));
+  Source.Origin := 'null';
+  Item := THistoryItem.Create(Source.Request.Url, NullValue, Source);
+end;
+
 function TFrame.Top: TFrame;
 begin
   Result := Self;
   while Result.Parent <> nil do
     Result := Result.Parent;
+end;
+
+function TFrame.Root: TFrame;
+begin
+  Result := Self;
+  while (Result.Parent <> nil) and not Result.Parent.IsRemote do
+    Result := Result.Parent;
+end;
+
+function TFrame.HasRemote: Boolean;
+var
+  Child: TFrame;
+begin
+  Result := IsRemote;
+  for Child in Children do
+    Result := Result or Child.HasRemote;
+end;
+
+{ A window with an empty page that has all it waits for. AOrigin is what others may hear of it; nobody can reach into
+  it by that, as it is a page of nobody: see GetSecurity. }
+procedure TFrame.MakeEmptyWindow(const AOrigin: UnicodeString);
+begin
+  NewWindow(GURL(UnicodeString('about:blank')), False);
+  Window.Origin := AOrigin;
+  Window.Sandbox := Sandbox;
+  ParseHTMLInto('', Window.Document, True);
+  Window.Parser := nil;
+  Window.Stage := TLoadStage.kLoaded;
+  Window.ReadyState := TReadyState.kComplete;
+  Window.IsLoadDone := True;
+end;
+
+procedure Unload(F: TFrame; IsKept: Boolean = False); forward;
+procedure DropChildren(F: TFrame); forward;
+
+procedure TFrame.MakeRemote;
+var
+  Old: TDOMWindow;
+  IsWaitedFor, WasRemote: Boolean;
+begin
+  if IsClosed then
+    Exit;
+  WasRemote := IsRemote;
+  { does the page around it wait for the page that goes now? A navigation that is on its way waits by itself }
+  Old := Window;
+  IsWaitedFor := Old.Stage < TLoadStage.kLoaded;
+  if not WasRemote then
+  begin
+    if not Old.IsInitial then
+    begin
+      Unload(Self);
+      if IsClosed then
+        Exit;
+    end;
+    DropChildren(Self);
+    if Old.Parser <> nil then
+      Old.Parser.Stop;
+    Old.Parser := nil;
+    Old.Frame := nil;
+    IsRemote := True;
+    MakeEmptyWindow('null');
+  end;
+  { One thing to wait for is there before the other one goes, or the event load would come too early. }
+  if (Parent <> nil) and not IsLate and not IsWaitedFor then
+    Parent.Window.AddBlocker;
+  Window.Stage := TLoadStage.kWaiting;
+  StopLoading;
+end;
+
+procedure TFrame.DescribeRemote(const AName, AOrigin: UnicodeString);
+begin
+  if not IsRemote then
+    Exit;
+  Name := AName;
+  Window.Origin := AOrigin;
+end;
+
+procedure TFrame.RemoteIsLoading;
+begin
+  if not IsRemote or IsClosed or (Window.Stage < TLoadStage.kLoaded) then
+    Exit;
+  Window.Stage := TLoadStage.kWaiting;
+  if (Parent <> nil) and not IsLate then
+    Parent.Window.AddBlocker;
+end;
+
+procedure TFrame.RemoteIsLoaded;
+begin
+  if not IsRemote or IsClosed or (Window.Stage >= TLoadStage.kLoaded) then
+    Exit;
+  Window.Stage := TLoadStage.kLoaded;
+  if Owner <> nil then
+    Owner.Fire('load');
+  if (Parent <> nil) and not IsLate then
+    Parent.Window.RemoveBlocker;
 end;
 
 { --- what a page may do --- }
@@ -1484,6 +1706,7 @@ begin
   Window.IsInitial := False;
   Window.IsLoadDone := False;
   Window.IsRestored := False;
+  Window.IsReloaded := False;
   Window.FrameCount := 0;
   Window.Security := nil;
   Window.Blockers := 0;
@@ -1546,6 +1769,81 @@ begin
   Result := FState;
 end;
 
+type
+  { What frames of this process have shown while the history was in another one. It only knows the numbers. }
+  TPlaceStore = class(TGarbageCollected)
+  public
+    Items: array of THistoryItem;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+const
+  { The oldest ones are forgotten. Whoever goes back to one of those gets its address loaded anew. }
+  kMaxKeptPlaces = 200;
+
+var
+  PlaceStore: TPersistent<TPlaceStore>;
+  LastPlace: LongWord;
+
+procedure TPlaceStore.Trace(Visitor: TVisitor);
+var
+  I: THistoryItem;
+begin
+  inherited Trace(Visitor);
+  for I in Items do
+    Visitor.Trace(I);
+end;
+
+{ Gives it a number that no other process gives, and keeps it. }
+procedure KeepPlace(Item: THistoryItem);
+begin
+  Inc(LastPlace);
+  Item.Key := LastFrameId and not Int64($FFFFFFFF) + LastPlace;
+  if PlaceStore.Obj = nil then
+    PlaceStore.Obj := TPlaceStore.Create;
+  if Length(PlaceStore.Obj.Items) >= kMaxKeptPlaces then
+    Delete(PlaceStore.Obj.Items, 0, 1);
+  Insert(Item, PlaceStore.Obj.Items, Length(PlaceStore.Obj.Items));
+end;
+
+function TFrame.GoToPlace(AKey: Int64): Boolean;
+var
+  I: THistoryItem;
+begin
+  Result := False;
+  if (PlaceStore.Obj = nil) or IsClosed then
+    Exit;
+  for I in PlaceStore.Obj.Items do
+    if I.Key = AKey then
+    begin
+      if not IsRemote and (I.Source = Item.Source) then
+      begin
+        if Assigned(SaveScroll) then
+          SaveScroll(Window, Item);
+        Item := I;
+        SetUrl(I.Url, I.State, TNavigationKind.kTraverse);
+      end
+      else
+        GoTo_(I, TNavigationKind.kTraverse);
+      Exit(True);
+    end;
+end;
+
+procedure TFrame.PlaceIsElsewhere(AKey: Int64; const Url: TGURL; IsNew: Boolean);
+var
+  Old: THistoryItem;
+begin
+  if not IsRemote or IsClosed or (Top.History = nil) then
+    Exit;
+  Old := Item;
+  Item := THistoryItem.Create(Url, NullValue, nil);
+  Item.Key := AKey;
+  if IsNew then
+    Top.History.Push(Path, Item)
+  else
+    Top.History.Replace(Old, Item);
+end;
+
 { Notes in the history that the frame shows something else now. With kPush there is a new entry, and those after the
   present one are gone; else the new item takes the place of the old one in all entries that have it. }
 procedure TFrame.AddItem(const Url: TGURL; State: TTagged; Kind: TNavigationKind; Source: TGarbageCollected);
@@ -1561,7 +1859,17 @@ begin
   if Source = Old.Source then
     Item.IsManual := Old.IsManual;
   if Top.History = nil then
+  begin
+    if Assigned(PlaceIsMade) then
+    begin
+      KeepPlace(Item);
+      PlaceIsMade(Self, Item.Key, Url, Kind = TNavigationKind.kPush);
+      { history.length is right at once then, and not only when the other process has told how many there are }
+      if Kind = TNavigationKind.kPush then
+        Inc(Top.PlacesBefore);
+    end;
     Exit;
+  end;
   if Kind = TNavigationKind.kPush then
     Top.History.Push(Path, Item)
   else
@@ -1570,7 +1878,7 @@ end;
 
 { The page hears pagehide, visibilitychange and unload, and then those within it do. While this goes on Farewells is
   above zero, and no script can open a window. A page that was not even loaded hears nothing. }
-procedure Unload(F: TFrame; IsKept: Boolean = False);
+procedure Unload(F: TFrame; IsKept: Boolean);
 var
   Child: TFrame;
   W: TDOMWindow;
@@ -1715,8 +2023,9 @@ function TFrame.MayBeKept: Boolean;
   var
     Child: TFrame;
   begin
+    { a frame in another process is not kept with the page }
     Result := F.Window.IsLoadDone and not F.Window.HasListeners('unload') and (F.FNavigation = nil) and
-      (F.Window.SocketCount = 0);
+      (F.Window.SocketCount = 0) and not F.IsRemote;
     for Child in F.Children do
       Result := Result and IsQuiet(Child);
   end;
@@ -1872,15 +2181,8 @@ begin
   History.Pending := -1;
   if (Places >= 0) and (Places < History.Count) then
     SetLength(History.Entries, Places);
-  NewWindow(GURL(UnicodeString('about:blank')), False);
-  Window.Origin := 'null';
+  MakeEmptyWindow('null');
   Window.IsInitial := True;
-  Window.Sandbox := Sandbox;
-  ParseHTMLInto('', Window.Document, True);
-  Window.Parser := nil;
-  Window.Stage := TLoadStage.kLoaded;
-  Window.ReadyState := TReadyState.kComplete;
-  Window.IsLoadDone := True;
 end;
 
 procedure TFrame.Unpark(Index: LongInt);
@@ -2054,6 +2356,15 @@ begin
   Kind := Task.Kind;
   Old := Window;
   Origin := Old.Origin;
+  { from now on its page is here }
+  if IsRemote then
+  begin
+    DropChildren(Self);
+    IsRemote := False;
+    Origin := 'null';
+    if Assigned(FrameIsTaken) then
+      FrameIsTaken(Self);
+  end;
   { The place in the old page is noted while there still is one. }
   if not Old.IsInitial and not Old.IsOfError and Assigned(SaveScroll) then
     SaveScroll(Old, Item);
@@ -2079,7 +2390,7 @@ begin
   Flags := Task.FrameSandbox;
   if FindHeader(Answer.Headers, 'Content-Security-Policy', Policy) then
     Flags := Flags + SandboxOfPolicy(UnicodeString(Policy));
-  IsReused := Old.IsInitial and not (TSandboxFlag.kOrigin in Flags) and
+  IsReused := Old.IsInitial and not (TSandboxFlag.kOrigin in Flags) and (Answer.Error = 0) and
     (IsOfNobody(Url) or (OriginText(Url) = Origin));
   { From here on the old window is no longer shown, and none of its tasks run. }
   if not IsReused then
@@ -2108,7 +2419,8 @@ begin
   { MayBeKept looks at this when the page goes one day. }
   if not FindHeader(Answer.Headers, 'Cache-Control', Window.CacheControl) then
     Window.CacheControl := '';
-  if TSandboxFlag.kOrigin in Flags then
+  { the server that could not be reached, or that did not want to be here, has not said any of this }
+  if (TSandboxFlag.kOrigin in Flags) or Window.IsOfError then
     Window.Origin := 'null';
   { Only for pages that came over a safe way: the header '?1' is the word for yes in structured headers. }
   if not IsOfNobody(Url) and (Window.Origin <> 'null') and Window.Realm.IsSecure then
@@ -2168,7 +2480,10 @@ begin
   end
   { a page that is loaded again is still read at the same place }
   else if (Kind = TNavigationKind.kReload) and (Task.Item <> nil) then
+  begin
     Window.IsRestored := True;
+    Window.IsReloaded := True;
+  end;
   { the page around it waits for this one now, and no more for the other }
   if (Parent <> nil) and not WasLoading and not IsLate then
     Parent.Window.AddBlocker;
@@ -2331,6 +2646,9 @@ begin
     { what the browser says then belongs to nobody }
     Answer.Url := Request.Url;
     Answer.Status := 0;
+    { by this Commit sees that it is such a page }
+    if Answer.Error = 0 then
+      Answer.Error := kErrFailed;
     Answer.Headers := nil;
     AddHeader(Answer.Headers, 'Content-Type', 'text/html;charset=utf-8');
     Answer.Body := '<!DOCTYPE html><title></title>';
@@ -2393,6 +2711,18 @@ var
   Frame: TFrame;
   Site: RawByteString;
   IsMixed: Boolean;
+
+  { of a page elsewhere only the origin is known, and that is enough to know the site }
+  function AddressOf(F: TFrame): TGURL;
+  begin
+    if not F.IsRemote then
+      Result := PageOf(F.Window)
+    else if F.Window.Origin = 'null' then
+      Result := GURL('data:,')
+    else
+      Result := GURL(F.Window.Origin + '/');
+  end;
+
 begin
   Result.IsPage := True;
   Result.IsOfFile := Window.IsOfFile;
@@ -2405,7 +2735,7 @@ begin
   while (Frame <> nil) and (Frame.Parent <> nil) do
   begin
     Frame := Frame.Parent;
-    Result.TopPage := PageOf(Frame.Window);
+    Result.TopPage := AddressOf(Frame);
     if SiteOf(Result.TopPage) <> Site then
       IsMixed := True;
   end;
@@ -2506,12 +2836,9 @@ begin
     T.Request.Cache := TFetchCache.kForceCache;
   T.Frame := Frame;
   T.FrameSandbox := Frame.Sandbox;
-  if Frame.Parent = nil then
-  begin
-    T.Request.Frame := Frame.Id;
-    T.Request.Kind := Ord(T.Kind);
-    T.Request.Sandbox := NumberOfSandbox(T.FrameSandbox);
-  end;
+  T.Request.Frame := Frame.Id;
+  T.Request.Kind := Ord(T.Kind);
+  T.Request.Sandbox := NumberOfSandbox(T.FrameSandbox);
   if Source <> nil then
   begin
     T.HasNoScripts := not Source.MayRunScripts;
@@ -2580,6 +2907,9 @@ begin
   { A page on its way out cannot be sent elsewhere, and neither can one that is just being asked in beforeunload. }
   if IsClosed or Window.IsUnloading or Window.IsWarned or (Source <> nil) and not MayNavigate(Source, Self) then
     Exit;
+  { A script cannot run in a page that is in another process, as such a page is always somebody else's. }
+  if IsRemote and Request.Url.SchemeIs('javascript') then
+    Exit;
   { A page from elsewhere cannot lead to the files of this computer. Nothing happens then, as in the original. }
   if (Source <> nil) and Request.Url.SchemeIsFile and not Source.IsOfFile then
     Exit;
@@ -2613,7 +2943,8 @@ begin
   Start(Self, T, Source);
 end;
 
-procedure TFrame.ShowAnswer(const Request: TFetchRequest; const Answer: TFetched; Flags: TSandbox);
+procedure TFrame.ShowAnswer(const Request: TFetchRequest; const Answer: TFetched; Flags: TSandbox;
+  Kind: TNavigationKind);
 var
   T: TNavigateTask;
 begin
@@ -2622,7 +2953,7 @@ begin
   StopLoading;
   T := TNavigateTask.Create;
   T.Request := Request;
-  T.Kind := TNavigationKind.kReplace;
+  T.Kind := Kind;
   { the page before it, in the other process, was asked already }
   T.HasWarned := True;
   T.IsWaiting := True;
@@ -2670,6 +3001,14 @@ var
 begin
   Restores := nil;
   Source := TPageSource(AItem.Source);
+  { Another process has shown that, and here only the address is known. }
+  if Source = nil then
+  begin
+    Source := TPageSource.Create;
+    Source.Request := TFetchRequest.Get(AItem.Url);
+    Source.Origin := 'null';
+    AItem.Source := Source;
+  end;
   T := TNavigateTask.Create;
   T.Item := AItem;
   T.Kind := Kind;
@@ -2827,6 +3166,16 @@ var
   begin
     if (Node = nil) or F.IsClosed then
       Exit;
+    { one of them or both are in another process, and nobody waits for that }
+    if (Node.Item <> F.Item) and ((Node.Item.Key <> 0) or F.IsRemote) then
+    begin
+      if Node.Item.Key = 0 then
+        F.GoTo_(Node.Item, TNavigationKind.kTraverse)
+      else if Assigned(GoesToPlace) then
+        GoesToPlace(F, Node.Item.Key, Node.Item.Url);
+      F.Item := Node.Item;
+      Exit;
+    end;
     if (Node.Item <> F.Item) and (Node.Item.Source <> F.Item.Source) then
     begin
       IsWaiting := True;
@@ -2850,7 +3199,7 @@ var
   var
     Child: TFrame;
   begin
-    if Node = nil then
+    if (Node = nil) or (Node.Item <> F.Item) and ((Node.Item.Key <> 0) or F.IsRemote) then
       Exit(False);
     Result := Node.Item.Source <> F.Item.Source;
     for Child in F.Children do
@@ -2878,7 +3227,7 @@ end;
 
 { Asks to go so many entries back, or forward. It is counted from where the last request will lead, so that two calls of
   history.back() in a row go back by two. }
-procedure TFrame.Traverse(Delta: LongInt);
+procedure TFrame.Traverse(Delta: LongInt; IsHeld: Boolean);
 
   { has a frame that is not within this one another item there? }
   function ConcernsOthers(F: TFrame; Node: THistoryNode): Boolean;
@@ -2902,9 +3251,14 @@ begin
     Reload;
     Exit;
   end;
+  IsHeld := IsHeld or (TSandboxFlag.kTopNavigation in Window.Sandbox);
   History := Top.History;
   if History = nil then
+  begin
+    if Assigned(TraversesElsewhere) then
+      TraversesElsewhere(Self, Delta, IsHeld);
     Exit;
+  end;
   Index := History.Index;
   if (History.CountOfAsked > 0) or (History.Pending >= 0) then
     Index := History.IndexOf(History.Asked);
@@ -2915,12 +3269,12 @@ begin
   begin
     { the place is in another process }
     if (Index >= -PlacesBefore) and (Index < History.Count + PlacesAfter) and Assigned(GoesBeyond) and
-      ((Self = Top) or not (TSandboxFlag.kTopNavigation in Window.Sandbox)) then
+      ((Self = Top) or not IsHeld) then
       GoesBeyond(Top, Index - History.Index);
     Exit;
   end;
   { from a sandbox one does not move what is around it }
-  if (Self <> Top) and (TSandboxFlag.kTopNavigation in Window.Sandbox) and
+  if (Self <> Top) and IsHeld and
     ConcernsOthers(Top, History.Entries[Index]) then
     Exit;
   History.Asked := History.Entries[Index];

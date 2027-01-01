@@ -33,6 +33,9 @@ type
     Name: UnicodeString;
     { the page itself with all that is in it, if it was kept. nil if it was not }
     Kept: TGarbageCollected;
+    { Not 0: what was shown is known to another process, or must be told to one, under this number. The upper half is
+      the number of the process that has made it. Then there is no Source here if it was not this process }
+    Key: Int64;
     constructor Create(const AUrl: TGURL; AState: TTagged; ASource: TGarbageCollected);
     procedure Trace(Visitor: TVisitor); override;
   end;

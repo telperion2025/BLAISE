@@ -30,6 +30,7 @@ type
     { Before it is started, messages wait. If it has moved to another page, this object is only an empty shell. }
     FIsStarted, FIsClosed, FIsMoved: Boolean;
     procedure Deliver;
+    procedure SendWaiting;
   protected
     procedure ListenersChanged(const EventType: UnicodeString); override;
   public
@@ -37,6 +38,9 @@ type
     Realm: TRealm;
     { the other end, or nil }
     Other: TMessagePort;
+    { Not 0: this end is in another process, and here it only stands for that. What arrives at it is sent there under
+      this number }
+    Number: Int64;
     constructor Create(ARealm: TRealm);
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
@@ -75,10 +79,30 @@ function TransferOf(C: TCall; Index: LongInt): TTagged;
 procedure TraceMessage(const Message: TMessage; Visitor: TVisitor);
 procedure RegisterMessaging;
 
+type
+  { ports that have gone to another process, by the numbers of their stand-ins }
+  TPortNumbers = array of Int64;
+
+var
+  { In a page process. Something for the other end of a port that is in another process; and that it was closed }
+  SendsToPort: procedure(Number: Int64; const Bytes: RawByteString; const Ports: TPortNumbers);
+  ClosesPort: procedure(Number: Int64);
+
+{ A message of MakeMessage as bytes for another process. Target is the realm that it was made for, which only stands for
+  a page elsewhere. The ports in it get numbers, and what comes to them from now on is sent after them. False if there
+  is something in it that cannot be sent: then the page elsewhere hears just that }
+function PackMessage(Target: TRealm; var Message: TMessage; out Bytes: RawByteString; out Ports: TPortNumbers): Boolean;
+{ the way back, for a page of this process }
+function UnpackMessage(Target: TRealm; const Bytes: RawByteString; const Ports: TPortNumbers): TMessage;
+{ something has come for a port from another process, or that one was closed there }
+procedure PortHasCome(Number: Int64; const Bytes: RawByteString; const Ports: TPortNumbers);
+procedure PortWasClosed(Number: Int64);
+
 implementation
 
 uses
-  v8.isolate, v8.roots, v8.js_objects, v8.object_, blink.idl, blink.event_loop, blink.structured_clone;
+  v8.isolate, v8.roots, v8.js_objects, v8.object_, blink.idl, blink.event_loop, blink.structured_clone,
+  blink.serialized_value;
 
 type
   { Delivers the first message that waits at a port. There is one for each message, as other things may happen in
@@ -107,8 +131,20 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { The stand-ins for ports of other processes. Nobody else may know them any more, but messages still come. }
+  TStandIns = class(TGarbageCollected)
+  public
+    List: array of TMessagePort;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
 var
   Channels: TPersistent<TChannels>;
+  StandIns: TPersistent<TStandIns>;
+  LastPort: LongWord;
+
+procedure SendOn(Port: TMessagePort; var Message: TMessage); forward;
+procedure Arrive(Port: TMessagePort; var Message: TMessage); forward;
 
 procedure TraceMessage(const Message: TMessage; Visitor: TVisitor);
 var
@@ -191,6 +227,16 @@ begin
     PostPort(Self);
 end;
 
+procedure ForgetStandIn(Port: TMessagePort);
+var
+  I: LongInt;
+begin
+  if StandIns.Obj <> nil then
+    for I := High(StandIns.Obj.List) downto 0 do
+      if StandIns.Obj.List[I] = Port then
+        Delete(StandIns.Obj.List, I, 1);
+end;
+
 { Both ends are closed, and the other one gets an event. }
 procedure TMessagePort.Close;
 var
@@ -201,7 +247,15 @@ begin
   FIsClosed := True;
   O := Other;
   Other := nil;
-  if O <> nil then
+  if (O <> nil) and (O.Number <> 0) then
+  begin
+    O.Other := nil;
+    O.FIsClosed := True;
+    { what waits is sent first }
+    if O.FWaiting = nil then
+      O.SendWaiting;
+  end
+  else if O <> nil then
   begin
     O.Other := nil;
     { what was on its way still comes }
@@ -216,7 +270,9 @@ procedure TMessagePort.Deliver;
 var
   M: TMessage;
 begin
-  if not FIsStarted or (FWaiting = nil) or FIsMoved then
+  if Number <> 0 then
+    SendWaiting;
+  if (Number <> 0) or not FIsStarted or (FWaiting = nil) or FIsMoved then
     Exit;
   M := FWaiting[0];
   Delete(FWaiting, 0, 1);
@@ -326,6 +382,194 @@ begin
     ArrayPush(Result, List.Items[I].Value);
 end;
 
+procedure TStandIns.Trace(Visitor: TVisitor);
+var
+  P: TMessagePort;
+begin
+  inherited Trace(Visitor);
+  for P in List do
+    Visitor.Trace(P);
+end;
+
+{ From now on Port is only the stand-in for one in another process. }
+procedure Remember(Port: TMessagePort; Number: Int64);
+begin
+  Port.Number := Number;
+  if StandIns.Obj = nil then
+    StandIns.Obj := TStandIns.Create;
+  Insert(Port, StandIns.Obj.List, Length(StandIns.Obj.List));
+end;
+
+procedure SendOn(Port: TMessagePort; var Message: TMessage);
+var
+  Bytes: RawByteString;
+  Ports: TPortNumbers;
+begin
+  PackMessage(Port.Realm, Message, Bytes, Ports);
+  if Assigned(SendsToPort) then
+    SendsToPort(Port.Number, Bytes, Ports);
+end;
+
+{ For the stand-in of a port that has gone to another process: what had come here before is sent after it, and also that
+  the port is closed. }
+procedure TMessagePort.SendWaiting;
+var
+  M: TMessage;
+begin
+  while FWaiting <> nil do
+  begin
+    M := FWaiting[0];
+    Delete(FWaiting, 0, 1);
+    SendOn(Self, M);
+  end;
+  if not FIsClosed then
+    Exit;
+  ForgetStandIn(Self);
+  if Assigned(ClosesPort) then
+    ClosesPort(Number);
+end;
+
+{ The number of a process is in the upper half of all that it makes, so that two never choose the same one. }
+function PackMessage(Target: TRealm; var Message: TMessage; out Bytes: RawByteString; out Ports: TPortNumbers): Boolean;
+var
+  Extra: TWrappables;
+  P: TMessagePort;
+  I: LongInt;
+  IsFine: Boolean;
+  Packed_: RawByteString;
+
+  procedure Write_;
+  begin
+    IsFine := SerializeValue(Message.Data, Extra, Packed_);
+  end;
+
+begin
+  Extra := nil;
+  Ports := nil;
+  SetLength(Extra, Length(Message.Ports));
+  SetLength(Ports, Length(Message.Ports));
+  for I := 0 to High(Extra) do
+    Extra[I] := Message.Ports[I];
+  IsFine := False;
+  Result := not Message.IsBroken and RunInRealm(Target, Write_) and IsFine;
+  Bytes := '';
+  if Result then
+    Bytes := Packed_;
+  for I := 0 to High(Ports) do
+  begin
+    P := TMessagePort(Message.Ports[I]);
+    Inc(LastPort);
+    Ports[I] := LastFrameId and not Int64($FFFFFFFF) + LastPort;
+    Remember(P, Ports[I]);
+    { What had come to it already has to get there later than the message which brings the port. So it is sent in a
+      moment, and the channel keeps the order. }
+    if (P.FWaiting <> nil) or P.FIsClosed then
+      PostPort(P);
+  end;
+end;
+
+{ Bytes that are no good make a message that could not be copied. The ports in it are there all the same. }
+function UnpackMessage(Target: TRealm; const Bytes: RawByteString; const Ports: TPortNumbers): TMessage;
+var
+  Extra: TWrappables;
+  Mine, Theirs: TMessagePort;
+  Data: TTagged;
+  I: LongInt;
+  IsFine: Boolean;
+
+  procedure Read_;
+  begin
+    IsFine := DeserializeValue(Bytes, Extra, Data);
+  end;
+
+begin
+  Result.Data := NullValue;
+  Result.IsBroken := False;
+  Result.Ports := nil;
+  SetLength(Result.Ports, Length(Ports));
+  Extra := nil;
+  SetLength(Extra, Length(Ports));
+  for I := 0 to High(Ports) do
+  begin
+    Mine := TMessagePort.Create(Target);
+    Theirs := TMessagePort.Create(Target);
+    Mine.Other := Theirs;
+    Theirs.Other := Mine;
+    Remember(Theirs, Ports[I]);
+    Result.Ports[I] := Mine;
+    Extra[I] := Mine;
+  end;
+  Data := NullValue;
+  IsFine := False;
+  Result.IsBroken := not RunInRealm(Target, Read_) or not IsFine;
+  if not Result.IsBroken then
+    Result.Data := Data;
+end;
+
+function StandInOf(Number: Int64): TMessagePort;
+var
+  P: TMessagePort;
+begin
+  if StandIns.Obj <> nil then
+    for P in StandIns.Obj.List do
+      if P.Number = Number then
+        Exit(P);
+  Result := nil;
+end;
+
+{ The message goes on to the end that is here. That one may itself be a stand-in, if the port has gone further. }
+procedure PortHasCome(Number: Int64; const Bytes: RawByteString; const Ports: TPortNumbers);
+var
+  P: TMessagePort;
+  M: TMessage;
+begin
+  P := StandInOf(Number);
+  if (P = nil) or (P.Other = nil) then
+    Exit;
+  M := UnpackMessage(P.Other.Realm, Bytes, Ports);
+  Arrive(P.Other, M);
+end;
+
+procedure PortWasClosed(Number: Int64);
+var
+  P, O: TMessagePort;
+begin
+  P := StandInOf(Number);
+  if P = nil then
+    Exit;
+  ForgetStandIn(P);
+  { like Close, but there is nobody to tell it to }
+  O := P.Other;
+  P.Other := nil;
+  P.FIsClosed := True;
+  if O = nil then
+    Exit;
+  O.Other := nil;
+  if O.Number <> 0 then
+  begin
+    O.FIsClosed := True;
+    if O.FWaiting = nil then
+      O.SendWaiting;
+    Exit;
+  end;
+  O.FIsClosed := O.FWaiting = nil;
+  O.Fire('close');
+end;
+
+{ A message is at Port now. }
+procedure Arrive(Port: TMessagePort; var Message: TMessage);
+begin
+  if (Port.Number <> 0) and (Port.FWaiting = nil) then
+  begin
+    SendOn(Port, Message);
+    Exit;
+  end;
+  Insert(Message, Port.FWaiting, Length(Port.FWaiting));
+  { Otherwise it waits until the port is started. }
+  if Port.FIsStarted then
+    PostPort(Port);
+end;
+
 { postMessage of a port. }
 procedure PortPost(C: TCall);
 var
@@ -353,10 +597,7 @@ begin
   { What moves is gone from here even if nobody listens at the other end. }
   if not MakeMessage(C, Target, Transfer, M) or (P.Other = nil) then
     Exit;
-  Insert(M, P.Other.FWaiting, Length(P.Other.FWaiting));
-  { Otherwise it waits until the port is started. }
-  if P.Other.FIsStarted then
-    PostPort(P.Other);
+  Arrive(P.Other, M);
 end;
 
 procedure PortStart(C: TCall); begin TMessagePort(C.This).Start; end;

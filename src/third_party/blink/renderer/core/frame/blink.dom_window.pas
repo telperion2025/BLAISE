@@ -17,7 +17,7 @@ interface
 
 uses
   v8.objects, blink.heap, blink.script_wrappable, blink.v8_binding, blink.event, blink.dom, blink.dom_origin,
-  blink.local_frame;
+  blink.local_frame, blink.message_port;
 
 type
   { of an interface that has nothing but what its window has: Location, History, Navigator, Screen and others }
@@ -65,6 +65,15 @@ procedure RegisterWindows;
 const
   kUserAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
 
+var
+  { In a page process: a message for a window whose page is in another one. Ports are the numbers of those in it }
+  PostsElsewhere: procedure(Target, Source: TFrame; const Origin, Wanted: UnicodeString; const Bytes: RawByteString;
+    const Ports: TPortNumbers);
+
+{ such a message has come }
+procedure PostHasCome(Target, Source: TFrame; const Origin, Wanted: UnicodeString; const Bytes: RawByteString;
+  const Ports: TPortNumbers);
+
 implementation
 
 uses
@@ -72,7 +81,7 @@ uses
   v8.isolate, v8.roots, v8.js_objects, v8.object_, v8.string_, v8.promise, blink.atomic_string, blink.cookie_jar,
   blink.string_functions, blink.idl, blink.event_loop,
   blink.fetcher, blink.qualified_name, blink.html_document_parser, blink.node_list, blink.reflection,
-  blink.dom_methods, blink.structured_clone, blink.message_port, blink.script_controller, blink.script_loader,
+  blink.dom_methods, blink.structured_clone, blink.script_controller, blink.script_loader,
   blink.dom_url, blink.dom_window_storage;
 
 type
@@ -537,7 +546,7 @@ begin
   { new ones are for the next time; they stay in the list so that they can be canceled. In a tab that nobody sees all of
     them wait, and SetHidden asks for a frame when it is seen again }
   Ids := nil;
-  if not Window.Frame.Top.IsHidden then Ids := Copy(Timers.FrameIds);
+  if not Window.Frame.Root.IsHidden then Ids := Copy(Timers.FrameIds);
   for I := 0 to High(Ids) do
   begin
     if (Timers.FrameIds = nil) or (Timers.FrameIds[0] <> Ids[I]) then
@@ -553,8 +562,8 @@ begin
     AfterFrame(Window);
 end;
 
-{ Sees to it that a frame comes 16 milliseconds after the last one, which is 60 of them in a second. If one is on its way already, that
-  will do. }
+{ Sees to it that a frame comes 16 milliseconds after the last one, which is 60 of them in a second. If one is on its
+  way already, that will do. }
 procedure RequestFrame(Window: TDOMWindow);
 var
   Timers: TTimers;
@@ -564,8 +573,8 @@ begin
   if Timers.IsFrameAsked then
     Exit;
   Timers.IsFrameAsked := True;
-  { What the last frame took does not count on top, or an animation would only get half of its pictures. But something is
-    left for all others, however long a frame takes. }
+  { What the last frame took does not count on top, or an animation would only get half of its pictures. But something
+    is left for all others, however long a frame takes. }
   Wait := 16;
   if Timers.FrameBegan > 0 then
     Wait := EnsureRange(16 - Trunc(Window.Now - Timers.FrameBegan), 4, 16);
@@ -814,7 +823,7 @@ procedure GetHeight(C: TCall); begin C.ReturnInt(WindowHeight); end;
 { devicePixelRatio: pixels of the screen for one of a style sheet. }
 procedure GetPixelRatio(C: TCall);
 begin
-  if This_(C).Frame <> nil then C.ReturnNumber(This_(C).Frame.Top.PixelRatio) else C.ReturnInt(0);
+  if This_(C).Frame <> nil then C.ReturnNumber(This_(C).Frame.Root.PixelRatio) else C.ReturnInt(0);
 end;
 { Is the page from https or from this computer? Some interfaces exist only then. }
 procedure GetSecure(C: TCall); begin C.ReturnFlag(C.Realm.IsSecure); end;
@@ -1197,6 +1206,8 @@ var
   T: TPostTask;
   List: PIdlValue;
   Transfer: TTagged;
+  Bytes: RawByteString;
+  Ports: TPortNumbers;
   Url: TGURL;
   I: LongInt;
 begin
@@ -1242,8 +1253,35 @@ begin
     for I := 0 to High(List.Items) do
       ArrayPush(Transfer, List.Items[I].Value);
   end;
-  if MakeMessage(C, T.Target.Realm, Transfer, T.Message) then
+  if not MakeMessage(C, T.Target.Realm, Transfer, T.Message) then
+    Exit;
+  if (T.Target.Frame = nil) or not T.Target.Frame.IsRemote then
+  begin
     PostTask(T);
+    Exit;
+  end;
+  PackMessage(T.Target.Realm, T.Message, Bytes, Ports);
+  if Assigned(PostsElsewhere) and (T.Source.Frame <> nil) then
+    PostsElsewhere(T.Target.Frame, T.Source.Frame, T.Origin, T.Wanted, Bytes, Ports);
+end;
+
+procedure PostHasCome(Target, Source: TFrame; const Origin, Wanted: UnicodeString; const Bytes: RawByteString;
+  const Ports: TPortNumbers);
+var
+  T: TPostTask;
+begin
+  T := TPostTask.Create;
+  T.Target := Target.Window;
+  { the one who has sent it may be gone by now }
+  if Source <> nil then
+  begin
+    T.Source := Source.Window;
+    T.Sender := Source.Window.Security;
+  end;
+  T.Origin := Origin;
+  T.Wanted := Wanted;
+  T.Message := UnpackMessage(Target.Window.Realm, Bytes, Ports);
+  PostTask(T);
 end;
 
 { --- what every global object has --- }
@@ -1618,7 +1656,8 @@ procedure HistoryLength(C: TCall);
 begin
   if FrameOf(C) <> nil then
     with FrameOf(C).Top do
-      C.ReturnInt(PlacesBefore + History.Count + PlacesAfter);
+      { In another process than that of the topmost page PlacesBefore is all there are. }
+      if History = nil then C.ReturnInt(PlacesBefore) else C.ReturnInt(PlacesBefore + History.Count + PlacesAfter);
 end;
 
 { What pushState or replaceState have left with this entry. }
@@ -1871,7 +1910,7 @@ var
   Window: TDOMWindow;
 begin
   Window := Shown(C);
-  Result := (Window = nil) or Window.Frame.Top.IsHidden;
+  Result := (Window = nil) or Window.Frame.Root.IsHidden;
 end;
 
 procedure DocumentHidden(C: TCall); begin C.ReturnFlag(IsUnseen(C)); end;

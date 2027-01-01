@@ -8,12 +8,8 @@
   page has found a mistake in this program and does what it wants with its process. So the browser believes only what
   fits to the site of the process, and puts right or refuses the rest.
 
-  A page may have parts of other sites in it, in iframes. In this version these are in the process of the page around
-  them, so the process may also speak for the origins of all documents that the browser has handed to it for an iframe:
-  its guests. That is the largest hole that is left. Whoever breaks out of the scripts of a page can put a page of
-  another site into it, and read that, as far as the other site lets itself be shown within others. It does not help him
-  much, because hardly any site sends cookies along then that say who the person is; see SameSite in net.cookie_monster.
-    }
+  A page may have parts of other sites in it, in iframes. Those are in processes of their own, see content.frame_tree.
+  So a process never gets a page of another site, and never speaks for one. }
 unit content.child_process_security_policy;
 
 {$mode delphi}{$H+}
@@ -30,7 +26,7 @@ const
 type
   TSiteLock = class
   private
-    FGuests: array of RawByteString;
+    FTops: array of RawByteString;
     { where the browser itself has sent this process }
     FCommanded: array of RawByteString;
     FMediaUrls: TArray<RawByteString>;
@@ -45,7 +41,11 @@ type
     function AllowsAddress(const Address: UnicodeString): Boolean;
     { May it speak for this origin, as it is written in the header Origin? 'null' is nobody, so everybody may }
     function AllowsOrigin(const Origin: RawByteString): Boolean;
-    { is the address of the site, or of a guest? }
+    { One of its pages is within a page of that site. So it has to do with what is kept for pages there }
+    procedure AddTop(const TopSite: RawByteString);
+    { May it say that one of its pages is within a page of that site? }
+    function AllowsTop(const TopSite: RawByteString): Boolean;
+    { is the address of the site? }
     function AllowsUrl(const Url: TGURL): Boolean;
     { Somebody has asked for this address outside the page: in the address line, or in the list of old tabs }
     procedure Command(const Url: TGURL);
@@ -63,7 +63,8 @@ type
 
 { To which process a page of this address belongs. '' for one that has no site, such as about:blank }
 function SiteForUrl(const Url: TGURL): RawByteString;
-{ Does the page let itself be shown within one of Top? Top is not valid if there are several sites around it }
+{ Does the page let itself be shown within one of Top? It has to be asked for each page around it. Top is not valid for
+  one that is of nobody }
 function AllowsFraming(const Answer: TFetched; const Top: TGURL): Boolean;
 
 implementation
@@ -75,6 +76,7 @@ uses
 const
   { as many are remembered }
   kMostCommanded = 100;
+  kMostTops = 100;
   { an origin that belongs to nobody, as Blink writes it for a page in a sandbox }
   kNobody = 'data:,';
 
@@ -94,17 +96,29 @@ end;
 function TSiteLock.AllowsOrigin(const Origin: RawByteString): Boolean;
 var
   Url: TGURL;
-  Guest: RawByteString;
 begin
   if Origin = 'null' then Exit(True);
   if Site = '' then Exit(False);
   Url := TGURL.Create(SV(Origin));
   { It must be written as we would write it. Otherwise it could mean one thing here and another one for a server. }
   if not Url.IsValid or not Url.SchemeIsHTTPOrHTTPS or (TOrigin.Create_(Url).Serialize <> Origin) then Exit(False);
-  if SiteForUrl(Url) = Site then Exit(True);
-  for Guest in FGuests do
-    if Guest = Origin then Exit(True);
-  Result := False;
+  Result := SiteForUrl(Url) = Site;
+end;
+
+procedure TSiteLock.AddTop(const TopSite: RawByteString);
+begin
+  if AllowsTop(TopSite) then Exit;
+  if Length(FTops) >= kMostTops then Delete(FTops, 0, 1);
+  Insert(TopSite, FTops, Length(FTops));
+end;
+
+function TSiteLock.AllowsTop(const TopSite: RawByteString): Boolean;
+var
+  Known: RawByteString;
+begin
+  { that of nobody, such as a page in a sandbox }
+  Result := (TopSite = Site) or (TopSite = SiteOf(TGURL.Create(SV(kNobody))));
+  for Known in FTops do Result := Result or (Known = TopSite);
 end;
 
 function TSiteLock.AllowsUrl(const Url: TGURL): Boolean;
@@ -150,9 +164,9 @@ begin
   Asker.IsOfFile := Site = kSiteOfFiles;
   { whoever says that he is somebody else is a stranger }
   if not AllowsUrl(Asker.Initiator) then Asker.Initiator := TGURL.Create(SV(kNobody));
-  { a guest is never in the address line }
+  { whoever is within a page of another site is a stranger there }
   if Asker.TopPage.IsValid and (SiteForUrl(Asker.TopPage) <> Site) then Asker.TopPage := GURL;
-  if (Asker.TopSite <> Site) and (Asker.TopSite <> SiteOf(TGURL.Create(SV(kNobody)))) then Asker.TopSite := Site;
+  if not AllowsTop(Asker.TopSite) then Asker.TopSite := Site;
 end;
 
 function TSiteLock.CheckRequest(var Request: TFetchRequest): Boolean;
@@ -186,7 +200,7 @@ begin
     Request.Mode := TFetchMode.kAny;
     Request.Credentials := TFetchCredentials.kInclude;
     Request.Redirect := TFetchRedirect.kFollow;
-    if IsPage and (Request.Frame = 0) then Exit;
+    if Request.Frame = 0 then Exit;
     { The person has written the address, or the browser wants an old page back. Then nobody has asked, and all cookies
       go along. }
     if IsPage and not Request.Asker.IsPage and IsCommanded(Request) then
@@ -221,19 +235,9 @@ begin
   for I := High(Answer.Headers) downto 0 do
     if SameText(Answer.Headers[I].Name, 'Set-Cookie') or SameText(Answer.Headers[I].Name, 'Set-Cookie2') then
       Delete(Answer.Headers, I, 1);
-  if Request.Destination = 'document' then Exit(True);
+  { Who gets a page is decided by its site: see TPageProcess.Decide }
+  if (Request.Destination = 'document') or (Request.Destination = 'iframe') then Exit(True);
   Origin := TOrigin.Create_(Answer.Url).Serialize;
-  if Request.Destination = 'iframe' then
-  begin
-    if not AllowsFraming(Answer, Request.Asker.TopPage) then
-    begin
-      Answer := Default(TFetched);
-      Answer.Error := ERR_BLOCKED_BY_RESPONSE;
-      Exit(False);
-    end;
-    if not AllowsOrigin(Origin) then Insert(Origin, FGuests, Length(FGuests));
-    Exit(True);
-  end;
   { its own files, and what the other side has said that it may be read }
   if (Origin = Request.Origin) and (Origin <> 'null') or (Answer.Kind = TAnswerKind.kCors) or
     (Site = kSiteOfFiles) and Answer.Url.SchemeIsFile then Exit(True);
@@ -267,11 +271,11 @@ begin
   begin
     Around := Copy(Origin, At_ + 1, Length(Origin));
     Origin := Copy(Origin, 1, At_ - 1);
-    if (Around <> Site) and (Around <> SiteOf(TGURL.Create(SV(kNobody)))) then Exit(False);
+    if not AllowsTop(Around) then Exit(False);
   end;
   if Origin = 'file://' then Exit(Site = kSiteOfFiles);
   Result := (Origin <> 'null') and AllowsOrigin(Origin);
-  { what a site has as a guest is not what it has at home }
+  { what a site has within another one is not what it has at home }
   if Result and (At_ = 0) then Result := SiteForUrl(TGURL.Create(SV(Origin))) = Site;
 end;
 
