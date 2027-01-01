@@ -1,7 +1,7 @@
 { blink.event_source - EventSource: events that a server sends, one after another. After Chromium 150's
   third_party/blink/renderer/modules/eventsource/event_source.*, event_source.idl and event_source_parser.*. Copyright
   2009, 2012 Ericsson AB, 2010 Apple Inc., 2011 Code Aurora Forum (BSD licence, see licences/ericsson.txt), 2016 The
-  Chromium Authors (BSD licence, see LICENSE). Pascal version copyright (c) 2026 telperion2025. Same licences.
+  Chromium Authors (BSD licence, see LICENSE). Pascal version copyright (c) 2026 Andrew Christison. Same licences.
 
   What is different here: an answer comes as a whole. So a stream that never ends brings nothing, and each other one is
   asked for again once its events are out, as Chromium does when the server hangs up. An answer that another origin

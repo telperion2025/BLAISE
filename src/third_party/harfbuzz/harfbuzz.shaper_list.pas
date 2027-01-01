@@ -1,6 +1,6 @@
 { harfbuzz.shaper_list - which shaper a script needs. After HarfBuzz
   d639197ed529's src/hb-ot-shaper.hh, which Chromium 150 has. Copyright 2010-2012
-  Google, Inc. Pascal version copyright (c) 2026 telperion2025. MIT licence, see
+  Google, Inc. Pascal version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/harfbuzz.txt. }
 unit harfbuzz.shaper_list;
 

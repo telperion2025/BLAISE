@@ -1,6 +1,6 @@
 { blink.selector_query - what querySelector(), matches() and closest() find. After core/css/selector_query.* and
   core/dom/container_node.* of Blink, Chromium 150.0.7871.323. Copyright (C) 2011, 2013 Apple Inc., 2014 Samsung
-  Electronics. BSD licence, see licences/blink-apple.txt. Pascal version copyright (c) 2026 telperion2025.
+  Electronics. BSD licence, see licences/blink-apple.txt. Pascal version copyright (c) 2026 Andrew Christison.
   What is different here: only a single class, name or id is searched in a faster way. }
 unit blink.selector_query;
 

@@ -1,6 +1,6 @@
 { blink.line_info - what is in one line: the items, and how far each of them goes. After Chromium 150's
   third_party/blink/renderer/core/layout/inline/line_info.*, inline_item_result.* and hyphen_result.*. Copyright 2016
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Nothing for ruby and text-fit yet. }

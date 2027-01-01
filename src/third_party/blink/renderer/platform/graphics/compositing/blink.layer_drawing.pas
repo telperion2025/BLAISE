@@ -3,7 +3,7 @@
   cc/layers/tile_based_layer_impl.h, cc/tiles/{picture_layer_tiling,tile_size_calculator}.cc,
   cc/tiles/tiling_coverage_iterator.h, cc/base/tiling_data.cc, cc/raster/raster_source.cc and
   components/viz/service/display/software_renderer.cc. Copyright 2010-2026 The Chromium Authors. BSD licence, see
-  LICENSE. Pascal version copyright (c) 2026 telperion2025.
+  LICENSE. Pascal version copyright (c) 2026 Andrew Christison.
   What is different here:
   - in Chromium layers become tiles that are kept, and lists of pieces that another process puts together. Here one
     layer after the other is drawn, tile by tile, on what is there already; tiles outside of the window are never made;

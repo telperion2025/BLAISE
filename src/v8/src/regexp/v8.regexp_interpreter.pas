@@ -1,5 +1,5 @@
 { v8.regexp_interpreter - looks for a match. In place of Chromium 150's v8/src/regexp/regexp-interpreter.cc. Copyright
-  2011 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  2011 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is still to be tried is on a stack of numbers, two for each entry: a position and the place of an instruction, or
   what a register was and the register, as -1 - its number. An entry with kGreedyRetry or kLazyRetry has two more below

@@ -2,7 +2,7 @@
   event_handler.*, mouse_event_manager.*, pointer_event_manager.*, touch_event_manager.*, boundary_event_dispatcher.*,
   mouse_wheel_event_manager.*, and core/events/ pointer_event_factory.*, mouse_event.*, touch.*, touch_list.*. Copyright
   (C) 2006-2011 Apple Inc., 2006 Alexey Proskuryakov, 2012 Digia Plc and others, 2001 Peter Kelly, 2001 Tobias Anton,
-  the Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD and LGPL 2 or later licences, see
+  the Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD and LGPL 2 or later licences, see
   licences/chromium.txt and licences/lgpl-2.txt.
   What is different here:
   - One object for a window of the browser and all frames in it holds what the managers hold there.

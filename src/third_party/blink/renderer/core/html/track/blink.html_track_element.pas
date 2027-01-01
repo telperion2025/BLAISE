@@ -1,6 +1,6 @@
 { blink.html_track_element - <track>, which gets the texts of a film from a file. After core/html/html_track_element.*,
   core/html/track/loadable_text_track.* and core/loader/text_track_loader.* of Blink, Chromium 150.0.7871.323.
-  Copyright (C) 2011, 2013 Google Inc., (C) 2011 Apple Inc. Pascal version copyright (c) 2026 telperion2025. BSD
+  Copyright (C) 2011, 2013 Google Inc., (C) 2011 Apple Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
   What is different here: all of a file comes at once. }
 unit blink.html_track_element;

@@ -1,6 +1,6 @@
 { blink.graphics_context - the simple shapes that boxes are drawn with. After Chromium 150's
   third_party/blink/renderer/platform/graphics/graphics_context.h and graphics_context.cc. Copyright 2003 Apple
-  Computer, Inc., 2008-2009 Torch Mobile, Inc. and 2013 Google Inc. Pascal version copyright (c) 2026 telperion2025.
+  Computer, Inc., 2008-2009 Torch Mobile, Inc. and 2013 Google Inc. Pascal version copyright (c) 2026 Andrew Christison.
   Licence: see licences/blink-apple.txt.
 
   What is different here:

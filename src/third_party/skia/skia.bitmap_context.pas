@@ -3,7 +3,7 @@
   sixteenth. After src/core/SkBitmapProcState.h, .cpp, SkBitmapProcState_matrixProcs.cpp,
   src/opts/SkBitmapProcState_opts.h and src/shaders/SkBitmapProcShader.cpp of the Skia that
   is in Chromium 150. Copyright 2007, 2008 The Android Open Source Project, 2011, 2013, 2015
-  Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/skia.txt.
 
   What is different here: as on an Intel processor a picture that is also turned is not drawn

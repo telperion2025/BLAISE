@@ -1,6 +1,6 @@
 { v8.builtins_json - JSON.parse, JSON.stringify and JSON.rawJSON. After Chromium 150's v8/src/json/json-parser.*,
   json-stringifier.*, v8/src/objects/js-raw-json.cc and v8/src/builtins/builtins-json.cc. Copyright 2016 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: V8 has a quick way for simple objects and a slow one for all others. Here is one way. A text
   that is nested too deeply for the stack is an error, where V8 goes on without the stack. }
 unit v8.builtins_json;

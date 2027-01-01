@@ -2,7 +2,7 @@
   blink.cull_rect, blink.paint_property_nodes; and how it becomes one list of steps for Skia. After Chromium 150's
   third_party/blink/renderer/platform/graphics/paint/paint_chunker.cc, paint_controller.cc and drawing_display_item.h,
   and platform/graphics/compositing/paint_chunks_to_cc_layer.cc and chunk_to_layer_mapper.cc. Copyright
-  2014-2024 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2014-2024 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Nothing is kept for the next time.

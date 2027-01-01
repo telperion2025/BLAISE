@@ -1,7 +1,7 @@
 { webp.lossless - reads the pictures in WebP files that are kept without loss, and the alpha of the others. After
   src/dec/vp8l_dec.c, src/dsp/lossless.c, src/utils/huffman_utils.c, src/utils/color_cache_utils.* and the second half
   of src/utils/bit_reader_utils.* of libwebp, which is in Chromium 150's third_party/libwebp. Copyright 2012 Google
-  Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/libwebp.txt.
+  Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/libwebp.txt.
 
   What is different here:
   - All of a file is there from the beginning.

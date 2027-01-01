@@ -1,7 +1,7 @@
 { isolation_unittest - which answers the browser keeps from a page process, and which requests of one it believes.
   After services/network/orb/orb_impl_unittest.cc and content/browser/child_process_security_policy_unittest.cc of
   Chromium 150, which test the same rules with other means. Copyright 2009-2025 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit isolation_unittest;
 
 {$mode delphi}{$H+}

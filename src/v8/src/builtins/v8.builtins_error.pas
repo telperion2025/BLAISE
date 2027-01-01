@@ -1,5 +1,5 @@
 { v8.builtins_error - Error and its relatives. After Chromium 150's v8/src/builtins/builtins-error.cc and
-  suppressed-error.tq. Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  suppressed-error.tq. Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/v8.txt. }
 unit v8.builtins_error;
 

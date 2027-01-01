@@ -2,7 +2,7 @@
   third_party/blink/renderer/build/scripts/core/css/templates/
   css_value_keywords.h.tmpl and .cc.tmpl.
   Copyright 2017 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: a word is found by halving a sorted table, not with
   the table that gperf makes. }

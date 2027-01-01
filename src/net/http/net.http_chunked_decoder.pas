@@ -10,7 +10,7 @@
   Ported from net/http/http_chunked_decoder.h and .cc, Chromium 150.0.7871.323, which
   come from Mozilla: Copyright 2001 Netscape Communications, by Darin Fisher, under the
   MPL 1.1, the GPL 2 or the LGPL 2.1, of which Chromium takes the last; Pascal version
-  copyright (c) 2026 telperion2025. See licences/lgpl-2.1.txt. }
+  copyright (c) 2026 Andrew Christison. See licences/lgpl-2.1.txt. }
 unit net.http_chunked_decoder;
 
 {$mode delphi}{$H+}{$pointermath on}

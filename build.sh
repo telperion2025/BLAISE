@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 # build.sh - compile one program of BLAISE:
 #   ./build.sh [linux|gioconda|windows|macos] [x86_64|aarch64] [program.pas]
 # Without a program: the tests. It ends up in build/<system>-<processor>/.

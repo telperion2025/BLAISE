@@ -2,7 +2,7 @@
   third_party/brotli/include/brotli/decode.h and dec/bit_reader.h, .c,
   huffman.h, .c, prefix.h, .c, state.h, .c and decode.c, Chromium
   150.0.7871.323, which has Brotli 1.2.0. Copyright (c) 2013-2016 by the Brotli
-  Authors; Pascal version copyright (c) 2026 telperion2025. MIT licence, see
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/brotli.txt.
 
     s := BrotliDecoderCreateInstance(nil, nil, nil);

@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/: layout/svg/ (layout_svg_*.cc, svg_content_container.cc, svg_layout_support.cc,
   transform_helper.cc) and svg/ (svg_length_functions.cc, svg_*_element.cc). Copyright (C) 2004-2008 Nikolas Zimmermann,
   2004-2010 Rob Buis, 2005-2007 Eric Seidel, 2005, 2006 Apple Inc., 2009 Google Inc., 2009 Dirk Schulze, 2011, 2012
-  Research In Motion Limited, 2012, 2014 Intel Corporation and others. Pascal version copyright (c) 2026 telperion2025.
+  Research In Motion Limited, 2012, 2014 Intel Corporation and others. Pascal version copyright (c) 2026 Andrew Christison.
   LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:

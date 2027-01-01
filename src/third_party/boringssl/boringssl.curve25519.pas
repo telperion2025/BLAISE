@@ -1,7 +1,7 @@
 { boringssl.curve25519 - X25519: two sides agree on a secret although everybody
   hears what they say. After crypto/curve25519/curve25519.cc of BoringSSL at the
   commit in versions.sh. Copyright 2020 The BoringSSL Authors; Pascal version
-  copyright (c) 2026 telperion2025. Apache License 2.0, see
+  copyright (c) 2026 Andrew Christison. Apache License 2.0, see
   licences/apache-2.0.txt.
 
   How it works. A point on the curve y^2 = x^3 + 486662 x^2 + x can be "added" to

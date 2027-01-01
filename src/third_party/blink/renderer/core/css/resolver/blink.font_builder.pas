@@ -3,7 +3,7 @@
   parts of style_builder_converter.cc there and of
   ComputedStyleBuilder::ComputeFontOrientation. Copyright (C) 1999 Lars Knoll,
   2003-2013 Apple Inc., 2013 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt and
+  Andrew Christison. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt and
   LICENSE.
 
   What is different here:

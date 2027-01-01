@@ -1,6 +1,6 @@
 { flex_layout_algorithm_unittest - after Chromium 150's
   third_party/blink/renderer/core/layout/flex/flex_layout_algorithm_test.cc and geometry/layout_unit_diffuser_test.cc.
-  Copyright 2018 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2018 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The original reads the rectangles that developer tools get; here the boxes themselves are compared, as one text. Left
   out are the tests of lines between items, of columns, of scrollbars and of SVG. Those under "FlexLayoutTest" are ours.

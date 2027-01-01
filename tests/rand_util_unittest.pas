@@ -1,6 +1,6 @@
 { rand_util_unittest - ported from base/rand_util_unittest.cc, Chromium 150.0.7871.323.
   The names are the original's. Copyright 2011 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: RandomChoice, as the function is; and RandBytesPerf, which is not run
   in the original either. }

@@ -2,7 +2,7 @@
 """css.py - make the lists of CSS's words, units and properties that Blink has in
 .json5 files, from the pinned Chromium:  tools/css.py [--check]
 With --check it only says whether they are still the same.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import base64, re, sys
 
 from generate import HEAD, fetch, finish, json5, listing, write

@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/css/: css_computed_style_declaration.*, properties/computed_style_utils.* and the
   functions CSSValueFromComputedStyleInternal that ask for the layout. Copyright 2004 Zack Rusin, 2004-2012 Apple Inc.,
   2007 Alexey Proskuryakov, Nicholas Shanks, 2011 Sencha, Inc.; The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
   - A shorthand is made from the texts of its parts.
   - The tracks of a grid are as they were written, not as they came out. }
 unit blink.computed_style_declaration;

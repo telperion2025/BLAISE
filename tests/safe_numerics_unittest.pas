@@ -1,7 +1,7 @@
 { safe_numerics_unittest - tests of base.numerics.checked_math, clamped_math and
   safe_conversions. Ported from base/safe_numerics_unittest.cc, Chromium
   150.0.7871.323. Copyright 2013 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is not here: FloatingPointMath and all else with checked or clamped
   numbers with a point; what the compiler checks (static_assert, StrictNumeric,

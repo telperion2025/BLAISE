@@ -1,6 +1,6 @@
 { blink.layout_unit_diffuser - shares a size among a number of places so that nothing is left over. After Chromium
   150's third_party/blink/renderer/core/layout/geometry/layout_unit_diffuser.h. Copyright 2024 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   If a size is divided by some number, up to that many 64ths of a pixel are left. They are spread as evenly as the
   steps of a slanted line, with Bresenham's algorithm. }

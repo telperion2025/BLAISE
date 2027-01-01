@@ -1,5 +1,5 @@
 { worker_pool_unittest - is each piece of work done exactly once, and are texts, arrays and the heap safe while several
-  cores use them? Written for this port. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  cores use them? Written for this port. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit worker_pool_unittest;
 
 {$mode delphi}{$H+}{$pointermath on}

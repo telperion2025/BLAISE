@@ -2,7 +2,7 @@
   @font-face, or one that the settings give. After Chromium 150's third_party/
   blink/renderer/core/css/css_font_selector.* and css_font_selector_base.*.
   Copyright (C) 2007, 2008, 2011 Apple Inc., 2007, 2008 Google Inc. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/blink-
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/blink-
   apple.txt and LICENSE.
 
   What is different here:

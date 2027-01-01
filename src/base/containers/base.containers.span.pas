@@ -6,7 +6,7 @@
   Reading or writing outside of it ends the program. A span is good for as
   long as what it looks at is there and is not made longer.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit base.containers.span;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}

@@ -1,7 +1,7 @@
 { blink.flex_line_breaker - the items of a flex container: in which line each one is, and how it grows or shrinks to
   fill it. After Chromium 150's third_party/blink/renderer/core/layout/flex/flex_item.h, flex_line_breaker.*,
   line_flexer.* and flex_child_iterator.*. Copyright 2017-2025 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. }
+  Andrew Christison. BSD licence, see LICENSE. }
 unit blink.flex_line_breaker;
 {$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 {$scopedenums on}

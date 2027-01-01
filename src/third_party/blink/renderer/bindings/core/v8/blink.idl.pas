@@ -2,7 +2,7 @@
   and
   the types of all that. tools/bindings.py makes the tables from the interface files of Blink, Chromium 150. In its
     place
-  Blink has programs that write C++ for each interface. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Blink has programs that write C++ for each interface. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.idl;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

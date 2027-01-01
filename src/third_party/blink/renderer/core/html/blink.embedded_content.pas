@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/html/: html_image_element.*, html_source_element.*, html_plugin_element.*,
   html_object_element.*, html_embed_element.* and html_video_element.*. Copyright (C) 1999-2001 Lars Knoll, Antti
   Koivisto, Stefan Schimanski, 2000 Simon Hausmann, 2003-2017 Apple Inc. All rights reserved. Copyright (C) 2010-2025
-  Google Inc. and The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later and BSD
+  Google Inc. and The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later and BSD
   licence, see licences/lgpl-2.txt and LICENSE.
 
   What is different here:

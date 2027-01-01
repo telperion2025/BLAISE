@@ -8,7 +8,7 @@
   Copyright (C) 2003 the Initial Developer. All Rights Reserved. Contributors: Daniel
   Witte, Michiel van Leeuwen. MPL 1.1/GPL 2.0/LGPL 2.1: used here under the LGPL 2.1, see
   licences. Portions copyright 2012 The Chromium Authors (BSD licence, see LICENSE).
-  Pascal version copyright (c) 2026 telperion2025.
+  Pascal version copyright (c) 2026 Andrew Christison.
 
   What is different here: it only reads. What changes a cookie or writes the line again
   is left out, since nothing here needs it. }

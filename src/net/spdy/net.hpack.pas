@@ -3,7 +3,7 @@
   what is new is written with short codes for the letters that are common.
   Ported from quiche/http2/hpack/hpack_encoder.cc, hpack_header_table.cc, decoder/ and
   huffman/ in QUICHE 997d6543, which Chromium 150.0.7871.323 has. Copyright 2014-2023
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence,
   see LICENSE.
 
   What is different here: a block is decoded as a whole when all of it has come, and not

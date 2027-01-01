@@ -4,7 +4,7 @@ pinned Chromium, which has many of them from Wycheproof:
     tools/crypto_tests.py [--check]
 With --check it only says whether they are still the same. The files are long, so they are packed, and of the longest
 only some of the tests are taken: every so many, and all that have a word in them that is looked for.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import base64
 import gzip
 import os

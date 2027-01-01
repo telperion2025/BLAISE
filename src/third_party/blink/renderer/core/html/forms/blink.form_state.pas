@@ -8,7 +8,7 @@
   text_control_element.*. (C) 1999 Lars Knoll, (C) 1999 Antti Koivisto, (C)
   2000 Dirk Mueller, Copyright (C) 2004-2011 Apple Inc., (C) 2006 Alexey
   Proskuryakov, (C) 2010-2014 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt and
+  Andrew Christison. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt and
   LICENSE.
 
   What is different here:

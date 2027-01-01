@@ -1,7 +1,7 @@
 { animation_unittest - the curves, the timing and the values in between of animations. The tests of the curves follow
   Chromium 150's ui/gfx/geometry/cubic_bezier_unittest.cc, those of the staircases
   third_party/blink/renderer/platform/animation/timing_function_test.cc. Copyright 2014 The Chromium Authors. The others
-  are written for BLAISE. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  are written for BLAISE. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit animation_unittest;
 
 {$mode delphi}{$H+}{$scopedenums on}

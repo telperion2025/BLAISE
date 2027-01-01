@@ -1,7 +1,7 @@
 { v8.builtins_disposable_stack - DisposableStack, AsyncDisposableStack, and what using and await using do. After
   Chromium 150's v8/src/builtins/builtins-disposable-stack.cc, builtins-async-disposable-stack.cc,
   v8/src/objects/js-disposable-stack* and parts of v8/src/runtime/runtime-scopes.cc. Copyright 2024 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: both kinds share their methods. A method Symbol.dispose that stands in for
   Symbol.asyncDispose is not wrapped in a function. }
 unit v8.builtins_disposable_stack;

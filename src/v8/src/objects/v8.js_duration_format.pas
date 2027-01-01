@@ -1,6 +1,6 @@
 { v8.js_duration_format - Intl.DurationFormat: a length of time such as 1 hr, 5 min or 1:05:00, in a language. After
   Chromium 150's v8/src/objects/js-duration-format.cc. Copyright 2023 the V8 project authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here: the values of a duration come through DurationReader, which v8.builtins_temporal sets, so that
   this unit does not need to know Temporal. }

@@ -2,7 +2,7 @@
   gives for each place, over what is there. All with whole numbers. After
   src/core/SkBlitter_ARGB32.cpp and src/opts/SkBlitMask_opts.h of the Skia that is in
   Chromium 150. Copyright 2006 The Android Open Source Project; 2017 Google Inc. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - no masks with a value for each of red, green and blue: letters are not drawn so;

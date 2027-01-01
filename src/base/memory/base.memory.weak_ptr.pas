@@ -1,6 +1,6 @@
 { base.memory.weak_ptr - pointers that become nil when the object is gone. Ported
   from base/memory/weak_ptr.h and .cc, Chromium 150.0.7871.323. Copyright 2012
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   An object that others may point to has a field of kind TWeakPtrFactory, and a

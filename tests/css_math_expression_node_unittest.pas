@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/css/css_math_expression_node_test.cc and
   css_primitive_value_test.cc, and tests written for BLAISE. Copyright (C) 2011
   Google Inc., Copyright 2017 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out, as what they test is: AddToLengthUnitValues, CSSLengthArrayUnits and
   CSSPrimitiveValueOperations (for animations), RefCount (a length here is not

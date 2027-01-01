@@ -3,7 +3,7 @@
   parent_node.*, child_node.*, character_data.* and shadow_root.* and core/xml/dom_parser.* of Blink, Chromium
   150.0.7871.323. Copyright (C) 1999-2001 Lars Knoll, 1999 Antti Koivisto, 2001 Peter Kelly, 2001 Dirk Mueller,
   2003-2014 Apple Inc., 2008-2012 Google Inc., 2015 The Chromium Authors and others. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.dom_methods;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

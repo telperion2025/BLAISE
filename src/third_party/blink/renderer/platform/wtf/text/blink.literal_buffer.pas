@@ -1,7 +1,7 @@
 { blink.literal_buffer - text that is put together one character at a time.
   Takes the place of core/html/parser/literal_buffer.h and platform/wtf/text/
   string_builder.h of Blink, Chromium 150.0.7871.323. Written for this port.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.literal_buffer;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}

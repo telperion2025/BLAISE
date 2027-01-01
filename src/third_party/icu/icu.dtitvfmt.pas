@@ -1,6 +1,6 @@
 { icu.dtitvfmt - from one date to another, without saying twice what is the same for both: 3 to 5 March 2024. After
   dtitvfmt.cpp, dtitvinf.cpp and formattedval_iterimpl.cpp of ICU 78.3. Copyright (c) 2008 and later Unicode, Inc. and
-  others. Pascal version copyright (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  others. Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here: the original keeps the skeletons of a language in a hash table. If two of them are equally
   good, the first one in that table is taken, so their order there is worked out as well. }
 unit icu.dtitvfmt;

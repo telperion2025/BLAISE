@@ -1,6 +1,6 @@
 { gfx.cubic_bezier - the curves that say how an animation gets faster and slower. After Chromium 150's
   ui/gfx/geometry/cubic_bezier.h and cubic_bezier.cc. Copyright 2012 The Chromium Authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/chromium.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/chromium.txt.
 
   Such a curve begins at (0, 0) and ends at (1, 1), and two more points pull it into its shape. Across is the time, and
   upwards how far the animation has come.

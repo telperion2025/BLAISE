@@ -1,7 +1,7 @@
 { net.net_errors - what can go wrong in the network, as numbers.
   Ported from net/base/net_errors.h and .cc and net_error_list.h, Chromium
   150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Zero is good, and all errors are negative. The hundreds say what they are of:
   100 is connections, 200 certificates, 300 HTTP, 400 the cache, 800 names of

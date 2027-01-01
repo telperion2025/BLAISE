@@ -1,5 +1,5 @@
 { v8.bigint - whole numbers of any size. After Chromium 150's v8/src/objects/bigint.* and v8/src/bigint/*. Copyright
-  2017 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  2017 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: digits have 32 bits. Numbers are multiplied as on paper, or by Karatsuba's method, and
   divided as on paper; a large one becomes a string by halves. V8 has faster ways for numbers of many thousand digits. }
 unit v8.bigint;

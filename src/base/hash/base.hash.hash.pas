@@ -1,6 +1,6 @@
 { base.hash.hash - numbers that stand for texts and for pairs of numbers.
   Ported from base/hash/hash.h and .cc, Chromium 150.0.7871.323. Copyright 2011
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

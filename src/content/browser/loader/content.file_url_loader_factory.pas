@@ -1,6 +1,6 @@
 { content.file_url_loader_factory - gets what a file: address leads to. In place of Chromium 150's
   content/browser/loader/file_url_loader_factory.cc. Copyright 2017 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: a file is read at once and as a whole. Who may ask for one is decided by blink.fetcher and by
   the frame that is to show it. }

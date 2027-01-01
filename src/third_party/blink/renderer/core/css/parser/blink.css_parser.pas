@@ -2,7 +2,7 @@
   element. After Chromium 150's
   third_party/blink/renderer/core/css/parser/css_parser.*,
   css/parser/css_parser_impl.* and css/style_scope.cc. Copyright 2014-2025 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

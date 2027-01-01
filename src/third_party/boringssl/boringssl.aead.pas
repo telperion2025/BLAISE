@@ -4,7 +4,7 @@
   After include/openssl/aead.h, crypto/fipsmodule/cipher/aead.cc.inc,
   e_aes.cc.inc and crypto/cipher/e_chacha20poly1305.cc of BoringSSL at the commit
   in versions.sh. Copyright 2014 The BoringSSL Authors; Pascal version copyright
-  (c) 2026 telperion2025. Apache License 2.0, see licences/apache-2.0.txt.
+  (c) 2026 Andrew Christison. Apache License 2.0, see licences/apache-2.0.txt.
 
   A nonce is a number that is used once. If two messages have the same key and
   the same nonce, both can be read: TLS counts its records for that.

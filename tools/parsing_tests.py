@@ -4,7 +4,7 @@ are right and which are wrong, from the pinned V8:  tools/parsing_tests.py [--ch
 With --check it only says whether they are still the same.
 It needs cpp, the preprocessor of C. Left out are those with features that this
 version of V8 has switched off: decorators, import.source and import.defer.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import re
 import subprocess
 

@@ -1,6 +1,6 @@
 { blink.path_hit_test - whether a point is within a path or on its line. For Path::Contains and Path::StrokeContains of
   platform/geometry/path.* of Blink, Chromium 150.0.7871.323, which ask Skia's SkPath::contains. Copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
   What is different here: Skia solves the equations of curves; here they are followed in many short steps. A point on
   the edge is always within. }
 unit blink.path_hit_test;

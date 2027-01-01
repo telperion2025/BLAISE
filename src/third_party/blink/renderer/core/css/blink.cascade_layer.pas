@@ -1,7 +1,7 @@
 { blink.cascade_layer - the layers of @layer, and which comes before which. After
   Chromium 150's third_party/blink/renderer/core/css/cascade_layer.* and
   cascade_layer_map.*. Copyright 2021 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.cascade_layer;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

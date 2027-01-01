@@ -1,7 +1,7 @@
 { blaise.processes_posix - the part of blaise.processes that is the same on Linux and on macOS. The units of the two
   systems include it. Before it they say how to get memory that two programs can share (SharedFile), and where this
   program is (OwnPath).
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 
 const
   { Under these numbers the started program finds the two things that it is given. 0 to 2 are the usual ones. }

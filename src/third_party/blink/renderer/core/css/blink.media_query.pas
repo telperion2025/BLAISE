@@ -4,7 +4,7 @@
   media_query_set.h and media_list.*. Copyright (C) 1999-2003 Lars Knoll, (C)
   2005, 2006 Kimmo Kinnunen, (C) 2010 Nokia Corporation and/or its
   subsidiary(-ies), (C) 2004-2012 Apple Inc., (C) 2013 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence and LGPL 2 or
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence and LGPL 2 or
   later, see LICENSE and licences/lgpl-2.txt.
 
   What is different here:

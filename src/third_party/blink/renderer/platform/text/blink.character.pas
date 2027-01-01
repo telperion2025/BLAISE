@@ -2,7 +2,7 @@
   third_party/blink/renderer/platform/text/character.cc, character_emoji.cc,
   character_variation_sequences.cc, emoji_segmentation_category.h and what
   belongs to them. Copyright (C) 2013 Google Inc., 2014-2025 The Chromium
-  Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE. The table is made by tools/characters.sh.
 
   What is different here:

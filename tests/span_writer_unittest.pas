@@ -1,6 +1,6 @@
 { span_writer_unittest - tests of base.containers.span_writer. Ported from
   base/containers/span_writer_unittest.cc, Chromium 150.0.7871.323. Copyright
-  2024 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  2024 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is not here: SkipFixed and the tests of whole numbers in the order of

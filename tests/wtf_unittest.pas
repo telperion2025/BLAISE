@@ -1,6 +1,6 @@
 { wtf_unittest - tests of blink.heap, blink.vector, blink.hash_map,
   blink.optional and blink.atomic_string. Written for this port. Copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE. }
+  2026 Andrew Christison. BSD licence, see LICENSE. }
 unit wtf_unittest;
 
 {$mode delphi}{$H+}

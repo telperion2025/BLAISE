@@ -2,7 +2,7 @@
   third_party/blink/renderer/platform/text/text_break_iterator.cc and the pool in
   text_break_iterator_icu.cc. Copyright (C) 1999 Lars Knoll, 2004-2011 Apple
   Inc., 2007-2009 Torch Mobile, Inc., 2011 Google Inc.; Pascal version copyright
-  (c) 2026 telperion2025. GNU Library General Public License 2 or later, see
+  (c) 2026 Andrew Christison. GNU Library General Public License 2 or later, see
   licences/lgpl-2.txt.
 
   What is different here:

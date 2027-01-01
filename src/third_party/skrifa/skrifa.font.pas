@@ -3,7 +3,7 @@
   0.42.1's src/charmap.rs and src/metrics.rs and read-fonts 0.39.2's src/lib.rs
   and src/tables/cmap.rs and hmtx.rs, which Chromium 150 has. Copyright
   2022-2025 the Fontations project. Pascal version copyright (c) 2026
-  telperion2025. MIT licence, see licences/fontations.txt.
+  Andrew Christison. MIT licence, see licences/fontations.txt.
 
   What is different here:
   - A font keeps the settings for its weight, width and other axes. With other

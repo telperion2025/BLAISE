@@ -1,6 +1,6 @@
 { css_value_unittest - after Chromium 150's third_party/blink/renderer/core/css/
   css_value_clamping_utils_test.cc, and tests written for BLAISE. Copyright 2020
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. }
 unit css_value_unittest;
 

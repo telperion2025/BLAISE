@@ -1,5 +1,5 @@
 { temporal_rs.int128 - whole numbers of 128 bits, which Rust has and Pascal does not: nanoseconds since 1970 need 74 of
-  them. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  them. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   Sums and products wrap around, as nothing here comes near the limits. }
 unit temporal_rs.int128;
 

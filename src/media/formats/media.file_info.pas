@@ -1,6 +1,6 @@
 { media.file_info - what a file with a film or a sound says about itself: how long it is, what is in it, how large its
   pictures are. In place of FFmpeg, which Chromium 150 asks through media/filters/ffmpeg_demuxer.cc. Written for BLAISE,
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: nothing is decoded. WebM, MP4, Ogg, WAV and MP3 are known. A file that says nothing about how
   long it is gets the time of its last block. }

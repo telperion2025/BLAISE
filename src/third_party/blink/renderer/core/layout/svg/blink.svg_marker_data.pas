@@ -1,6 +1,6 @@
 { blink.svg_marker_data - where the markers of a path go, and how they are turned. After Chromium 150's
   third_party/blink/renderer/core/layout/svg/svg_marker_data.*. Copyright (C) 2009 Dirk Schulze, 2011 Rob Buis.
-  Copyright (C) Research In Motion Limited 2011. All rights reserved. Pascal version copyright (c) 2026 telperion2025.
+  Copyright (C) Research In Motion Limited 2011. All rights reserved. Pascal version copyright (c) 2026 Andrew Christison.
   LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.svg_marker_data;
 

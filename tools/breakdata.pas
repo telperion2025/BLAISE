@@ -5,7 +5,7 @@
   They are written as they are, only without ICU's header, compressed as gzip
   does it, and in Base64, as Pascal reads that faster than numbers.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program breakdata;
 
 {$mode delphi}{$H+}

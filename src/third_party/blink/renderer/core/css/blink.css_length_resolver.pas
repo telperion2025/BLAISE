@@ -3,7 +3,7 @@
   css/css_length_resolver.h, .cc, css_value_clamping_utils.h, .cc,
   css_resolution_units.h, and from css_primitive_value.h, .cc what is about
   units alone. Copyright 2021 The Chromium Authors, (C) 1999-2003 Lars Knoll,
-  (C) 2004-2012 Apple Inc. Pascal version copyright (c) 2026 telperion2025.
+  (C) 2004-2012 Apple Inc. Pascal version copyright (c) 2026 Andrew Christison.
   LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:

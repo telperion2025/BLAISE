@@ -2,7 +2,7 @@
   Ported from net/proxy_resolution/proxy_config_service_linux.cc (the part that reads the
   environment), proxy_host_matching_rules.cc and net/base/scheme_host_port_matcher_rule.cc,
   Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Where a network lets nobody out directly there is a proxy: a computer that asks for
   one. Which one it is stands in http_proxy, https_proxy or all_proxy, and which hosts

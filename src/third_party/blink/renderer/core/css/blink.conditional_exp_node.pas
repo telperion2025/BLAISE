@@ -2,7 +2,7 @@
   tree of questions joined with not, and and or. After Chromium 150's
   third_party/blink/renderer/core/css/conditional_exp_node.* and
   kleene_value.h. Copyright 2025 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Questions about navigation and media queries within a condition are not

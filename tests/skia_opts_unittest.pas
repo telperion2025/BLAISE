@@ -1,5 +1,5 @@
 { skia_opts_unittest - do the loops with vector instructions give the same bytes as those in Pascal? Written for this
-  port. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  port. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit skia_opts_unittest;
 
 {$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}

@@ -3,7 +3,7 @@
   platform/text/segmented_string_test.cc, core/html/parser/
   html_entity_parser_test.cc and html_tokenizer_test.cc of Blink, Chromium
   150.0.7871.323. Copyright (C) 2013 Google Inc. and 2015 The Chromium Authors;
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Own tests are at the end: InPieces and Entities. }
 unit html_tokenizer_unittest;

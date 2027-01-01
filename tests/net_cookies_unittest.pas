@@ -2,7 +2,7 @@
   Ported from net/cookies/parsed_cookie_unittest.cc, cookie_util_unittest.cc,
   canonical_cookie_unittest.cc and cookie_monster_unittest.cc, Chromium 150.0.7871.323;
   the names are the originals'. Copyright 2012 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: what concerns changing a cookie, disks, threads, experiments and counts. }
 unit net_cookies_unittest;

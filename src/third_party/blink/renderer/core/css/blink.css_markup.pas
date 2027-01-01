@@ -2,7 +2,7 @@
   After Chromium 150's third_party/blink/renderer/core/css/css_markup.h and .cc
   and core/css/parser/css_parser_idioms.h.
   Copyright (C) 2003-2012 Apple Inc. All rights reserved. Copyright 2014-2016
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE and licences/blink-apple.txt. }
 unit blink.css_markup;
 

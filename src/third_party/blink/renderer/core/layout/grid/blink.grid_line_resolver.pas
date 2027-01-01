@@ -1,6 +1,6 @@
 { blink.grid_line_resolver - from grid-column-start and the like to lines of the grid, by number and by name. After
   Chromium 150's third_party/blink/renderer/core/layout/grid/grid_line_resolver.* and grid_named_line_collection.*.
-  Copyright 2022 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright 2022 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.grid_line_resolver;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

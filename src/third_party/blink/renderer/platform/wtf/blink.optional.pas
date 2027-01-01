@@ -1,5 +1,5 @@
 { blink.optional - a value that may be missing. Takes the place of std::optional
-  in Blink. Written for this port. Copyright (c) 2026 telperion2025. BSD
+  in Blink. Written for this port. Copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   A new one has no value. A value turns into one by itself; None takes the place

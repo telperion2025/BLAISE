@@ -1,7 +1,7 @@
 { blink.text_utils - how long a text is on one line. After Chromium 150's
   third_party/blink/renderer/core/layout/text_utils.* and
   platform/fonts/plain_text_node.*. Copyright 2021-2025 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Always word by word, even if the font moves letters nearer to a space.

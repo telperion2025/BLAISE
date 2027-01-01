@@ -2,7 +2,7 @@
   line. After Chromium 150's third_party/blink/renderer/core/layout/svg/svg_text_layout_algorithm.* and
   layout_svg_text_path.*, and those parts of core/layout/inline/fragment_item.cc that turn and stretch letters.
   Copyright 2020-2021 The Chromium Authors, 2006 Apple Inc., Nikolas Zimmermann, Research In Motion Limited.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE; what is of textPath LGPL 2 or later, see
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE; what is of textPath LGPL 2 or later, see
   licences/lgpl-2.txt.
 
   What is different here:

@@ -1,6 +1,6 @@
 { icu.calendar - what is usual in a country: which calendars it uses, when its week begins, and whether its clocks
   count to 12 or to 24. After calendar.cpp, ucal.cpp, loclikely.cpp, dtptngen.cpp, timezone.cpp and zonemeta.cpp of
-  ICU 78.3. Copyright (c) 1996 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 telperion2025.
+  ICU 78.3. Copyright (c) 1996 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 Andrew Christison.
   Unicode licence, see THIRD-PARTY.md.
   What is different here: the arithmetic of the calendars is in icu_calendar, and the time zones are in icu.timezone. }
 unit icu.calendar;

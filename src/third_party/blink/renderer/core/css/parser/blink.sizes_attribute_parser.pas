@@ -1,6 +1,6 @@
 { blink.sizes_attribute_parser - how wide a picture will be, as sizes="(min-width: 500px) 50vw, 100vw" says. After
   Chromium 150's third_party/blink/renderer/core/css/parser/sizes_attribute_parser.*. Copyright 2014 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Calculations are those of all CSS: all of its functions can be in one.

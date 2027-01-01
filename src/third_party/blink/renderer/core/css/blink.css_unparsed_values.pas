@@ -4,7 +4,7 @@
   css/css_unparsed_declaration_value.*, css/css_pending_substitution_value.*,
   css/css_invalid_variable_value.* and css/css_cyclic_variable_value.*.
   Copyright 2015-2025 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - A value from attr() is not marked, so url() may come from an attribute

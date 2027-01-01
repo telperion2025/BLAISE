@@ -9,7 +9,7 @@
   css_palette_mix_value.*, css_axis_value.*, css_repeat_value.* and
   css_timing_function_value.*. (C) 1999-2003 Lars Knoll, Copyright (C)
   2004-2012 Apple Inc., Copyright 2013-2025 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see
   licences/lgpl-2.txt. }
 unit blink.css_values;
 

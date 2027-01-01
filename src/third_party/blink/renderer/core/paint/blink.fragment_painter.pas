@@ -1,7 +1,7 @@
 { blink.fragment_painter - goes through a page that has been laid out, from the back to the front, and draws what is
   there. After Chromium 150's core/paint/box_fragment_painter.cc, inline_box_fragment_painter.cc,
   paint_layer_painter.cc, scoped_paint_state.cc, replaced_painter.cc and view_painter.cc. Copyright The Chromium
-  Authors and others, see licences/blink-apple.txt. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors and others, see licences/blink-apple.txt. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
   What is different here:
   - the page is drawn once as a whole: nothing is kept for the next time, and nothing is left out because it is outside

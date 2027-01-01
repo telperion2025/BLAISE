@@ -3,7 +3,7 @@
   See tools/selector_matching.py. And tests for what a page cannot ask: those
   of @scope are after Chromium 150's third_party/blink/renderer/core/css/
   selector_checker_test.cc. Copyright 2014-2023 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit selector_checker_unittest;
 
 {$mode delphi}{$H+}

@@ -7,7 +7,7 @@
   core/style/fill_layer.*. Copyright (C) 1999 Lars Knoll, 1999, 2001 Antti
   Koivisto, 2000 Dirk Mueller, 2004-2008 Apple Inc., 2008 Google Inc., 2013
   The Chromium Authors and others. LGPL 2 or later, see licences/lgpl-2.txt.
-  Pascal version copyright (c) 2026 telperion2025.
+  Pascal version copyright (c) 2026 Andrew Christison.
 
   What is different here:
   - There is no top layer, no forced colours, no touch and no view transitions.

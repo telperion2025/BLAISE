@@ -1,6 +1,6 @@
 { nine_piece_image_grid_unittest - tests of blink.nine_piece_image_grid. After Chromium 150's
   third_party/blink/renderer/core/paint/nine_piece_image_grid_test.cc.
-  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is
   different here:
   - What is wanted is written as text: where a piece goes, the part of the picture and, but for a corner, its scale and
     how it is repeated. }

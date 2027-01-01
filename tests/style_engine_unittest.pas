@@ -1,6 +1,6 @@
 { style_engine_unittest - makes the styles of the elements of the pages in
   tests/styles and compares them with what Chromium 150 says. See
-  tools/computed_styles.py. Copyright (c) 2026 telperion2025. BSD licence, see
+  tools/computed_styles.py. Copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE. }
 unit style_engine_unittest;
 

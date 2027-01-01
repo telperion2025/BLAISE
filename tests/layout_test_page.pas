@@ -1,6 +1,6 @@
 { layout_test_page - a page for the tests of layout, and its boxes written as text. The text is as that of Chromium
   150's third_party/blink/renderer/core/testing/core_unit_test_helper.cc. Copyright 2014 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit layout_test_page;
 
 {$mode delphi}{$H+}

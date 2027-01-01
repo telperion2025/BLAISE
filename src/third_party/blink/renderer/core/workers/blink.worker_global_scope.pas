@@ -1,7 +1,7 @@
 { blink.worker_global_scope - the global object of a worker, how its script comes, and importScripts(). After
   core/workers/worker_global_scope.*, dedicated_worker_global_scope.*, shared_worker_global_scope.* of Blink, Chromium
   150.0.7871.323. Copyright 2008, 2009 Apple Inc., 2009, 2011 Google Inc., The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt and LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/blink-apple.txt and LICENSE.
 
   What is different here:
   - A worker has no thread. Its tasks run between those of the pages, with a global object of their own, so one that

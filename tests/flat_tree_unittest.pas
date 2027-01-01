@@ -1,7 +1,7 @@
 { flat_tree_unittest - tests of base.containers.flat_tree. Ported from
   base/containers/flat_tree_unittest.cc, flat_set_unittest.cc and
   flat_map_unittest.cc, Chromium 150.0.7871.323. Copyright 2017 The Chromium
-  Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   Of the three files' tests of the same thing only one is here. Not here at all

@@ -4,7 +4,7 @@
   font_size_adjust_test.cc, font_selection_types_test.cc, unicode_range_set_test.cc,
   han_kerning_test.cc and length_functions_test.cc in third_party/blink/renderer/
   platform. Copyright 2017-2024 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: what is about strings of FontSizeAdjust and FontSelectionValue, which
   there are none of here, and of the tests of han kerning those with a font whose

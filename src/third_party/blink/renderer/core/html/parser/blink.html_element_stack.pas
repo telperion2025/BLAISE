@@ -3,7 +3,7 @@
   from core/html/parser/html_stack_item.h, html_element_stack.h, .cc and
   html_formatting_element_list.h, .cc of Blink, Chromium 150.0.7871.323.
   Copyright (C) 2010 Google, Inc. and 2011 Apple Inc.; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/blink-apple.txt.
 
   What is different here:
 

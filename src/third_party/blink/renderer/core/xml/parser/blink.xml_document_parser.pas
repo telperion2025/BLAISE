@@ -3,7 +3,7 @@
   these use of third_party/libxml/src/parser.c. Copyright (C) 2000 Peter Kelly, Copyright (C) 2005, 2006, 2008, 2014
   Apple Inc., Copyright (C) 2006 Alexey Proskuryakov, Copyright (C) 2007 Samuel Weinig, Copyright (C) 2008 Nokia
   Corporation, Copyright (C) 2008 Holger Hans Peter Freyther, Copyright (C) 1998-2012 Daniel Veillard; Pascal version
-  copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt; what is from libxml: MIT, see
+  copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt; what is from libxml: MIT, see
   licences/libxml.txt. What is different here:
   - It reads a whole text at once, which is Unicode already, and builds the document itself.
   - A page without any style is not shown as a tree of its elements.

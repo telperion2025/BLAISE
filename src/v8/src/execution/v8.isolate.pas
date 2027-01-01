@@ -1,6 +1,6 @@
 { v8.isolate - what there is once while scripts run: the context, what was thrown, and the stacks. After Chromium 150's
   v8/src/execution/isolate.*, stack-guard.* and v8/src/api/api-inl.h. Copyright 2012 the V8 project authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: V8's functions of C++ hand back nothing if there was an error, and each of those that called
   them has to do so too. Its bytecode and its built-in functions in Torque unwind the stack instead, and that is what
   all do here: Throw goes straight to the innermost TryRun. What is on the way does not get to clean up, so no function

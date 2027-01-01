@@ -2,7 +2,7 @@
   Chromium 150's third_party/blink/renderer/core/layout/layout_box.cc (the DefaultIntrinsicContent... functions),
   layout/forms/layout_text_control.*, layout/layout_theme*.cc and html/forms/number_input_type.cc. Copyright (C)
   2003-2010 Apple Inc., 1999 Lars Knoll, 2005 Allan Sandfeld Jensen, 2008-2025 The Chromium Authors and others. Pascal
-  version copyright (c) 2026 telperion2025. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt and LICENSE.
+  version copyright (c) 2026 Andrew Christison. LGPL 2 or later and BSD licence, see licences/lgpl-2.txt and LICENSE.
 
   What is different here: a bar to scroll with is always 15 pixels wide where it counts. }
 unit blink.control_sizes;

@@ -5,7 +5,7 @@
   css_image_set_option_value.*, css_image_set_type_value.*,
   css_crossfade_value.*, css_image_generator_value.* and css_gradient_value.*.
   Copyright (C) 2006, 2007, 2008, 2012 Apple Inc. All rights reserved, (C)
-  1999-2003 Lars Knoll. Pascal version copyright (c) 2026 telperion2025. LGPL
+  1999-2003 Lars Knoll. Pascal version copyright (c) 2026 Andrew Christison. LGPL
   2 or later, see licences/lgpl-2.txt; gradients: BSD, see licences/blink-
   apple.txt.
 

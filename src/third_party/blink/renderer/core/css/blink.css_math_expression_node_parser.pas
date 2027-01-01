@@ -3,7 +3,7 @@
   CSSMathExpressionNodeParser in Chromium 150's
   third_party/blink/renderer/core/css/css_math_expression_node.cc.
   Copyright (C) 2011, 2012 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - What blink.css_primitive_value leaves out is not read here either.

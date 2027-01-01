@@ -1,7 +1,7 @@
 { v8.js_objects - objects of scripts and all that can be done with their properties. After Chromium 150's
   v8/src/objects/js-objects.*, objects.*, lookup.*, elements.*, keys.*, js-proxy.h, js-array.*, js-function.*,
   property-descriptor.*, arguments.* and accessors.*. Copyright 2015 the V8 project authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: a lookup says what the object itself has, and those who ask go from prototype to prototype. }
 unit v8.js_objects;
 

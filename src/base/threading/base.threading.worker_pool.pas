@@ -1,7 +1,7 @@
 { base.threading.worker_pool - work that can be cut into pieces, done by all cores of the computer. Chromium has a
   scheduler for this, base/task/thread_pool, with queues, priorities and tasks that wait for each other. Here there is
   one way to use several cores: the main thread has a number of pieces, all of them are done side by side, and then it
-  goes on. Written for this port. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  goes on. Written for this port. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   So everything outside of ForAll still has only one thread, and needs no thought about others. What is called from a
   piece must not change anything that another piece uses, or it must have a lock around it. A piece must not:

@@ -3,7 +3,7 @@
   src/ports/SkFontConfigInterface_direct.cpp of the Skia that is in Chromium
   150, and Chromium's ui/gfx/font_fallback_linux.cc. Copyright 2009-2015 Google
   Inc., Copyright 2014 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/skia.txt and LICENSE.
+  Andrew Christison. BSD licence, see licences/skia.txt and LICENSE.
 
   What is different here:
   - Those ask the library fontconfig, which reads its settings and all fonts of

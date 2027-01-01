@@ -1,6 +1,6 @@
 { v8.runtime_test - the functions with a % in front that V8's own tests call, as in %HaveSameMap(a, b). After Chromium
   150's v8/src/runtime/runtime-test.cc, runtime-futex.cc and runtime-typedarray.cc. Copyright 2014 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: there is no compiler that makes machine code of scripts, so what is said to one does nothing,
   as in V8 with --jitless. The functions that ask for protectors and the like, which are only there for the compilers,
   are missing, and throw. }

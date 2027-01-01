@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/css/style_property_serializer.cc,
   css/cssom_utils.cc and the reading part of css/css_property_value_set.cc.
   Copyright (C) 2004-2017 Apple Inc., 2013 Intel Corporation, 2014-2026
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   GNU LGPL 2 or later, see LICENSES.
 
   What is different here:

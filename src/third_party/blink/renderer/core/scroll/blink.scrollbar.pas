@@ -1,7 +1,7 @@
 { blink.scrollbar - the bars at the edge of what can be scrolled. After Chromium 150's
   third_party/blink/renderer/core/scroll/scrollbar.cc, scrollbar_theme_overlay_mobile.cc and
   core/paint/paint_layer_scrollable_area.cc. Copyright (C) 2004-2009 Apple Inc., 2008-2019 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: Chromium has a bar beside the content on most systems, and one over it on others. Here it is
   always over the content. So it takes no room, and a page is laid out in the same way whether it scrolls or not. A bar

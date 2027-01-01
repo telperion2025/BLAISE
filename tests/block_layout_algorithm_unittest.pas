@@ -1,6 +1,6 @@
 { block_layout_algorithm_unittest - after Chromium 150's
   third_party/blink/renderer/core/layout/block_layout_algorithm_test.cc. Copyright 2017 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Sizes and offsets are compared as one text. Left out are the tests of caches and of columns, and those that change a
   style between two layouts. Whole pages are compared with Chromium by tools/layout.py. }

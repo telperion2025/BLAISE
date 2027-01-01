@@ -2,7 +2,7 @@
   that their shape depends on their neighbours. After HarfBuzz d639197ed529's
   src/hb-ot-shaper-arabic.cc and -arabic-fallback.hh, which Chromium 150 has.
   Copyright 2010-2012 Google, Inc. Pascal version copyright (c) 2026
-  telperion2025. MIT licence, see licences/harfbuzz.txt. }
+  Andrew Christison. MIT licence, see licences/harfbuzz.txt. }
 unit harfbuzz.shaper_arabic;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}

@@ -1,6 +1,6 @@
 { chrome.system_fonts: finds the fonts that the computer has, and tells the browser which of them stand for the names
   that pages use.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   In Chromium the system does this: fontconfig on Linux, Core Text on macOS and DirectWrite on Windows. Here it is the
   same everywhere. Each system only names the folders that it keeps fonts in (PlatformFontFolders), and every font file

@@ -11,7 +11,7 @@
 
   A program may be given parts of names, and then runs only those tests.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blaise.testing;
 
 {$mode delphi}{$H+}{$modeswitch nestedprocvars}

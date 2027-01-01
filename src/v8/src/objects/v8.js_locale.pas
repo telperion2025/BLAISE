@@ -1,6 +1,6 @@
 { v8.js_locale - Intl.Locale, and the lists that Intl.supportedValuesOf gives. After Chromium 150's v8/src/objects/
   js-locale.h and .cc, and parts of intl-objects.cc. Copyright 2018 the V8 project authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see licences/v8.txt.
+  2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: the object keeps only its tag, which is taken apart again for each question. }
 unit v8.js_locale;
 

@@ -2,7 +2,7 @@
   are than others. After HarfBuzz d639197ed529's src/hb-kern.hh,
   hb-ot-kern-table.hh and a part of hb-aat-layout-kerx-table.hh, which Chromium
   150 has. Copyright 2017-2018 Google, Inc. and others. Pascal version copyright
-  (c) 2026 telperion2025. MIT licence, see licences/harfbuzz.txt.
+  (c) 2026 Andrew Christison. MIT licence, see licences/harfbuzz.txt.
 
   What is different here:
   - Subtables of format 1, with a state machine, are left out: they are only in

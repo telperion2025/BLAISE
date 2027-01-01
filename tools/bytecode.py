@@ -6,7 +6,7 @@ Files that differ are listed, with -v with the first lines that do.
 
 What is not compared: what is within constants, but for strings and numbers, the numbers of messages, characters above
 255, which V8 does not write as they are, and scripts with an error, which tools/syntax.py looks at. Ours
-does not look into regular expressions yet. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+does not look into regular expressions yet. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import concurrent.futures
 import difflib
 import os

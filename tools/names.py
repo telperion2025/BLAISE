@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """names.py - make the lists of names that Blink has in .json5 files, and the
 table of HTML's entities, from the pinned Chromium:  tools/names.py [--check]
 With --check it only says whether they are still the same."""

@@ -1,6 +1,6 @@
 { span_reader_unittest - tests of base.containers.span_reader. Ported from
   base/containers/span_reader_unittest.cc, Chromium 150.0.7871.323. Copyright
-  2024 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  2024 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is not here: ReadFixed and the tests of whole numbers in the order of

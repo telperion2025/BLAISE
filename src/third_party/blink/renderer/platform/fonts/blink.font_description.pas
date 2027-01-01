@@ -8,7 +8,7 @@
   text_spacing_trim.h and shaping/font_features.h and .cc. Copyright 2000 Lars
   Knoll, 1999 Antti Koivisto, 2000 Dirk Mueller, Copyright 2003-2007 Apple
   Computer, Inc., Copyright 2007 Nicholas Shanks, Copyright 2008, 2013-2023 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or
   later and BSD licence, see licences/lgpl-2.txt and LICENSE.
 
   What is different here:

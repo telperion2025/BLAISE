@@ -2,7 +2,7 @@
   crypto/evp/evp_asn1.cc, p_rsa_asn1.cc, p_ec_asn1.cc, p_rsa.cc.inc and pki/
   signature_algorithm.cc, verify_signed_data.cc of BoringSSL at the commit in
   versions.sh. Copyright 1995-2016 The OpenSSL Project Authors, Copyright 2015-2024
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. Apache
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. Apache
   License 2.0, see licences/apache-2.0.txt.
 
   A certificate holds a public key as a "SubjectPublicKeyInfo": the name of the

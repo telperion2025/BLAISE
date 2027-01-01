@@ -1,7 +1,7 @@
 { blink.nine_piece_image_painter - border-image: a picture is cut into nine pieces, which go to the corners, the sides
   and the middle of a box. After Chromium 150's third_party/blink/renderer/core/paint/nine_piece_image_painter.cc,
   core/style/nine_piece_image.cc and core/css/resolver/css_to_style_map.cc.
-  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE; and
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE; and
   copyright (C) 1999 Lars Knoll and others, 2003-2008 Apple Inc., LGPL 2 or later, see licences/lgpl-2.txt. What is
   different here:
   - The values are read from the style for each drawing. }

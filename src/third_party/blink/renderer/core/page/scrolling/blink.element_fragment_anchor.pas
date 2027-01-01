@@ -3,7 +3,7 @@
   150's third_party/blink/renderer/core/: page/scrolling/element_fragment_anchor.*, dom/tree_scope.cc,
   loader/frame_loader.cc and display_lock/display_lock_utilities.cc. Copyright 1999 Lars Knoll, Antti Koivisto, Dirk
   Mueller, 2004-2012 Apple Inc. and others, 2016-2019 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here: a page is scrolled when all of its text has come, and once more when it has all of its
   pictures, not after each change of its layout. }

@@ -1,7 +1,7 @@
 { blink.shadow - the shadows of a box or of its text. After Chromium 150's
   third_party/blink/renderer/core/style/shadow_data.cc and shadow_list.cc.
   Copyright (C) 1999 Antti Koivisto; 2004 to 2008 Apple Inc.; 2006 Graham Dennis; Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
   - They are read from the value of the style whenever they are drawn. }
 unit blink.shadow;
 

@@ -1,7 +1,7 @@
 { v8.builtins_promise - Promise. After Chromium 150's v8/src/builtins/promise-constructor.tq, promise-then.tq,
   promise-all.tq, promise-all-element-closure.tq, promise-any.tq, promise-race.tq, promise-finally.tq, promise-try.tq,
   promise-withresolvers.tq and promise-misc.tq. Copyright 2019 the V8 project authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see licences/v8.txt.
+  2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What promises do is in v8.promise. }
 unit v8.builtins_promise;
 

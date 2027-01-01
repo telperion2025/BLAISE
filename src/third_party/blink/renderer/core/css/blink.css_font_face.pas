@@ -4,7 +4,7 @@
   css/font_face.*, css_font_face.*, css_font_face_source.*,
   local_font_face_source.*, remote_font_face_source.*, css_custom_font_data.h
   and css_segmented_font_face.*. Copyright (C) 2007, 2008, 2011 Apple Inc.,
-  2013 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD
+  2013 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/blink-apple.txt and LICENSE.
 
   What is different here:

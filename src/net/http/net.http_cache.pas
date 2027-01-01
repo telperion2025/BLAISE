@@ -1,7 +1,7 @@
 { net.http_cache - keeps answers, so that the same thing need not be sent twice.
   Ported from net/http/http_cache.cc, http_cache_transaction.cc, http_cache_util.cc and
   http_vary_data.cc, Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A server says how long an answer stays fresh (Cache-Control, Expires). During that time
   it is taken from here. Later the server is asked whether it still holds, with the mark

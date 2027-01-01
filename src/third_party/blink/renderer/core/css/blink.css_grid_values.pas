@@ -2,7 +2,7 @@
   150's third_party/blink/renderer/core/css/css_bracketed_value_list.*,
   css_grid_auto_repeat_value.*, css_grid_integer_repeat_value.* and
   css_grid_template_areas_value.*. Copyright (C) 2011, 2013 Google Inc. All
-  rights reserved. Pascal version copyright (c) 2026 telperion2025. BSD
+  rights reserved. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/blink-apple.txt. }
 unit blink.css_grid_values;
 

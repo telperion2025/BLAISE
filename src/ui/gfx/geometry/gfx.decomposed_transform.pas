@@ -1,7 +1,7 @@
 { gfx.decomposed_transform - takes a transform apart into moving, turning, slanting and scaling, and puts it together
   again, so that there can be something in the middle between two of them. After Chromium 150's
   ui/gfx/geometry/decomposed_transform.h, matrix44.cc, transform.cc, transform_util.cc and quaternion.cc. Copyright
-  2013-2024 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  2013-2024 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/chromium.txt.
 
   The middle of two matrices, taken number by number, would shrink a thing that only turns. Taken apart, each part can

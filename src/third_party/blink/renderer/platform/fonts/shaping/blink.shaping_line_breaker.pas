@@ -1,7 +1,7 @@
 { blink.shaping_line_breaker - takes one line after the other from a shaped text.
   After Chromium 150's third_party/blink/renderer/platform/fonts/shaping/
   shaping_line_breaker.cc. Copyright 2017 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The text is shaped once as a whole. A line takes over the glyphs up to the last
   place where a break changes nothing; only what is between there and the end of

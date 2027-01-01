@@ -2,7 +2,7 @@
   blink.character_break_iterator and blink.hyphenation. After Chromium 150's
   text_break_iterator_test.cc and character_break_iterator_test.cc in third_party/
   blink/renderer/platform/text. Copyright 2015-2025 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: Pooled... (the pools are not seen from outside), Phrase (there is no
   model of Japanese phrases), WordBreakSwedish (icu.brkiter's own tests have it),

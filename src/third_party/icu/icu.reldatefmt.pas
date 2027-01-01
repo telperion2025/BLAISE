@@ -1,5 +1,5 @@
 { icu.reldatefmt - how long ago something was, or when it will be: 3 days ago, in 1 hour, tomorrow. After reldatefmt.cpp
-  of ICU 78.3. Copyright (c) 2014 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 telperion2025.
+  of ICU 78.3. Copyright (c) 2014 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 Andrew Christison.
   Unicode licence, see THIRD-PARTY.md.
   What is different here: the texts are looked up when they are needed and not all of them before. Days of the week,
   which Intl does not have, were left out. }

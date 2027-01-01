@@ -1,6 +1,6 @@
 { blink.fragment_builder - puts together the fragment of a box from those of its children. After Chromium 150's
   third_party/blink/renderer/core/layout/fragment_builder.*, box_fragment_builder.*, logical_fragment_link.h and
-  oof_positioned_node.h. Copyright 2017 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  oof_positioned_node.h. Copyright 2017 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

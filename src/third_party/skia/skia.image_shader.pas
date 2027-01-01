@@ -1,6 +1,6 @@
 { skia.image_shader - colours from a picture, for skia.raster_pipeline or by the short way of
   skia.bitmap_context. After src/shaders/SkImageShader.cpp of the Skia that is in
-  Chromium 150. Copyright 2015 Google Inc. Pascal version copyright (c) 2026 telperion2025.
+  Chromium 150. Copyright 2015 Google Inc. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see licences/skia.txt.
 
   What is different here: pictures are only of four bytes for a pixel, sRGB. }

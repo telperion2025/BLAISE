@@ -3,7 +3,7 @@
   call the system. This is the one for Linux: it calls the kernel directly,
   without the C library.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blaise.platform;
 
 {$mode delphi}{$H+}

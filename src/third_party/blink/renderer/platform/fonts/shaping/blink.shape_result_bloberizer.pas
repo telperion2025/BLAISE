@@ -1,7 +1,7 @@
 { blink.shape_result_bloberizer - the letters of shaped text, as they are given to be drawn. After Chromium 150's
   third_party/blink/renderer/platform/fonts/shaping/shape_result_bloberizer.cc and platform/fonts/font.cc.
   Copyright (C) 1999 Lars Knoll; 1999 Antti Koivisto; 2000 Dirk Mueller; 2003, 2006, 2010, 2011 Apple Inc.; the
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is
   different here:
   - Every letter has a place across and down, also in text where all are on one line.
   - Not here: the text that goes with the letters, which only a printer asks for. }

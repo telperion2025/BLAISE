@@ -4,7 +4,7 @@
   glyph_data_range.cc, glyph_bounds_accumulator.h, glyph_data.h and
   ../canvas_rotation_in_vertical.h. Copyright (c) 2012-2013 Google Inc.,
   2013 BlackBerry Limited, 2017-2025 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - TShapeResult and TShapeResultView have a common ancestor. What the original

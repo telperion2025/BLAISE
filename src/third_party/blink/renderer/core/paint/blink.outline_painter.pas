@@ -1,7 +1,7 @@
 { blink.outline_painter - outlines around one or several rectangles, and the ring around what has the focus. After
   Chromium 150's core/paint/outline_painter.cc, core/paint/fragment_painter.cc and
   platform/graphics/platform_focus_ring.cc. Copyright The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
   What is different here: corner-shape and border-shape are not taken into account. }
 unit blink.outline_painter;
 

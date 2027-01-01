@@ -1,7 +1,7 @@
 { base.third_party.nspr.prtime - reads a time that is written in one of many
   ways. Ported from base/third_party/nspr/prtime.h and .cc, Chromium
   150.0.7871.323, which are a part of Mozilla's NSPR. Portions are copyright
-  (C) 2011 Google Inc; Pascal version copyright (c) 2026 telperion2025.
+  (C) 2011 Google Inc; Pascal version copyright (c) 2026 Andrew Christison.
 
   This Source Code Form is subject to the terms of the Mozilla Public License,
   v. 2.0. If a copy of the MPL was not distributed with this file, You can

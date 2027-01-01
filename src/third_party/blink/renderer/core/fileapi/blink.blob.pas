@@ -1,6 +1,6 @@
 { blink.blob - pieces of data and files, and who reads them. After Chromium 150's core/fileapi/: blob.*, file.*,
   file_list.*, file_reader.*, public_url_manager.*, and of the File API what these leave to other parts of Chromium.
-  Copyright (C) 2010 Google Inc., 2008-2009 Apple Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright (C) 2010 Google Inc., 2008-2009 Apple Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here: all data are in memory, so that whoever asks for them has them at once. }

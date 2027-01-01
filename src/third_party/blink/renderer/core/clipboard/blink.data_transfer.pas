@@ -1,7 +1,7 @@
 { blink.data_transfer - what somebody drags, or copies and pastes, as scripts see it. After Chromium 150's
   core/clipboard/: data_transfer.*, data_transfer_item.*, data_transfer_item_list.*, data_object.*, data_object_item.*
   and clipboard_utilities.*.
-  Copyright (C) 2006-2013 Apple Inc., 2008-2013 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD
+  Copyright (C) 2006-2013 Apple Inc., 2008-2013 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE, and licences/blink-apple.txt.
 
   What is different here: there is no clipboard of a system yet, only what a page drags or a script makes itself. No

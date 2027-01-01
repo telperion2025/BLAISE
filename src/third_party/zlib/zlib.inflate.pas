@@ -1,7 +1,7 @@
 { zlib.inflate - what was compressed, back as it was. Ported from
   third_party/zlib/inflate.h, .c, inftrees.h, .c, inffast.h, .c, uncompr.c,
   Chromium 150.0.7871.323, which has zlib 1.3.2. Copyright (C) 1995-2026 Mark
-  Adler; Pascal version copyright (c) 2026 telperion2025. zlib licence, see
+  Adler; Pascal version copyright (c) 2026 Andrew Christison. zlib licence, see
   licences/zlib.txt. This is an altered version, and not the original software.
 
     inflateInit(@strm);

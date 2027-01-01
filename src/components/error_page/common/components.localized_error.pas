@@ -1,6 +1,6 @@
 { components.localized_error - what is shown in place of a page that could not be had, and what somebody can do about it.
   After Chromium 150's components/error_page/common/localized_error.cc. Copyright 2012 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: it is in English only, and the page has neither scripts nor a game. The advice is shorter. }
 unit components.localized_error;

@@ -1,6 +1,6 @@
 { blink.out_of_flow_layout_part - places boxes with position: absolute and fixed. After Chromium 150's
   third_party/blink/renderer/core/layout/out_of_flow_layout_part.* and inline/inline_containing_block_utils.*. Copyright
-  2016 and 2020 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2016 and 2020 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Such a box goes up from box to box together with the place where it would be otherwise, until one comes that it is
   placed against.

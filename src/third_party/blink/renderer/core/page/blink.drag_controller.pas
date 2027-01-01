@@ -1,7 +1,7 @@
 { blink.drag_controller - what somebody drags with the mouse from one place of a page to another. After Chromium 150's
   core/page/: drag_controller.*, drag_state.*, and what core/input/ has for it in event_handler.cc and
   mouse_event_manager.cc.
-  Copyright (C) 2007-2009 Apple Inc., 2008 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright (C) 2007-2009 Apple Inc., 2008 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE, and licences/blink-apple.txt.
 
   What is different here: things are dragged within one page and its frames, not from or to other programs. Marked text

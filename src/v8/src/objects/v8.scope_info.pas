@@ -1,6 +1,6 @@
 { v8.scope_info - what is kept of a scope once its code is made: which variables are where in its context. After
   Chromium 150's v8/src/objects/scope-info.*, and module-request parts of source-text-module.*. Copyright 2015 the V8
-  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.scope_info;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}

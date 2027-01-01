@@ -4,7 +4,7 @@
   insets_f.h, outsets.h, outsets_f.h and their .cc files, and
   rect_conversions.cc, size_conversions.cc and point_conversions.cc. Copyright
   2009-2023 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - A point and a vector are the same type.

@@ -2,7 +2,7 @@
   and the only extension that there is: permessage-deflate,
   RFC 7692, which compresses messages. After net/websockets of Chromium 150.0.7871.323: websocket_extension.*,
   websocket_extension_parser.* and websocket_deflate_parameters.*. Copyright 2013-2025 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit net.websocket_extension;
 
 {$mode delphi}{$H+}

@@ -1,6 +1,6 @@
 { base.base64 - ported from base/base64.h and .cc, Chromium 150.0.7871.323.
   Copyright 2011 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: there is always modp_b64, and not simdutf, which
   gives the same. So Base64EncodeEarlyStartup is not needed. }

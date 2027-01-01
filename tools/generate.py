@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """generate.py - what the tools share that make parts of BLAISE from the files of
 the pinned Chromium: to fetch them, and to write or check what is made."""
 import difflib, itertools, json, os, re, subprocess, sys, textwrap

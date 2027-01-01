@@ -3,7 +3,7 @@
   third_party/blink/renderer/platform/text/layout_locale.h, layout_locale.cc,
   locale_to_script_mapping.h and locale_to_script_mapping.cc. Copyright 2006-2010
   Apple Inc., Copyright 2016-2023 The Chromium Authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Hyphenation and the quotes of a language are not there yet.

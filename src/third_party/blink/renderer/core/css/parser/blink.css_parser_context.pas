@@ -3,7 +3,7 @@
   css_parser_context.h and .cc, and the namespaces of core/css/
   style_sheet_contents.h and .cc. Copyright 2013-2014 The Chromium Authors.
   Copyright (C) 2004-2010, 2012 Apple Inc. All rights reserved. LGPL 2 or later,
-  see licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025.
+  see licences/lgpl-2.txt. Pascal version copyright (c) 2026 Andrew Christison.
 
   What is different here: it does not count which features pages use, and what
   it says for fetching what a style sheet names comes with that. }

@@ -1,5 +1,5 @@
 { v8.contexts - where variables are that functions share, and all that belongs to one page. After Chromium 150's
-  v8/src/objects/contexts.*. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 telperion2025.
+  v8/src/objects/contexts.*. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see licences/v8.txt. }
 unit v8.contexts;
 

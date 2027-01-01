@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 # encodings.sh - make src/third_party/icu/icu.ucnv_data.inc again, from the
 # WHATWG's Encoding Standard at the pinned commit:  tools/encodings.sh [--check]
 # With --check it only says whether it is still the same. Needs tools/setup.sh

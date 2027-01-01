@@ -1,7 +1,7 @@
 { compression_utils - gzip, from one text to another. Ported from
   third_party/zlib/google/compression_utils.h and .cc, Chromium 150.0.7871.323.
   Copyright 2014 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. }
+  Andrew Christison. BSD licence, see LICENSE. }
 unit compression_utils;
 
 {$mode delphi}{$H+}

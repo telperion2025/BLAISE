@@ -1,6 +1,6 @@
 { v8.heap - the memory of objects, and the garbage collector. After Chromium 150's v8/src/heap/heap.*, mark-compact.*,
   sweeper.*, conservative-stack-visitor.* and paged-spaces.*. Copyright 2012 the V8 project authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   Memory comes in blocks of 64 KB, each with cells of one size; what is too large for that has blocks of its own. When
   enough has been handed out, all objects that can be reached are marked, and the others become free cells, block by
   block when new ones are asked for.

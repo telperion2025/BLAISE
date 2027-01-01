@@ -1,6 +1,6 @@
 { blink.observable - values that come one after another, and what can be made of them. After core/dom/observable.cc,
   subscriber.cc and the part of core/dom/events/event_target.cc for when(), Chromium 150.0.7871.323. Copyright 2023 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: one class for all operators, that knows by a word what it does, in place of one for each; an
   observable keeps its last subscriber alive. }
 unit blink.observable;

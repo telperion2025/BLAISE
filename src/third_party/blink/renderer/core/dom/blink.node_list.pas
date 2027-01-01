@@ -2,7 +2,7 @@
   DOMStringMap. After core/dom/live_node_list.*, static_node_list.h, child_node_list.*, dom_token_list.*,
   named_node_map.*, dataset_dom_string_map.* and core/html/html_collection.* of Blink, Chromium 150.0.7871.323.
   Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2003-2012 Apple Inc., 2010-2014 Google Inc. and others. Pascal
-  version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
   What is different here: a live list finds all its nodes at once, and again when any tree has changed since. }
 unit blink.node_list;
 

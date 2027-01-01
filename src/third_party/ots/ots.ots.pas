@@ -2,7 +2,7 @@
   After src/ots.cc of the OpenType Sanitizer, commit 46bea9879127 (which
   Chromium 150 has), and third_party/blink/renderer/platform/fonts/
   web_font_decoder.cc. Copyright (c) 2009-2017 The OTS Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/ots.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/ots.txt.
 
   What is different here:
   - It looks at the file and at its table of tables, but not into the tables:

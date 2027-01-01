@@ -2,7 +2,7 @@
   controllers and readers. After readable_stream.cc, readable_stream_default_controller.cc,
   readable_byte_stream_controller.cc, readable_stream_generic_reader.cc, readable_stream_default_reader.cc,
   readable_stream_byob_reader.cc and readable_stream_byob_request.cc in core/streams of Blink, Chromium 150.0.7871.323.
-  Copyright 2017, 2019 and 2020 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2017, 2019 and 2020 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   Four objects belong together. The source makes the chunks. The controller stands between the source and the stream: it

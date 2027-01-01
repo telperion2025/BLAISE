@@ -1,6 +1,6 @@
 { blink.tee_engine - one stream becomes two with the same chunks. After core/streams/tee_engine.cc and
   byte_stream_tee_engine.cc of Blink, Chromium 150.0.7871.323. Copyright 2019 and 2023 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   An engine has the reader of the original stream. When either of the two branches wants a chunk, one is read, and both
   get it. So the slower one collects in its queue what the faster one has read already. The original is only canceled

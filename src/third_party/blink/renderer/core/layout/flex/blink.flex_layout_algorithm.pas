@@ -1,6 +1,6 @@
 { blink.flex_layout_algorithm - lays out flex containers, and -webkit-box. After Chromium 150's
   third_party/blink/renderer/core/layout/flex/flex_layout_algorithm.* and flex_line.h. Copyright 2018-2025 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - A container is never split among columns or pages.

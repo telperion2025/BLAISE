@@ -2,7 +2,7 @@
   layer it is worked out in and on the device belong together, and the pictures that go from one
   filter to the next. After src/core/SkImageFilterTypes.h and .cpp, SkImageFilter_Base.h,
   SkSpecialImage.cpp and parts of SkRect.cpp and SkMatrixPriv.h of the Skia that is in
-  Chromium 150. Copyright 2019 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium 150. Copyright 2019 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see licences/skia.txt.
 
   A result is a part of a bitmap and what is still to be done to it: a colour filter, a matrix,

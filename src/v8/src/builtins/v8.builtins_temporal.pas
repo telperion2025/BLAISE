@@ -1,6 +1,6 @@
 { v8.builtins_temporal - Temporal: dates, times and durations. After Chromium 150's
   v8/src/objects/js-temporal-objects.cc, v8/src/builtins/builtins-temporal.cc and InitializeTemporal of
-  v8/src/init/bootstrapper.cc. Copyright 2021 the V8 project authors. Pascal version copyright (c) 2026 telperion2025.
+  v8/src/init/bootstrapper.cc. Copyright 2021 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see licences/v8.txt. What they do with dates is in third_party/temporal_rs.
   What is different here: all methods and getters are one function, and which one it is stands in a table. Temporal is
   made at once and not when a script first asks for it. The toLocaleString of a

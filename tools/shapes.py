@@ -10,7 +10,7 @@ version of Skia. A line of the table is what is drawn, and before it the CRC-32
 of the red, green and blue bytes of the cell in Chromium's picture. Then comes a
 page of gradients of CSS, each a box of 38 by 38 with a pixel around it, and one
 of pictures of other sizes, each with pixels of its own.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """
 import base64, math, random, struct, sys, zlib
 import reference

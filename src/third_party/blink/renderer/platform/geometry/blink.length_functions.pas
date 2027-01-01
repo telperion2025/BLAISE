@@ -3,7 +3,7 @@
   platform/geometry/length_functions.h and length_functions.cc. Copyright 1999
   Lars Knoll, 1999 Antti Koivisto, Copyright 2006-2011 Apple Inc., Copyright
   2011 Rik Cabanier, Copyright 2012 Adobe Systems Incorporated. Pascal version
-  copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
+  copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.length_functions;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}

@@ -1,5 +1,5 @@
 { scripts_unittest - runs the scripts of tests/js, and wants them to print what they print in V8. tools/scripts.py makes
-  the list. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  the list. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit scripts_unittest;
 
 {$mode delphi}{$H+}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}

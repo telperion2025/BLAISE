@@ -1,6 +1,6 @@
 { net.persistent_cookie_store - cookies that outlive the program, as a text for a file. For the same purpose as
   net/extras/sqlite/sqlite_persistent_cookie_store.cc of Chromium 150.0.7871.323, but nothing is taken from there.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: Chromium has a data base of SQLite and encrypts the values with a key that the system keeps.
   Here it is one line for each cookie, and the file lies in a folder that others who use the computer cannot open.
 

@@ -1,7 +1,7 @@
 { icu.ubidi - the order in which text is written when scripts that run from
   right to left are in it: Unicode's bidirectional algorithm, UAX #9. Pascal
   version of ubidi.cpp, ubidiimp.h and ubidiln.cpp of ICU 78.3. Copyright (c)
-  1999 and later Unicode, Inc.; Pascal version copyright (c) 2026 telperion2025.
+  1999 and later Unicode, Inc.; Pascal version copyright (c) 2026 Andrew Christison.
   Unicode licence, see THIRD-PARTY.md.
 
   What is different here: only what Chromium uses is there. There are no

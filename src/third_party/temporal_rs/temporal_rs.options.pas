@@ -1,6 +1,6 @@
 { temporal_rs.options - errors, options and rounding of Temporal. After temporal_rs 0.2.3's error.rs, options.rs,
   options/increment.rs and rounding.rs. Copyright (c) the temporal_rs developers. Pascal version copyright (c) 2026
-  telperion2025. MIT licence, see licences/temporal_rs.txt.
+  Andrew Christison. MIT licence, see licences/temporal_rs.txt.
   What is different here: an error does not become a result which each caller hands on. Fail does not return. }
 unit temporal_rs.options;
 

@@ -1,7 +1,7 @@
 { skia.stroke - the outline of a thick line. After include/core/SkStrokeRec.h and
   src/core/SkStroke.*, SkStrokerPriv.* and SkStrokeRec.cpp of the Skia that is in Chromium
   150. Copyright 2006-2008 The Android Open Source Project; 2012 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - SkStrokeRec, which says how thick a line is, and SkStroke, which works out its outline,

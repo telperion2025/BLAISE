@@ -2,7 +2,7 @@
     page_picture ROOT LIST FONTS AHEM FOLDER PAGE...
   The first four are as for page_boxes. FOLDER/PAGE.raw gets the picture, 4 bytes for each pixel: blue, green, red and
   alpha. BLAISE_TIMES=N draws each page N times and writes how long that took, in microseconds: the fastest list of what
-  is to be drawn, and the fastest drawing. Nothing is kept from one picture to the next. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  is to be drawn, and the fastest drawing. Nothing is kept from one picture to the next. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program page_picture;
 
 {$mode delphi}{$H+}

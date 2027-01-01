@@ -1,7 +1,7 @@
 { skia.blur_engine - pictures made soft: each pixel becomes the mean of those round it, three
   times, first along the rows and then along the columns. After src/core/SkBlurEngine.h and .cpp
   of the Skia that is in Chromium 150. Copyright 2024 Google LLC. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see licences/skia.txt.
+  2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here: only what Chromium takes for pictures of four bytes for a pixel. }
 unit skia.blur_engine;

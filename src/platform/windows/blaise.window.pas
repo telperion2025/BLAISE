@@ -1,7 +1,7 @@
 { blaise.window - windows of Windows. There is one unit of this name for each system, with the same interface: see
   ui.platform_window. Parts are after Chromium 150's ui/views/win/hwnd_message_handler.cc and
   ui/events/keycodes/platform_key_map_win.cc. Copyright 2012 and 2016 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   Windows calls a procedure of the program for all that happens to a window. Here it only writes down what it was, and
   Next gives it to whoever asks. There is one exception: while somebody changes the size of the window, Windows keeps

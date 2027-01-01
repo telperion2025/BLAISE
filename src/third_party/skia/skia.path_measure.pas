@@ -1,7 +1,7 @@
 { skia.path_measure - how long a path is, and parts of it. After include/core/SkContourMeasure.h
   and SkPathMeasure.h and src/core/SkContourMeasure.cpp and SkPathMeasure.cpp of the Skia that
   is in Chromium 150. Copyright 2008-2018 The Android Open Source Project and Google Inc. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - one contour after the other is measured, and only the current one is kept. }

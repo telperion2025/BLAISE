@@ -1,7 +1,7 @@
 { content.child_process_security_policy - what a page process may ask the browser for. In place of Chromium 150's
   content/browser/child_process_security_policy_impl.*, content/browser/site_info.*, the checks in
   services/network/cors/cors_url_loader_factory.cc, and content/browser/renderer_host/ancestor_throttle.cc. Copyright
-  2012-2025 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2012-2025 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Each page process belongs to one site, for example https://example.com with all that ends in .example.com. As soon as
   it has the first page of a site it is locked to it. All that Blink says in there about who asks could be a lie, if a

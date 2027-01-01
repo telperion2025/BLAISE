@@ -1,7 +1,7 @@
 { origin_unittest - ported from url/origin_unittest.cc and
   origin_abstract_tests.h, Chromium 150.0.7871.323. The names are the
   original's. Copyright 2015 The Chromium Authors; Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   Different here: a copy does not draw the nonce, see url.origin. So
   OpaqueOriginComparison expects it to be undrawn until two are put in order.

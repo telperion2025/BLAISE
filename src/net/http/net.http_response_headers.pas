@@ -1,7 +1,7 @@
 { net.http_response_headers - what a server says before its answer: the status, and lines
   with names and values; and how long an answer may be kept.
   Ported from net/http/http_response_headers.h and .cc, Chromium 150.0.7871.323.
-  Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   Several lines with the same name mean the same as one with all their values and commas

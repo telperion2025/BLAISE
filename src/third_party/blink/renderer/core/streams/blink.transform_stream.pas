@@ -1,6 +1,6 @@
 { blink.transform_stream - TransformStream: what goes in at one end comes out changed at the other. After
   core/streams/transform_stream.cc and transform_stream_default_controller.cc of Blink, Chromium 150.0.7871.323.
-  Copyright 2019 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2019 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   It is a WritableStream and a ReadableStream. The sink of the first one gives each chunk to the transformer, which puts
   any number of chunks into the queue of the second one. When that queue is full ("backpressure"), the sink waits until

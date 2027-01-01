@@ -1,6 +1,6 @@
 { v8.builtins_object - Object, and what all objects have. After Chromium 150's v8/src/builtins/builtins-object.cc,
   builtins-object-gen.cc, object.tq, object-fromentries.tq and object-groupby.tq. Copyright 2016 the V8 project authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.builtins_object;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}

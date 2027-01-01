@@ -2,7 +2,7 @@
   After Chromium 150's core/html/forms/: form_data.*, form_data_event.*, html_form_element.*, form_submission.*,
   submit_event.* and platform/network/form_data_encoder.*, and the HTML standard. Copyright (C) 1999 Lars Knoll, 1999
   Antti Koivisto, 2001 Dirk Mueller, 2004-2010 Apple Inc., 2006 Alexey Proskuryakov, 2010 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here: all is sent as UTF-8. }
 unit blink.form_data;

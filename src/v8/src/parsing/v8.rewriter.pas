@@ -1,7 +1,7 @@
 { v8.rewriter - The value of a script or an eval, which is the one of its last statement that has one. Those statements
   are made into assignments to .result, which is returned at the end.
   After Chromium 150's v8/src/parsing/rewriter.*. Copyright 2011 the V8 project authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see licences/v8.txt.
+  2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: the parser asks which scripts need it. }
 unit v8.rewriter;
 

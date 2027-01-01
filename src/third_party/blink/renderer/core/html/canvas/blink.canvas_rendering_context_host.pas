@@ -1,7 +1,7 @@
 { blink.canvas_rendering_context_host - the pixels of a canvas, whatever draws on it and whoever it belongs to. After
   Chromium 150's third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.* and
   third_party/blink/renderer/platform/graphics/canvas_resource_provider.*. Copyright 2016, 2017 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is different here:
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is different here:
   - What is drawn is drawn at once, always by the processor, with eight bits for each channel and in sRGB. }
 unit blink.canvas_rendering_context_host;
 

@@ -1,6 +1,6 @@
 { v8.zone - memory that is given back all at once, for what lives as long as one script is read. After Chromium 150's
   v8/src/zone/zone.*, zone-list.*. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here:
   - Objects are of classes that come from TZoneObject. They go into the zone that ActiveZone names, and nobody frees

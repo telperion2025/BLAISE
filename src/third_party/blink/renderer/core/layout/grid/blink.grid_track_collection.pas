@@ -1,6 +1,6 @@
 { blink.grid_track_collection - the tracks of a grid in one direction, kept in sets of those that are treated alike.
   After Chromium 150's third_party/blink/renderer/core/layout/grid/grid_track_collection.*. Copyright 2020 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Tracks are divided into ranges: between two lines that an item or a repeater begins or ends at nothing else does. The
   tracks of a range that have the same definition are one set, and get the same size.

@@ -2,7 +2,7 @@
   only (HSTS, RFC 6797).
   Ported from the dynamic part of net/http/transport_security_state.cc and from
   net/http/http_security_headers.cc, Chromium 150.0.7871.323. Copyright 2012 The Chromium
-  Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A host says so with the header Strict-Transport-Security, and for how long. From then on
   a link that begins with http: is changed before anything is sent, so that nobody on the

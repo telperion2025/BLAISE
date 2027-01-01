@@ -1,4 +1,4 @@
-{ skia.opts_x64 - the loops of skia.opts with SSE2. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+{ skia.opts_x64 - the loops of skia.opts with SSE2. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Each begins by putting its parameters into the same registers on all systems, as Windows hands them over in others:
   r10 is Dst, r11 the second pointer, r8d Count and r9d Color. Only xmm0 to xmm5 are used, because the others belong to

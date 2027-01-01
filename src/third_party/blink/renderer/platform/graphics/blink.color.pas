@@ -2,7 +2,7 @@
   After Chromium 150's third_party/blink/renderer/platform/graphics/color.h and
   .cc. Copyright (C) 2003, 2004, 2005, 2006, 2008, 2009, 2010, 2011, 2012, 2013
   Apple Inc. All rights reserved. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/blink-apple.txt.
+  Andrew Christison. BSD licence, see licences/blink-apple.txt.
 
   What is different here:
   - The three numbers and what is missing are arrays, so what is the same for

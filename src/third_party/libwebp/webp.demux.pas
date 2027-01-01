@@ -1,7 +1,7 @@
 { webp.demux - what is in a WebP file: where the pictures are and what else. After src/demux/demux.c, and
   ParseHeadersInternal in src/dec/webp_dec.c, of libwebp, which is in Chromium 150's third_party/libwebp; and
   third_party/blink/renderer/platform/image-decoders/webp/webp_image_decoder.cc. Copyright 2010-2012 Google Inc.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/libwebp.txt and LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/libwebp.txt and LICENSE.
 
   What is different here:
   - All of a file is there from the beginning, so one that breaks off is broken. }

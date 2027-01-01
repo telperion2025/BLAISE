@@ -2,7 +2,7 @@
   of this name for each system, with the same interface; nothing else may
   call the system. This is the one for GIOCONDA, over its unit cunix.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blaise.platform;
 
 {$mode delphi}{$H+}

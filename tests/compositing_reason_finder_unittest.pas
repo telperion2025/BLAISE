@@ -1,6 +1,6 @@
 { compositing_reason_finder_unittest - after Chromium 150's
   third_party/blink/renderer/core/paint/compositing/compositing_reason_finder_test.cc. Copyright 2016 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   Not here: tests for animations, anchors, pages from elsewhere, scrolling beyond the end, and for
   BackfaceVisibilityInterop, which is off in Chromium 150. }
 unit compositing_reason_finder_unittest;

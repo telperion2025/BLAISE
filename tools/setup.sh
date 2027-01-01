@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 # setup.sh - build the pinned Free Pascal, once: a compiler for 64-bit Intel
 # and a cross compiler for 64-bit ARM, both for Linux. They go in
 # ~/.blaise-fpc (or $BLAISE_FPC). tools/fpc.patch says what is changed in it.

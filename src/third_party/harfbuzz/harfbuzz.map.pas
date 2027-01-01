@@ -2,7 +2,7 @@
   of its glyphs each is for. After HarfBuzz d639197ed529's src/hb-ot-map.hh,
   hb-ot-map.cc and a part of hb-ot-layout.cc, which Chromium 150 has. Copyright
   2009-2013 Red Hat, Inc., Google, Inc. and others. Pascal version copyright (c)
-  2026 telperion2025. MIT licence, see licences/harfbuzz.txt. }
+  2026 Andrew Christison. MIT licence, see licences/harfbuzz.txt. }
 unit harfbuzz.map;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}

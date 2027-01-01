@@ -1,6 +1,6 @@
 { v8.scanner - takes a script apart into words, numbers, strings and signs. After Chromium 150's
   v8/src/parsing/scanner.h, scanner-inl.h, scanner.cc, literal-buffer.* and scanner-character-streams.*.
-  Copyright 2011 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2011 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt.
 
   What is different here:

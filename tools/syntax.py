@@ -7,7 +7,7 @@ differ are listed, with -v with the first line that does.
 What is not compared: the order of variables in a scope, which is that of a hash table in V8, functions that V8 does
 not compile as they are never reached, the numbers of messages, the sign of NaN, characters above 255, which V8 does
 not write as they are, what comes behind a character 0 in a function, where V8 stops, and scripts with asm.js, which
-has rules of its own in V8. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+has rules of its own in V8. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import concurrent.futures
 import difflib
 import os

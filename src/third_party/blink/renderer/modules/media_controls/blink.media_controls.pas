@@ -1,7 +1,7 @@
 { blink.media_controls - the buttons, times and sliders that the browser puts into a film or a sound. After Chromium
   150's third_party/blink/renderer/modules/media_controls/: media_controls_impl.*, media_controls_shared_helper.* and
   elements/, and core/html/media/media_controls.*. Copyright 2016-2025 The Chromium Authors; (C) 2011-2015 Apple Inc.
-  and Google Inc. for parts of media_controls_impl. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  and Google Inc. for parts of media_controls_impl. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here:

@@ -1,7 +1,7 @@
 { icu.brkiter - where characters, words, lines and sentences end. Pascal
   version of rbbi.cpp, rbbi_cache.cpp, brkiter.cpp, dictbe.cpp, brkeng.cpp,
   dictionarydata.cpp, ucptrie.cpp and bytestrie.cpp of ICU 78.3. Copyright (c)
-  1999 and later Unicode, Inc.; Pascal version copyright (c) 2026 telperion2025.
+  1999 and later Unicode, Inc.; Pascal version copyright (c) 2026 Andrew Christison.
   Unicode licence, see THIRD-PARTY.md.
 
   What is different here:

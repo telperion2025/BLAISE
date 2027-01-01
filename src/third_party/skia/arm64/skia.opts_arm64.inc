@@ -1,4 +1,4 @@
-{ skia.opts_arm64 - the loops of skia.opts with NEON. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+{ skia.opts_arm64 - the loops of skia.opts with NEON. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   x0 is Dst and x1 the second pointer. Only v0 to v7 and v16 to v31 are used, because the others belong to the caller.
 

@@ -2,7 +2,7 @@
   made. After Chromium 150's third_party/blink/renderer/platform/graphics/image.cc, bitmap_image.cc, generated_image.cc,
   gradient_generated_image.cc and image_orientation.cc, and what graphics_context.cc has for images.
   Copyright (C) 2006, 2007, 2008, 2009 Apple Inc. and others, The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE, and licences/blink-apple.txt. What is different here:
+  Andrew Christison. BSD licence, see LICENSE, and licences/blink-apple.txt. What is different here:
   - It is one picture at one moment. What moves is made anew for each, see PictureTime.
   - The upright copy of a picture that lies on its side comes with it. It is not made anew each time.
   - Not here yet: a picture mixed from two, and SVG. }

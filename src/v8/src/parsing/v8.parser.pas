@@ -1,6 +1,6 @@
 { v8.parser - makes the syntax tree of a script. After Chromium 150's v8/src/parsing/parser-base.h, parser.*,
   expression-scope.h and parse-info.*. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here:
   - There is one class, as there is no preparser: the original only checks functions that are not called at once, and

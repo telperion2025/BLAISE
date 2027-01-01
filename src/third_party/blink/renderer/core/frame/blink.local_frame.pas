@@ -2,7 +2,7 @@
   document, and how one page follows another. After Chromium 150's third_party/blink/renderer/core/frame/local_frame.*,
   local_dom_window.*, core/loader/document_loader.*, frame_loader.*, core/dom/document.* and the HTML standard.
   Copyright 1998-2009 Apple Inc. and others, 2006-2009 Google Inc., The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - All frames are in one program and on one thread. Chromium puts pages of other sites into processes of their own;

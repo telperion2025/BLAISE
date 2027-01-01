@@ -1,7 +1,7 @@
 { blink.pending_layer - sorts what was recorded into layers: as few as possible, but what may move by itself stays
   apart, and nothing gets above what was drawn after it. After Chromium 150's
   third_party/blink/renderer/platform/graphics/compositing/pending_layer.* and the class Layerizer of
-  paint_artifact_compositor.cc there. Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  paint_artifact_compositor.cc there. Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE. What is different here:
   - All layers are made anew for each picture of the page.
   - Letters are always smoothed in shades of grey, so a layer need not be opaque for them. }

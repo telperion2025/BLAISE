@@ -1,6 +1,6 @@
 { gfx.transform - a matrix of four by four that moves, turns and scales, also in depth. After Chromium 150's
   ui/gfx/geometry/transform.h, transform.cc, matrix44.h, matrix44.cc, axis_transform2d.h, sin_cos_degrees.h and
-  skia_conversions.cc. Copyright 2011-2024 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  skia_conversions.cc. Copyright 2011-2024 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

@@ -1,7 +1,7 @@
 { v8.js_segmenter - Intl.Segmenter, which cuts a text into characters as people see them, words or sentences, and
   Intl.v8BreakIterator, which is older and only in Chromium. After Chromium 150's v8/src/objects/js-segmenter.cc,
   js-segments.cc, js-segment-iterator.cc and js-break-iterator.cc. Copyright 2018 the V8 project authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: a text is cut at once,
     and where its pieces end is kept in the heap. So an object needs nothing
   that has to be given back later. }

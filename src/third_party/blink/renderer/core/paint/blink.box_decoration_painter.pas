@@ -1,7 +1,7 @@
 { blink.box_decoration_painter - shadows, backgrounds and borders of whole boxes, of the parts of tables, of fieldsets
   and of inline boxes. After Chromium 150's core/paint/box_fragment_painter.cc, box_decoration_data.h,
   table_painters.cc, fieldset_painter.cc, fieldset_paint_info.cc and inline_box_fragment_painter.cc. Copyright The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here:
   - boxes are in one piece, never spread over several pages or columns;
   - a row or a column whose background is clipped to text gets none. }

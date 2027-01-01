@@ -1,6 +1,6 @@
 { blink.modulator - the modules of a page: which text belongs to a name, and what they import from each other. After
   Chromium 150's third_party/blink/renderer/core/script/modulator_impl_base.*, import_map.* and
-  core/loader/modulescript. Copyright 2017 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  core/loader/modulescript. Copyright 2017 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here: each time that a module comes, all that is there of its graph is walked through once more, to

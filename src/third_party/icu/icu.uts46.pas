@@ -2,7 +2,7 @@
   Standard #46 has them: "Bücher.example" is "xn--bcher-kva.example" for the
   net. Ported from uts46.cpp, ICU 78.3. Copyright (c) 2016 and later Unicode,
   Inc., 2010-2015 International Business Machines Corporation and others;
-  Pascal version copyright (c) 2026 telperion2025. Unicode licence, see
+  Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see
   THIRD-PARTY.md.
 
   What is different here:

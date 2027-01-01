@@ -1,7 +1,7 @@
 { url.origin - who a page belongs to. Two pages may only see into each other
   if their origins are the same. Ported from url/origin.h and .cc, Chromium
   150.0.7871.323. Copyright 2015 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   There are two kinds:
   - One with scheme, host and port, like https://example.com. All that have

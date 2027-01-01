@@ -3,7 +3,7 @@
   Chromium 150's third_party/blink/renderer/core/css/resolver/
   style_resolver_state.*, font_builder.*, css/font_size_functions.* and
   css/css_to_length_conversion_data.*. (C) 1999 Lars Knoll, (C) 2003-2011 Apple
-  Inc., (C) 2013 Google Inc. Pascal version copyright (c) 2026 telperion2025.
+  Inc., (C) 2013 Google Inc. Pascal version copyright (c) 2026 Andrew Christison.
   LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:

@@ -1,6 +1,6 @@
 { v8.iterator - going through whatever can be iterated. After Chromium 150's v8/src/builtins/iterator.tq,
   builtins-iterator-gen.cc and builtins-array-gen.cc (%ArrayIteratorPrototype%.next). Copyright 2018 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.iterator;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}

@@ -1,7 +1,7 @@
 { net.http_stream - one question and its answer over a connection, whatever version of
   HTTP is spoken there; and how that goes with HTTP/1.1.
   Ported from net/http/http_stream.h and http_stream_parser.cc, Chromium 150.0.7871.323.
-  Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025.
+  Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   Everything is asked again until it no longer says ERR_IO_PENDING, as in

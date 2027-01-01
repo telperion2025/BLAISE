@@ -1,7 +1,7 @@
 { scrolled_boxes_unittest - what goes beyond a box that scrolls, the backgrounds that move with it, and what sticks to
   its sides. After Chromium 150's third_party/blink/renderer/core/layout/: layout_box_test.cc and
   layout_box_model_object_test.cc. Copyright 2013 and 2015 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. Left out:
+  Andrew Christison. BSD licence, see LICENSE. Left out:
   - LayoutBoxBackgroundPaintLocationTest BorderBoxClipColorSolidBorderWithBorderShape and CustomScrollbar: there is no
     border-shape and there are no scrollbars;
   - LayoutBoxModelObjectTest: what changes a page. }

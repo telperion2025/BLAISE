@@ -1,6 +1,6 @@
 { chrome.toolbar - the tabs, the buttons and the line with the address at the top of the window. In place of Chromium
   150's chrome/browser/ui/views/tabs/tab_strip.*, toolbar/toolbar_view.* and location_bar/location_bar_view.*. Copyright
-  2012 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2012 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: it is a page itself, written in HTML and drawn by the same engine as all others, so it looks
   the same on each system and needs nothing of theirs. It has no scripts. The browser listens to its events and changes

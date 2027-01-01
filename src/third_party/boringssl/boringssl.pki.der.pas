@@ -2,7 +2,7 @@
   bits and of letters, addresses, and the names of things. After pki/parse_values.cc
   and ip_util.cc, and the names in parse_certificate.h, certificate_policies.h and
   extended_key_usage.h of BoringSSL at the commit in versions.sh. Copyright 2015-2024
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. Apache
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. Apache
   License 2.0, see licences/apache-2.0.txt.
 
   Certificates are written in DER, whose elements boringssl.bytestring takes apart.

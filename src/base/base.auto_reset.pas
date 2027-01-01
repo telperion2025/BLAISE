@@ -1,6 +1,6 @@
 { base.auto_reset - a variable that gets its old value back at the end. Ported
   from base/auto_reset.h, Chromium 150.0.7871.323. Copyright 2011 The Chromium
-  Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here: the end is that of the procedure that has the

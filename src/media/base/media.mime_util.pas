@@ -1,5 +1,5 @@
 { media.mime_util - whether films and sounds of a type can be played. In place of media/base/mime_util_internal.cc of
-  Chromium 150. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium 150. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: it says what Chromium with all its codecs says on a computer without help from its graphics
   card. What is known is a short list of patterns, not all profiles and levels one by one. }

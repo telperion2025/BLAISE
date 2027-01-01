@@ -1,7 +1,7 @@
 { timezone_provider.normalizer - which names of time zones Temporal takes, and which of them are the same zone. ICU
   knows
   more names, and links some that the tz database keeps apart. After timezone_provider 0.2.3's tzdb.rs. Copyright (c) the
-  temporal_rs developers. Pascal version copyright (c) 2026 telperion2025. MIT licence, see
+  temporal_rs developers. Pascal version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/temporal_rs.txt. }
 unit timezone_provider.normalizer;
 

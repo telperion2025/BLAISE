@@ -1,5 +1,5 @@
 { unittests - all unit tests in one program: unittests [part of a name ...]
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program unittests;
 
 {$mode delphi}{$H+}

@@ -2,7 +2,7 @@
   likely to be moved by themselves. After Chromium 150's
   third_party/blink/renderer/core/paint/compositing/compositing_reason_finder.cc and the parts of
   third_party/blink/renderer/core/paint/paint_layer.cc that look for transforms with depth. Copyright The Chromium
-  Authors, 2003-2015 Apple Inc. and others; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  Authors, 2003-2015 Apple Inc. and others; Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see
   licences/lgpl-2.txt. What is different here:
   - Nothing is animated, and there are no transitions between views. }
 unit blink.compositing_reason_finder;

@@ -1,6 +1,6 @@
 { blink.date_components - dates and times as the inputs of HTML write them, and the numbers that stand for them. After
   Chromium 150's platform/text/date_components.*. Copyright (C) 2010 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: a text becomes a number at once: milliseconds since the beginning of 1970, of a time those
   since midnight, and of a month how many there are since January 1970. A week is its Monday. }

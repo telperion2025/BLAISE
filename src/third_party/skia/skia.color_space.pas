@@ -1,7 +1,7 @@
 { skia.color_space - which colours three numbers stand for, and how to get from one space
   to another. After src/core/SkColorSpace.cpp and SkColorSpaceXformSteps.cpp of the Skia
   that is in Chromium 150. Copyright 2016 Google Inc., Copyright 2018 Google Inc. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here: no PQ and HLG, which are for films. }
 unit skia.color_space;

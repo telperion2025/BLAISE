@@ -1,6 +1,6 @@
 { icu.plurrule - which form of a word goes with a number: 1 day, 2 days, and up to six forms in other languages. After
   plurrule.cpp and standardplural.cpp of ICU 78.3. Copyright (c) 2007 and later Unicode, Inc. and others. Pascal version
-  copyright (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  copyright (c) 2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here: the rules stay the text that they are in CLDR, and are read each time. They are short. }
 unit icu.plurrule;
 

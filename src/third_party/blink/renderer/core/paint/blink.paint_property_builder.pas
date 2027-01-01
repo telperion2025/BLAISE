@@ -1,6 +1,6 @@
 { blink.paint_property_builder - finds out for each box how it is moved, what cuts it off and what is done to it as a
   whole. After Chromium 150's third_party/blink/renderer/core/paint/paint_property_tree_builder.cc.
-  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is
   different here:
   - The trees are made anew for each picture of the page, so there is nothing to compare with the last ones. Nodes that
     would change nothing are left out.

@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 # breaks.sh - take the rules and dictionaries for breaking text out of
 # Chromium's own data again:  tools/breaks.sh [--check]
 # With --check it only says whether they are still the same. Needs

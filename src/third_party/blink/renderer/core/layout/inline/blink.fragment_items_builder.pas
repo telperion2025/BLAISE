@@ -1,6 +1,6 @@
 { blink.fragment_items_builder - what is in the lines of a block, one after the other, for drawing. After Chromium
   150's third_party/blink/renderer/core/layout/inline/fragment_items_builder.* and fragment_item.*. Copyright 2019 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.fragment_items_builder;
 {$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}

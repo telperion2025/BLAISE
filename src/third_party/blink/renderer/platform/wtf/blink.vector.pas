@@ -1,6 +1,6 @@
 { blink.vector - an array that grows. Takes the place of WTF::Vector, HeapVector
   and Deque, platform/wtf/vector.h and deque.h of Blink, Chromium
-  150.0.7871.323. Written for this port. Copyright (c) 2026 telperion2025. BSD
+  150.0.7871.323. Written for this port. Copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

@@ -1,7 +1,7 @@
 { blink.image_resource - the pictures of a page. After Chromium 150's
   third_party/blink/renderer/core/loader/resource/image_resource_content.*, core/svg/graphics/svg_image.* and
   core/style/style_image.*. Copyright 1999 Lars Knoll, 2004-2010 Apple Inc., 2006 Eric Seidel. Pascal version
-  copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - A picture is there as soon as it is asked for.

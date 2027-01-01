@@ -10,7 +10,7 @@
   have to give the same tree wherever this one does not give up; a test compares them.
 
   Ported from third_party/blink/renderer/core/html/parser/html_document_parser_fastpath.cc and .h of Chromium
-  150.0.7871.323. Copyright 2022 The Chromium Authors; Pascal version copyright (c) 2027 telperion2025. BSD licence, see
+  150.0.7871.323. Copyright 2022 The Chromium Authors; Pascal version copyright (c) 2027 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here:

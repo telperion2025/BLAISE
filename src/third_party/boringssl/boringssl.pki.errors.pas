@@ -1,7 +1,7 @@
 { boringssl.pki.errors - what is wrong with certificates, in words. After
   pki/cert_errors.cc, cert_error_params.cc and common_cert_errors.cc of BoringSSL at
   the commit in versions.sh. Copyright 2016-2017 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. Apache License 2.0, see licences/apache-2.0.txt.
+  copyright (c) 2026 Andrew Christison. Apache License 2.0, see licences/apache-2.0.txt.
 
   Reading and checking certificates does not stop at the first thing that is wrong,
   but collects errors, which make a chain invalid, and warnings, which do not. That

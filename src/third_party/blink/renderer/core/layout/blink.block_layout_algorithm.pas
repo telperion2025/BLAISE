@@ -1,7 +1,7 @@
 { blink.block_layout_algorithm - puts blocks one below the other, with floats beside them, and lines. After Chromium
   150's third_party/blink/renderer/core/layout/block_layout_algorithm.*, block_layout_algorithm_utils.* and
   list/unpositioned_list_marker.*. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   Margins that touch each other become one. So where a block begins is not known until something in it takes room,
   which may be deep within. Until then its floats are laid out where the block probably is. If that was wrong, the

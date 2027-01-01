@@ -1,6 +1,6 @@
 { skia.pipeline_blitter - draws with a pipeline of steps: colours from a shader, and all
   blend modes. After src/core/SkRasterPipelineBlitter.cpp of the Skia that is in
-  Chromium 150. Copyright 2016 Google Inc. Pascal version copyright (c) 2026 telperion2025.
+  Chromium 150. Copyright 2016 Google Inc. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see licences/skia.txt.
 
   What is different here: the picture is sRGB, or has only coverage; no shaders for the

@@ -3,7 +3,7 @@
   src/hb-buffer.h, hb-buffer.hh, hb-buffer.cc, hb-set-digest.hh and parts of
   hb-ot-layout.hh, which Chromium 150 has. Copyright 1998-2004 David Turner and
   Werner Lemberg, 2004-2015 Red Hat, Inc., Google, Inc. and others. Pascal
-  version copyright (c) 2026 telperion2025. MIT licence, see
+  version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/harfbuzz.txt.
 
   What is different here:

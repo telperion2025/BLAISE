@@ -10,7 +10,7 @@ at a fixed commit. They are fetched once with all that they show, into
 build/sites, and not kept here, as they are other people's. With WORDs only
 the pages whose names contain one are looked at. The window is 1200 wide and
 3000 high; both programs read PAGE_SIZE. -v and --save are as in pictures.py.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """
 import argparse, os, re, sys, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor

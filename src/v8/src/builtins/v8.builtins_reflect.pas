@@ -1,6 +1,6 @@
 { v8.builtins_reflect - Reflect and Proxy. After Chromium 150's v8/src/builtins/builtins-reflect.cc, reflect.tq,
   proxy-constructor.tq, proxy-revocable.tq and proxy-revoke.tq. Copyright 2016 the V8 project authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What proxies do is in v8.js_objects. }
 unit v8.builtins_reflect;
 

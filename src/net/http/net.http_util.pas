@@ -2,7 +2,7 @@
   commas, quotation marks, dates, types.
   Ported from net/http/http_util.h and .cc, and ParseMimeType of net/base/mime_util.cc,
   Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: texts are strings and not views of them, and what is taken
   apart comes as a list instead of one piece at a time. }

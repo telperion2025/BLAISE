@@ -1,6 +1,6 @@
 { blink.absolute_utils - how large a box with position: absolute is, and where in its containing block. After Chromium
   150's third_party/blink/renderer/core/layout/absolute_utils.*. Copyright 2016 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Everything here is seen with the writing mode of the box itself, not with that of its container.
 

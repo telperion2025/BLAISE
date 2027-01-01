@@ -1,6 +1,6 @@
 { blink.cookie_jar - the cookies of all pages. In place of Chromium 150's
   third_party/blink/renderer/core/loader/cookie_jar.cc and of the service that keeps them. Copyright 2020 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: the page and the network are in one process, so both ask net.cookie_monster directly. It has
   the rules; what is here only says who asks. }

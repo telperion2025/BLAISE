@@ -2,7 +2,7 @@
   the order that fonts expect, once before and once after they have made their
   half letters and joined ones. After HarfBuzz d639197ed529's
   src/hb-ot-shaper-indic.cc, which Chromium 150 has. Copyright 2011-2012 Google,
-  Inc. Pascal version copyright (c) 2026 telperion2025. MIT licence, see
+  Inc. Pascal version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/harfbuzz.txt. }
 unit harfbuzz.shaper_indic;
 

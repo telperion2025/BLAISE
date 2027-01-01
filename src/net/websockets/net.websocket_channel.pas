@@ -2,7 +2,7 @@
   RFC 6455. After net/websockets
   of Chromium 150.0.7871.323: websocket_channel.*, websocket_stream.*, websocket_basic_stream.*,
   websocket_basic_handshake_stream.*, websocket_handshake_stream_base.* and websocket_handshake_challenge.*. Copyright
-  2012-2025 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2012-2025 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   It begins as a question in HTTP with the header Upgrade. If the server agrees it answers 101, and from then
     on both send

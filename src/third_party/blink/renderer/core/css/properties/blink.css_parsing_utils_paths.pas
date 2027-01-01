@@ -1,6 +1,6 @@
 { blink.css_parsing_utils_paths - reads path() and shape(). After Chromium 150's
   third_party/blink/renderer/core/css/properties/css_parsing_utils.cc. Copyright 2016-2025 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.css_parsing_utils_paths;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

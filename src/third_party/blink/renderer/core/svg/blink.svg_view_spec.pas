@@ -1,7 +1,7 @@
 { blink.svg_view_spec - which part of a file of SVG an address asks for: with #svgView(...), or with the name of a view.
   After Chromium 150's third_party/blink/renderer/core/svg/: svg_view_spec.cc, and part of svg_svg_element.cc.
   Copyright (C) 2007 Rob Buis, Copyright (C) 2004, 2005, 2006, 2007, 2008 Nikolas Zimmermann and others; Pascal version
-  copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
+  copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
   - #xywh= is not read: Chromium has that turned off.
   - zoomAndPan is only checked. }
 unit blink.svg_view_spec;

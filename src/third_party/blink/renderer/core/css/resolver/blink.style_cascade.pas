@@ -5,7 +5,7 @@
   css/resolver/cascade_map.*, css/resolver/cascade_priority.h,
   css/resolver/cascade_resolver.*, css/resolver/cascade_expansion.* and
   css/resolver/cascade_filter.h. Copyright 2019-2025 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - There are no animations, no shadow trees, no position-try and no @apply.

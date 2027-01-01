@@ -2,7 +2,7 @@
   together, from the table BASE of a font. After hb-ot-layout-base-table.hh of
   the HarfBuzz that is in Chromium 150. Copyright 2016 Elie Roux, 2018 Google,
   Inc., 2018-2019 Ebrahim Byagowi. Pascal version copyright (c) 2026
-  telperion2025. HarfBuzz's old MIT licence, see licences/harfbuzz.txt.
+  Andrew Christison. HarfBuzz's old MIT licence, see licences/harfbuzz.txt.
 
   What is different here:
   - Only hb_ot_layout_get_baseline is there, and it does not move the lines

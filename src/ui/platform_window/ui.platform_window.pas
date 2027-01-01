@@ -1,6 +1,6 @@
 { ui.platform_window - a window of the system, as the browser sees it. In place of Chromium 150's
   ui/platform_window/platform_window.h and platform_window_delegate.h. Copyright 2014 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   There is a unit blaise.window for each system, whose OpenWindow makes one. It may be the X Window System behind it,
   the desktop of GIOCONDA, or the windows of macOS or Windows.

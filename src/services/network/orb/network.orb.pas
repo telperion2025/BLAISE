@@ -1,7 +1,7 @@
 { network.orb - Opaque Response Blocking: which answers a page never gets to see, although it may ask for them. After
   Chromium 150.0.7871.323: services/network/orb/orb_impl.*, orb_mimetypes.*, orb_sniffers.*, and the numbers of
   pictures, sounds and films from net/base/mime_sniffer.cc. Copyright 2012-2025 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A page may use pictures, scripts and style sheets of every other site, with the cookies of the person, and no script
   can read them. But whoever has got hold of the page process can read all of its memory. He would only have to write

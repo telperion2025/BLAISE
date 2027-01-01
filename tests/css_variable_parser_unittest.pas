@@ -2,7 +2,7 @@
   core/css/parser/css_variable_parser_test.cc, css/css_syntax_definition_test.cc
   and css/css_attr_type_test.cc, with tests for ParsePropertyValue written for
   BLAISE. Copyright 2016-2025 The Chromium Authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: ValidIfTest and InvalidIfTest, as if() is not read yet, and
   StringParserToString and TestEquality, as the other way to read a syntax is

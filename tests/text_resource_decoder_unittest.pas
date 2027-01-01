@@ -1,6 +1,6 @@
 { text_resource_decoder_unittest - after Chromium 150's
   third_party/blink/renderer/core/html/parser/text_resource_decoder_test.cc and platform/wtf/text/text_encoding_test.cc.
-  Copyright 2014-2025 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2014-2025 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: texts that come piece by piece, and guessing what a text is in. UTF8DecodeWithoutBOM is not there because
   no such decoder is, and EncodingForFormSubmission because nothing is sent yet. }

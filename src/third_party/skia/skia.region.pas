@@ -1,6 +1,6 @@
 { skia.region - the outline of several rectangles together. After src/core/SkRegion.cpp and SkRegion_path.cpp of the
   Skia that is in Chromium 150. Copyright 2006 and 2011 The Android Open Source Project. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see licences/skia.txt.
+  2026 Andrew Christison. BSD licence, see licences/skia.txt.
   What is different here: there is no class for regions. A region is a list of rectangles in the order of Skia's own:
   bands from top to bottom, in each from left to right, with nothing in common and as few as there can be. }
 unit skia.region;

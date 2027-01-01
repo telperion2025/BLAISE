@@ -1,6 +1,6 @@
 { v8.func_name_inferrer - finds names for functions that have none: those of what they are assigned to. After Chromium
   150's v8/src/parsing/func-name-inferrer.*. Copyright 2011 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt. }
+  Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.func_name_inferrer;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

@@ -5,7 +5,7 @@
   s3_pkt.cc, ssl_aead_ctx.cc, ssl_key_share.cc, ssl_transcript.cc, ssl_privkey.cc
   and ssl_cert.cc of BoringSSL. Copyright 1995-2016 The OpenSSL Project Authors,
   2002 Oracle and/or its affiliates, and 2014-2018 The BoringSSL Authors; Pascal
-  version copyright (c) 2026 telperion2025. Apache License 2.0, see
+  version copyright (c) 2026 Andrew Christison. Apache License 2.0, see
   licences/apache-2.0.txt.
 
   How the two sides come to an agreement in TLS 1.3:

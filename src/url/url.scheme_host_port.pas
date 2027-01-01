@@ -1,7 +1,7 @@
 { url.scheme_host_port - the three parts of a web address that say whom one is
   talking to. Ported from url/scheme_host_port.h and .cc, Chromium
   150.0.7871.323. Copyright 2015 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   For questions of safety there are origins, which are made of these: two
   that are the same here may belong to pages that must not see each other.

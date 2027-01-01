@@ -1,7 +1,7 @@
 { blaise.platform_posix - the part of blaise.platform that is the same on Linux and on macOS, since both follow the
   standard POSIX. The units of the two systems include it. What comes before it there are the numbers that differ, and
   what each system does in its own way.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 
 procedure PlatformSleep(Micros: Int64);
 var t, Rest: TTimeSpec;

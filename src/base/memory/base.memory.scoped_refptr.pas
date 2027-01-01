@@ -4,7 +4,7 @@
   Ported from base/memory/ref_counted.h and base/memory/scoped_refptr.h,
   Chromium 150.0.7871.323.
   Copyright 2012 and 2017 The Chromium Authors; Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - TRefCounted is an ordinary base class, not a template over its own heir.

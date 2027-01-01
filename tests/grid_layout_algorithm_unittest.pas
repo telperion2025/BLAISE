@@ -1,6 +1,6 @@
 { grid_layout_algorithm_unittest - after Chromium 150's
   third_party/blink/renderer/core/layout/grid/grid_layout_algorithm_test.cc. Copyright 2020 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The original stops before the grid is laid out; here its tracks are read from the result, which is the same. Ranges,
   areas and boxes are compared as one text each. The boxes are those directly in the grid, without the letters in them.

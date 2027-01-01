@@ -2,7 +2,7 @@
   third_party/rust/chromium_crates_io/vendor/png-v0_18 (decoder/stream.rs, decoder/mod.rs, decoder/transform.rs,
   filter/mod.rs, adam7.rs), and what Skia does with its rows (src/codec/SkPngRustCodec.cpp, SkPngCodecBase.cpp,
   SkSwizzler.cpp). Copyright 2015 nwin, and 2015-2024 The Chromium Authors and Google LLC. Pascal version copyright (c)
-  2026 telperion2025. Under the MIT licence, see licences/png.txt, and BSD, see licences/skia.txt.
+  2026 Andrew Christison. Under the MIT licence, see licences/png.txt, and BSD, see licences/skia.txt.
 
   What is different here:
   - All of a file is there from the beginning.

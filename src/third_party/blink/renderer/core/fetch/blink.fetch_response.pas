@@ -1,6 +1,6 @@
 { blink.fetch_response - Response, and fetch() that gets one. After core/fetch/response.cc, fetch_response_data.cc,
   fetch_manager.cc, global_fetch.cc and response.idl of Blink, Chromium 150.0.7871.323. Copyright 2014 The Chromium
-  Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: the answer comes with all its bytes, and body is null, as there are no streams yet. }
 unit blink.fetch_response;
 

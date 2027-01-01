@@ -1,6 +1,6 @@
 { v8.bootstrapper - makes what a script finds when it begins: the global object, and all prototypes and functions that
   are built in. After Chromium 150's v8/src/init/bootstrapper.cc. Copyright 2014 the V8 project authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: V8 does this once when it is built, and keeps a picture of the heap. }
 unit v8.bootstrapper;
 

@@ -1,7 +1,7 @@
 { blink.html_frame_elements - iframe and frame: a page within a page. After Chromium 150's
   third_party/blink/renderer/core/html/html_frame_element_base.*, html_iframe_element.*, html_frame_owner_element.* and
   html_frame_element.*. Copyright 1999-2009 Lars Knoll, Antti Koivisto, Simon Hausmann, Dirk Mueller, Apple Inc.,
-  2009 Ericsson AB, The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  2009 Ericsson AB, The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see
   licences/lgpl-2.txt.
 
   What is different here: only the attributes sandbox, loading and referrerpolicy limit what the page within may do. }

@@ -1,7 +1,7 @@
 { base.containers.span_reader - reads a span from its beginning, piece by
   piece, and says so if there is not enough left. Ported from
   base/containers/span_reader.h, Chromium 150.0.7871.323. Copyright 2024 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

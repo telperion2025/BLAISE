@@ -1,7 +1,7 @@
 { svg_layout_unittest - tests of what is in an svg. After Chromium 150's
   third_party/blink/renderer/core/layout/svg/{layout_svg_shape,layout_svg_inline,layout_svg_text,
   svg_text_layout_algorithm,svg_text_layout_attributes_builder}_test.cc and core/svg/svg_foreign_object_element_test.cc.
-  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: all that asks which box is at a point, that counts how often something is used, that changes the page after
   it was laid out, and that has a filter. }

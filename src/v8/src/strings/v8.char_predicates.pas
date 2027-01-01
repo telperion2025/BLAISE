@@ -1,6 +1,6 @@
 { v8.char_predicates - what a character may be in a script. After Chromium 150's v8/src/strings/char-predicates.*.
   Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here: each of them says False to what is no character, such as the end of the script. }
 unit v8.char_predicates;

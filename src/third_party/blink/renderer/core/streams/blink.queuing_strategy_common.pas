@@ -1,7 +1,7 @@
 { blink.queuing_strategy_common - ByteLengthQueuingStrategy and CountQueuingStrategy: how much may wait in the queue of
   a stream. After core/streams/queuing_strategy_common.cc, byte_length_queuing_strategy.cc and
   count_queuing_strategy.cc of Blink, Chromium 150.0.7871.323. Copyright 2015 and 2020 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.queuing_strategy_common;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}

@@ -1,6 +1,6 @@
 { blink.line_breaker - finds out how much goes into the next line. After Chromium 150's
   third_party/blink/renderer/core/layout/inline/line_breaker.*, leading_floats.h and line_break_point.h. Copyright
-  2016 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2016 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Nothing for ruby, text in SVG, upright digits in vertical text and columns or pages yet.

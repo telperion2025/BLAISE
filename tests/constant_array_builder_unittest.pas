@@ -1,6 +1,6 @@
 { constant_array_builder_unittest - after Chromium 150's
   v8/test/unittests/interpreter/constant-array-builder-unittest.cc. Copyright 2015 the V8 project authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   Not here: AllocateEntriesWithFixedReservations, as constants are never given out before they are known, but for those
   of jump tables, which JumpTables looks at instead. }
 unit constant_array_builder_unittest;

@@ -1,7 +1,7 @@
 { blink.undo_stack - remembers what somebody has written into a page, so that it can be undone and done again. After
   Chromium 150's third_party/blink/renderer/core/editing/commands/undo_stack.cc and undo_step.cc.
   Copyright (C) 2006, 2007 Apple Inc. and 2012 Google Inc.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Each page has one list for all of its fields and all of its editable parts. Letters that are typed one after the other
   are one step, and so is what Backspace deletes in a row. A step ends when the caret goes elsewhere.

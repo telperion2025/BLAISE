@@ -6,7 +6,7 @@
 GIOCONDA is the folder with Gioconda's source, with the image made by its own
 build.sh and tools/mkimage.sh. The program, by default the unit tests that
 build.sh has made, gets there by the network. Ends with the program's result.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """
 import functools, http.server, os, shlex, sys, threading, time
 

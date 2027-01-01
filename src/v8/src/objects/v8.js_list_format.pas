@@ -1,6 +1,6 @@
 { v8.js_list_format - Intl.ListFormat: several strings in a row, as a language writes them. After Chromium 150's
   v8/src/objects/js-list-format.cc and StringListFromIterable of v8/src/builtins/iterator.tq. Copyright 2018 the V8
-  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.js_list_format;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}

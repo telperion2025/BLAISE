@@ -1,6 +1,6 @@
 { v8.roots - the values, maps, strings and symbols that are always there, and functions that make simple objects. After
   Chromium 150's v8/src/roots/roots.*, v8/src/heap/factory.*, factory-base.* and setup-heap-internal.cc. Copyright 2012
-  the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.roots;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}

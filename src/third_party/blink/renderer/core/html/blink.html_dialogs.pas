@@ -4,7 +4,7 @@
     of
   forms/html_form_control_element.*. Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2000 Simon Hausmann, 2003-2011
   Apple Inc., 2010-2012 Nokia Corporation, Google Inc. and The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here: what is on top goes from there at once, without waiting for its transitions. }
 unit blink.html_dialogs;

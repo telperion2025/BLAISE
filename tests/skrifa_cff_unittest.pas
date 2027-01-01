@@ -1,6 +1,6 @@
 { skrifa_cff_unittest - tests of skrifa.cff, with three small fonts and what
   FreeType draws for them. Written for BLAISE: skrifa's own tests need fonts that can't be here.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit skrifa_cff_unittest;
 
 {$mode delphi}{$H+}

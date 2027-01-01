@@ -1,7 +1,7 @@
 { file_test - reads the files that BoringSSL keeps its test vectors in. After
   crypto/test/file_test.h and .cc of BoringSSL at the commit in versions.sh.
   Copyright 2015-2016 The OpenSSL Project Authors, Copyright 2015 The BoringSSL
-  Authors; Pascal version copyright (c) 2026 telperion2025. Apache License 2.0,
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. Apache License 2.0,
   see licences/apache-2.0.txt.
 
   A test is a block of lines "Name = value" or "Name: value", with an empty line

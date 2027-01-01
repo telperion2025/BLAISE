@@ -1,7 +1,7 @@
 { blink.style_alignment - align-self, justify-content and their relatives, as layout asks for them. After Chromium
   150's third_party/blink/renderer/core/style/style_self_alignment_data.h, style_content_alignment_data.h, and the
   parts of computed_style.cc and css/resolver/style_builder_converter.cc about them. Copyright 2015 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - The style keeps the CSS values. They are read here.

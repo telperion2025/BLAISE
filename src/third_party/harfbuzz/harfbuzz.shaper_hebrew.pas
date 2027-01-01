@@ -1,7 +1,7 @@
 { harfbuzz.shaper_hebrew - Hebrew: letters with points for fonts that don't
   place the points. After HarfBuzz d639197ed529's src/hb-ot-shaper-hebrew.cc,
   which Chromium 150 has. Copyright 2010-2012 Google, Inc. Pascal version
-  copyright (c) 2026 telperion2025. MIT licence, see licences/harfbuzz.txt. }
+  copyright (c) 2026 Andrew Christison. MIT licence, see licences/harfbuzz.txt. }
 unit harfbuzz.shaper_hebrew;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$pointermath on}

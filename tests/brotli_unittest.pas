@@ -1,7 +1,7 @@
 { brotli_unittest - Chromium has no tests of Brotli itself, only of what uses
   it, so these are not the original's. They have what Brotli as Chromium has it,
   third_party/brotli of 150.0.7871.323 made with a C compiler, says to the same
-  input. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  input. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What was compressed is this project's own README.md and docs/conventions.md, as
   they were when this was written, and in the last stream numbers without

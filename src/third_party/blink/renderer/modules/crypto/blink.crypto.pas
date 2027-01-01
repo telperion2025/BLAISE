@@ -1,6 +1,6 @@
 { blink.crypto - window.crypto: numbers that nobody can guess, and hashes. After Chromium 150's
   third_party/blink/renderer/modules/crypto/: crypto.cc and a part of subtle_crypto.cc. Copyright 2011 Google Inc.,
-  2013 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2013 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: of crypto.subtle there is only digest so far. Everything with keys is not there at all, so
   that a script can see that. }

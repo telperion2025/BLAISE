@@ -1,6 +1,6 @@
 { v8.messages - errors: their objects, their texts, and where they come from. After Chromium 150's
   v8/src/execution/messages.*, v8/src/objects/call-site-info.*, and parts of v8/src/objects/objects.cc and
-  v8/src/objects/script.*. Copyright 2006-2008 the V8 project authors. Pascal version copyright (c) 2026 telperion2025.
+  v8/src/objects/script.*. Copyright 2006-2008 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see licences/v8.txt. }
 unit v8.messages;
 

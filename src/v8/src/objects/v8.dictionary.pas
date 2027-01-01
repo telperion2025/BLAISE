@@ -1,6 +1,6 @@
 { v8.dictionary - hash tables from names or numbers to values and what is known of them. After Chromium 150's
   v8/src/objects/dictionary.*, hash-table.* and property-details.h. Copyright 2012 the V8 project authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   They are arrays: the count, how many were deleted, the number of the next one in the order of adding, something free,
   and then a key, a value and details each. }
 unit v8.dictionary;

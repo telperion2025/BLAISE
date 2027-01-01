@@ -1,6 +1,6 @@
 { blaise.threads - threads on Linux without the C library. Free Pascal leaves them to that library's pthreads there, in
   its unit cthreads, and BLAISE has no such library. This unit asks the kernel itself, and gives Free Pascal what it
-  needs for its own BeginThread, critical sections and events. Written for this port. Copyright (c) 2026 telperion2025.
+  needs for its own BeginThread, critical sections and events. Written for this port. Copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   The kernel has one call for all waiting, futex: sleep as long as a number in memory has this value, and wake up those

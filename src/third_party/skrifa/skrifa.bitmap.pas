@@ -2,7 +2,7 @@
   src/tables/bitmap.rs, cbdt.rs and sbix.rs, which Chromium 150 has, and its Skia's
   src/ports/fontations/src/bitmap.rs.
   Copyright 2022-2025 the Fontations project,
-    Copyright 2023 Google LLC. Pascal version copyright (c) 2026 telperion2025.
+    Copyright 2023 Google LLC. Pascal version copyright (c) 2026 Andrew Christison.
   MIT licence, see licences/fontations.txt; BSD licence for the last, see licences/skia.txt.
 
   What is different here:

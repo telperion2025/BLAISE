@@ -1,6 +1,6 @@
 { icu.locdspnm - names of languages, scripts, countries and calendars in all languages. After locdspnm.cpp and
   locresdata.cpp of ICU 78.3, and getFieldDisplayName of dtptngen.cpp. Copyright (c) 2010 and later Unicode, Inc. and
-  others. Pascal version copyright (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  others. Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here: nothing is made ahead. Names are not changed for the beginning of a sentence, and a
   language comes without extensions, as Intl wants neither. }
 unit icu.locdspnm;

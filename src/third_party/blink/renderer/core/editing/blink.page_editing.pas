@@ -2,7 +2,7 @@
   Chromium 150's third_party/blink/renderer/core/editing/commands/{typing_command,insert_text_command,
   insert_line_break_command,insert_paragraph_separator_command,delete_selection_command,replace_selection_command,
   composite_edit_command}.cc and core/editing/editing_utilities.cc. Copyright (C) 2005-2013 Apple Inc., 2005-2020 Google
-  Inc. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Inc. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   All of it is done on the tree of the document. The place where something is written, the caret, is a node and
     an offset

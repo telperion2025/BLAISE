@@ -1,7 +1,7 @@
 { blink.writable_stream - WritableStream, into which a script puts chunks one after the other, with its controller and
   its writer. After writable_stream.cc, writable_stream_default_controller.cc and writable_stream_default_writer.cc in
   core/streams of Blink, Chromium 150.0.7871.323. Copyright 2019 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   The sink takes one chunk at a time. All others wait in the queue of the controller, each with a promise that its
   writer has. When there is too much in the queue, the writer's promise "ready" is a new one that waits, so that whoever

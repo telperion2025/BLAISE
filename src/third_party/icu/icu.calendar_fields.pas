@@ -1,7 +1,7 @@
 { icu.calendar_fields - what a calendar and a clock show at a point in time: the year with its era, the month, the day,
   the hour and so on, in the numbers that ICU has for them. After calendar.cpp, gregocal.cpp, islamcal.cpp, astro.cpp,
   cecal.cpp, coptccal.cpp, ethpccal.cpp, japancal.cpp, buddhcal.cpp, taiwncal.cpp and erarules.cpp of ICU 78.3.
-  Copyright (c) 1996 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 telperion2025. Unicode
+  Copyright (c) 1996 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 Andrew Christison. Unicode
   licence, see THIRD-PARTY.md.
   What is different here:
   - Fields are only read. Nobody sets one to find out which time that is.

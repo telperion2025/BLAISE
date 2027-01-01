@@ -5,7 +5,7 @@
   element_traversal.h of Blink, Chromium 150.0.7871.323. Copyright (C) 1999
   Lars Knoll, 1999 Antti Koivisto, 2001 Peter Kelly, 2001 Dirk Mueller, 2006
   Samuel Weinig, 2003-2014 Apple Inc., 2008, 2009 Torch Mobile Inc., 2010, 2011
-  Google Inc. and others; Pascal version copyright (c) 2026 telperion2025.
+  Google Inc. and others; Pascal version copyright (c) 2026 Andrew Christison.
   LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:

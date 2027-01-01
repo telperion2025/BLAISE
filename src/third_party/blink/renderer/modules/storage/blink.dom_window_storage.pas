@@ -1,6 +1,6 @@
 { blink.dom_window_storage - localStorage and sessionStorage: texts that a script leaves for later. After
   modules/storage of Blink, Chromium 150.0.7871.323. Copyright 2009, 2012 The Chromium Authors, 2008, 2009 Apple Inc.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE, and licences/blink-apple.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE, and licences/blink-apple.txt.
   What is different here: Chromium keeps localStorage in a data base of its own, LevelDB, and in another process. Here
   the program that shows the pages says where the texts come from and takes them again: see chrome.profile. Without
   that they last as long as the program. }

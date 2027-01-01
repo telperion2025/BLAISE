@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/css/css_property_value_set.* and
   FilterProperties of css/parser/css_parser_impl.cc. (C) 1999-2003 Lars Knoll,
   Copyright (C) 2004-2014 Apple Inc., Copyright (C) 2013 Intel Corporation.
-  Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see
   licences/lgpl-2.txt.
 
   What is different here:

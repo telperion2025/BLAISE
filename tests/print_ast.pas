@@ -2,7 +2,7 @@
     print_ast FILE...
   FILE is a module if its name ends in .mjs. After a line with "# " and the name come the scopes, and then each function
   after a line with "--- AST ---", or else a line with "error", where it is and what it is. Copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. }
+  Andrew Christison. BSD licence, see LICENSE. }
 program print_ast;
 
 {$mode delphi}{$H+}{$scopedenums on}

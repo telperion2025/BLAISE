@@ -2,7 +2,7 @@
   right of it becomes an upright line at its side, so that filling gives the same. After
   src/core/SkEdgeClipper.* and SkLineClipper.* of the Skia that is in Chromium 150.
   Copyright 2009 The Android Open Source Project. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/skia.txt. }
+  Andrew Christison. BSD licence, see licences/skia.txt. }
 unit skia.edge_clipper;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}

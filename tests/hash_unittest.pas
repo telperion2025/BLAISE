@@ -1,6 +1,6 @@
 { hash_unittest - ported from base/hash/hash_unittest.cc, Chromium 150.0.7871.323.
   The names are the original's. Copyright 2014 The Chromium Authors; Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out: FastHash, as nothing needs that yet. Hash(text) is called
   PersistentHash here, like the one for bytes, which is the same. }

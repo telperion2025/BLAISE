@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 # characters.sh - make the table of blink.character again, from the pinned
 # Chromium and the data of its ICU:  tools/characters.sh [--check]
 # With --check it only says whether it is still the same. Needs

@@ -1,6 +1,6 @@
 { v8.regexp_compiler - makes instructions from the tree of a regular expression. In place of Chromium 150's
   v8/src/regexp/regexp-compiler.cc and regexp-compiler-tonode.cc. Copyright 2019 the V8 project authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here: see v8.regexp_bytecodes. Of what the original does to be fast there is this: before trying an
   alternative or another round of a loop the next character is looked at, and characters that cannot begin a match are

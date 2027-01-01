@@ -1,7 +1,7 @@
 { woff2.woff2_dec - makes a plain font file out of one that is packed as WOFF2.
   After third_party/woff2/src/woff2_dec.cc, variable_length.cc and
   table_tags.cc as they are in Chromium 150. Copyright (c) 2013-2017 by the
-  WOFF2 Authors. Pascal version copyright (c) 2026 telperion2025. MIT licence,
+  WOFF2 Authors. Pascal version copyright (c) 2026 Andrew Christison. MIT licence,
   see licences/woff2.txt.
 
   What is different here:

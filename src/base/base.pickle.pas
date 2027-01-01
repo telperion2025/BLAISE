@@ -1,7 +1,7 @@
 { base.pickle - values one behind the other in memory, to be sent to another
   process or written to a file. Ported from base/pickle.h and .cc, Chromium
   150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
     P := TPickle.Create;
     P.WriteInt(5);

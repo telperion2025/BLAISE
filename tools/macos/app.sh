@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 # app.sh - puts the browser for both kinds of Macs into one program that the Finder knows:
 #   ./build.sh macos x86_64 src/chrome/app/blaise.pas; ./build.sh macos aarch64 src/chrome/app/blaise.pas
 #   tools/macos/app.sh [folder]

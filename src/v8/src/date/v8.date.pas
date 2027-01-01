@@ -1,7 +1,7 @@
 { v8.date - from numbers of milliseconds to days, clocks and texts,
   and back. After Chromium 150's v8/src/date/date.cc and
   date.h, and ICUTimezoneCache of v8/src/objects/intl-objects.cc. Copyright 2012 the V8 project authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: how far the clock is ahead is not kept for the next time, since finding it is fast. }
 unit v8.date;
 

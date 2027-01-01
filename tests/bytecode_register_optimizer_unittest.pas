@@ -1,6 +1,6 @@
 { bytecode_register_optimizer_unittest - after Chromium 150's
   v8/test/unittests/interpreter/bytecode-register-optimizer-unittest.cc and bytecode-register-allocator-unittest.cc.
-  Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt. }
 unit bytecode_register_optimizer_unittest;
 

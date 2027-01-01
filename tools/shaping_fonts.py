@@ -3,7 +3,7 @@
 that Chromium's own tests use:  tools/shaping_fonts.py [--check]
 With --check it only says whether they are still the same. It needs
 fonttools 4.69.1 and brotli (pip install). The fonts are packed with gzip.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import base64, gzip, io, sys, textwrap
 from fontTools import subset
 from fontTools.ttLib import TTFont

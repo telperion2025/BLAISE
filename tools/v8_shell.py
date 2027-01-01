@@ -1,6 +1,6 @@
 """v8_shell.py - what the tools share that compare BLAISE with V8 itself: its shell d8, of the version in versions.sh
 and built with V8's own checks, and the scripts of V8's tests. Both are fetched when they are first needed.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import os
 import re
 import subprocess

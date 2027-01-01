@@ -1,6 +1,6 @@
 { blink.dom_geometry - points, rectangles, quads and matrices for scripts. After Chromium 150's
   third_party/blink/renderer/core/geometry/dom_point*.*, dom_rect*.*, dom_quad.* and dom_matrix*.*. Copyright 2014-2016
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is different
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is different
     here:
   - A matrix has the numbers of gfx::Transform and never a shorter form. }
 unit blink.dom_geometry;

@@ -1,7 +1,7 @@
 { blink.inline_item - all that stands in the lines of a block, in one row: pieces of text, beginnings and ends of
   inlines, boxes. After Chromium 150's third_party/blink/renderer/core/layout/inline/inline_item.*,
   inline_items_data.*, inline_node_data.h and inline_item_text_index.h. Copyright 2016 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Nothing for ruby, text in SVG, and upright digits in vertical text yet.

@@ -1,6 +1,6 @@
 { Part of a string that someone else keeps, as third_party/blink/renderer/
   platform/wtf/text/string_view.h has it.
-  Written for BLAISE. Copyright (c) 2026 telperion2025. BSD licence, see
+  Written for BLAISE. Copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   A TStringView has only a pointer: whoever makes one must see to it that the

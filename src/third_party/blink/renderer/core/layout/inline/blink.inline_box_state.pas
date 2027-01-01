@@ -1,7 +1,7 @@
 { blink.inline_box_state - what stands in a line, and the inlines that are open while it is filled: how high they are,
   and how far vertical-align moves them. After Chromium 150's
   third_party/blink/renderer/core/layout/inline/inline_box_state.*, logical_line_item.* and line_utils.*. Copyright
-  2016 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2016 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Items of a line and the data of boxes are objects, so putting them in another order moves only pointers.

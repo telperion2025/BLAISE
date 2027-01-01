@@ -1,7 +1,7 @@
 { blink.svg_text_data - what is known of the letters of a text in an svg, before and after they have their places.
   After Chromium 150's third_party/blink/renderer/core/layout/svg/svg_character_data.h, svg_inline_node_data.h,
   resolved_text_layout_attributes_iterator.h, and the text fragment data in core/layout/inline/fragment_item.h.
-  Copyright 2020-2021 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2020-2021 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - What is not said is not in Has; there it is a number that is none. }

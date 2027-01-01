@@ -3,7 +3,7 @@
   third_party/blink/renderer/platform/text/writing_mode.h and
   writing_direction_mode.*, and platform/geometry/physical_direction.h and
   logical_direction.h. Copyright 2013-2024 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.writing_mode;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}

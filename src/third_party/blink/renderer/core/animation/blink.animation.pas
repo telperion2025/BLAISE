@@ -2,7 +2,7 @@
   moment. After Chromium 150's third_party/blink/renderer/core/animation/: animation.*, keyframe_effect.*,
   keyframe_effect_model.*, document_timeline.*, element_animations.*, effect_stack.* and css/css_animations.*, there the
   part about events. Copyright (C) 2012-2013 Google Inc. All rights reserved. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/chromium.txt.
+  Andrew Christison. BSD licence, see licences/chromium.txt.
 
   All animations are of this kind, whether a style sheet has started them with @keyframes, a change of the style with
   "transition", or a script with element.animate(). https://drafts.csswg.org/web-animations-1/ has the rules.

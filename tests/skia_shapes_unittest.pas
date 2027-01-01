@@ -2,7 +2,7 @@
   gradients of CSS and 300 pictures. Each of their cells has to come out as in Chromium 150's own
   picture of them, to the last bit. The shapes and Chromium's answers come from
   tools/shapes.py.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit skia_shapes_unittest;
 
 {$mode delphi}{$H+}

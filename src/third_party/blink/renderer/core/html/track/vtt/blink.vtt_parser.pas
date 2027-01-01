@@ -1,6 +1,6 @@
 { blink.vtt_parser - reads a WebVTT file. After core/html/track/vtt/vtt_parser.* and buffered_line_reader.* of Blink,
   Chromium 150.0.7871.323. Copyright (C) 2011, 2013 Google Inc., (C) 2013 Cable Television Labs, Inc., 2013 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: all of the file is there at once. Style sheets in it are passed over. }
 unit blink.vtt_parser;
 

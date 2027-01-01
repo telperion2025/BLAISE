@@ -1,6 +1,6 @@
 { blink.grid_track_sizing_algorithm - how wide the columns of a grid are, and how high its rows.
   After Chromium 150's third_party/blink/renderer/core/layout/grid/grid_track_sizing_algorithm.*. Copyright 2025 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A set (tracks with the same definition between the same lines) grows from its base size to its growth limit: first
   by what the items in it need, then by what is left of the grid's size, then the fr tracks, then the auto ones.

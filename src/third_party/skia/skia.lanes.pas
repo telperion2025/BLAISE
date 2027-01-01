@@ -1,7 +1,7 @@
 { skia.lanes - what the steps of the raster pipeline and the blur calculate, for several pixels at once with the vector
   instructions of the processor. After src/opts/SkRasterPipeline_opts.h and
     src/core/SkBlurEngine.cpp of the Skia that is
-  in Chromium 150. Copyright 2018, 2024 Google LLC. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  in Chromium 150. Copyright 2018, 2024 Google LLC. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/skia.txt.
 
   The steps keep one array for each channel, so a register holds the same channel of four pixels. Each loop is here

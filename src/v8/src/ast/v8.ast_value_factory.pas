@@ -1,6 +1,6 @@
 { v8.ast_value_factory - the strings of a script while it is read. Each is there once, so that two are the same if their
   addresses are. After Chromium 150's v8/src/ast/ast-value-factory.*. Copyright 2012 the V8 project authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here:
   - All characters have 16 bits. IsOneByte says whether 8 would do.

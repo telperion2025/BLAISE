@@ -1,5 +1,5 @@
 { net_session_unittest - questions over real connections to a small server that is a part
-  of this program, and which proxy is asked. Copyright (c) 2026 telperion2025. BSD
+  of this program, and which proxy is asked. Copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. The cases of ProxyConfig follow BasicEnvTest in
   net/proxy_resolution/proxy_config_service_linux_unittest.cc and
   proxy_host_matching_rules_unittest.cc, Chromium 150.0.7871.323.

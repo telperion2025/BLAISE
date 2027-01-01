@@ -1,5 +1,5 @@
 { blink.resize_observer - tells scripts when an element has another size. After core/resize_observer of Blink, Chromium
-  150.0.7871.323. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  150.0.7871.323. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
   What is different here: a box in pieces has the size of its first piece. }
 unit blink.resize_observer;

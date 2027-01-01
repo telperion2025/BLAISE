@@ -2,7 +2,7 @@
   base/strings/utf_string_conversions_unittest.cc and
   utf_string_conversion_utils_unittest.cc, Chromium 150.0.7871.323. The names
   are the original's. Copyright 2010 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The original tests most of this through std::wstring; here the same cases go
   through UTF-16, as they do in the original on Windows. The two cases of

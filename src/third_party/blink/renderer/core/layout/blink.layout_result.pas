@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/layout/physical_fragment.h, physical_box_fragment.h, physical_fragment_link.h,
   layout_result.h, oof_positioned_node.h, logical_box_fragment.cc, inline/physical_line_box_fragment.h,
   inline/inline_break_token.h and inline/fragment_item.h. Copyright 2017 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Nothing is packed to save memory, and a box is never in more than one piece, as there are no pages and columns

@@ -2,7 +2,7 @@
   RFC 7692. After net/websockets of
   Chromium 150.0.7871.323: websocket_deflate_stream.*, websocket_deflater.* and
     websocket_inflater.*. Copyright 2013-2025
-  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The bytes of a message are one or more blocks of deflate, without a header. Each message ends as after
   Z_SYNC_FLUSH, but the four bytes 00 00 FF FF that this writes at the end are left out, since they are always the same.

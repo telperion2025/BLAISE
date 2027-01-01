@@ -4,7 +4,7 @@ They include the Public Key Interoperability Test Suite of the NIST:
     tools/cert_tests.py [--check]
 With --check it only says whether they are still the same. The original has the cases in many small files and in C++;
 here they are one packed text, with every certificate in it once.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import base64
 import gzip
 import os

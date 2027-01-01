@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/css/css_syntax_component.h,
   css/css_syntax_definition.*, css/css_syntax_string_parser.* and
   css/css_attr_type.*. Copyright 2015-2025 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. }
 unit blink.css_syntax_definition;
 

@@ -1,6 +1,6 @@
 { blink.layout_style - what layout asks of a style. After core/style/computed_style.h, computed_style.cc and
   computed_style_constants.h of Blink, Chromium 150.0.7871.323. Copyright (C) 2003-2008, 2010, 2011 Apple Inc. and
-  others; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  others; Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - It is a helper of TComputedStyle, which itself only knows the values.

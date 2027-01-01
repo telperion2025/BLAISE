@@ -1,7 +1,7 @@
 { network.url_loader - brings what pages ask for and
   the network together. In place of services/network/url_loader.cc and
   what is around it in Chromium 150. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: there is one process and one thread, so nothing is sent from one to the other. The loop of
   tasks waits for the network when it has nothing else to do, and the fetcher looks after each time whether something

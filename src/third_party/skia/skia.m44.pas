@@ -1,6 +1,6 @@
 { skia.m44 - matrices for places with depth. After include/core/SkM44.h, src/core/SkM44.cpp and
   SkMatrixInvert.cpp of the Skia that is in Chromium 150. Copyright 2020 Google Inc. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt. }
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt. }
 unit skia.m44;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}

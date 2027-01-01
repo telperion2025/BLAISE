@@ -2,7 +2,7 @@
   src/shaders/SkBlendShader.cpp, SkPerlinNoiseShaderImpl.*, src/core/SkKnownRuntimeEffects.cpp,
   src/sksl/sksl_rt_shader.sksl and the stage perlin_noise of src/opts/SkRasterPipeline_opts.h
   of the Skia that is in Chromium 150. Copyright 2013, 2023, 2024 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here: Skia has most of these as programs in a language of its own, SkSL.
   Here they are Pascal, with the same calculations in the same order. }

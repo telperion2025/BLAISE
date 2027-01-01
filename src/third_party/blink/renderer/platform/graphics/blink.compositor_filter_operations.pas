@@ -1,7 +1,7 @@
 { blink.compositor_filter_operations - what a filter does, one after the other. After Chromium 150's
   third_party/blink/renderer/platform/graphics/compositor_filter_operations.*, cc/paint/filter_operation.cc,
   filter_operations.cc and render_surface_filters.cc. Copyright 2012-2014 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - The three classes are one, which lasts as long as those who hold it.

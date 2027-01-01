@@ -1,6 +1,6 @@
 { content.page_messages - what the browser and its page processes say to each other, and how the larger things among
   that are written. In place of Chromium 150's content/common/*.mojom and third_party/blink/public/mojom. Copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE.  A page process shows the pages of one site. It calculates and
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE.  A page process shows the pages of one site. It calculates and
   draws. All else is with the browser: files, the network, cookies, the window, and the parts of the window around the
   page. So most of what a page process says is a question, and the browser looks whether it may ask that: see
   content.child_process_security_policy.  Every frame has a number in these messages, which is the same in all

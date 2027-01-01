@@ -2,7 +2,7 @@
   nothing else. After Chromium 150's
   third_party/blink/renderer/core/css/parser/css_parser_fast_paths.h and .cc.
   Copyright 2014 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Only what must be right is here. Nothing yet reads simple values faster

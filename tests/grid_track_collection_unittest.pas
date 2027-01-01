@@ -1,6 +1,6 @@
 { grid_track_collection_unittest - after Chromium 150's
   third_party/blink/renderer/core/layout/grid/grid_track_collection_test.cc. Copyright 2020 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The original compares each range and each set by itself. Here all of them are compared as one text: a range is
   "first line+number of tracks", with c if it is collapsed and i if it is implicit; a set is "size*number of tracks". }

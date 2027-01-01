@@ -3,7 +3,7 @@
   150.0.7871.323; the names are the original's. Copyright 2014 The Chromium Authors.
   The tests of the session are ours, after what spdy_session_unittest.cc and
   spdy_network_transaction_unittest.cc look at. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. }
+  Andrew Christison. BSD licence, see LICENSE. }
 unit net_spdy_unittest;
 
 {$mode delphi}{$H+}{$pointermath on}

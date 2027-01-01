@@ -1,7 +1,7 @@
 { blink.grid_node - the items of a grid, and what is remembered of them.
   After Chromium 150's third_party/blink/renderer/core/layout/grid/grid_node.*, layout_grid.*,
   subgrid_min_max_sizes_cache.h and part of grid_layout_utils.h. Copyright 2019-2025 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Boxes are not added to or taken from a grid that has been laid out, so nothing has to be forgotten for that. }

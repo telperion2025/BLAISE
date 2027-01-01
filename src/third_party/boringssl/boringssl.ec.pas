@@ -5,7 +5,7 @@
   crypto/fipsmodule/ecdsa/ecdsa.cc.inc and crypto/ecdsa/ecdsa_asn1.cc of BoringSSL
   at the commit in versions.sh. Copyright 2001-2016 The OpenSSL Project Authors,
   Copyright (c) 2002 Oracle and/or its affiliates, Copyright 2015-2018 The BoringSSL
-  Authors; Pascal version copyright (c) 2026 telperion2025. Apache License 2.0, see
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. Apache License 2.0, see
   licences/apache-2.0.txt.
 
   A curve is all points x, y with y^2 = x^3 - 3x + b, modulo a prime p, and one more

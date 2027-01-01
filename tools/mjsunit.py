@@ -5,7 +5,7 @@
 NAME is the beginning of names as in es6/ or array-. --reference runs V8's d8 instead, without its compilers, and keeps
 in FILE which tests pass there: only those count, so that --results needs that file to be there already.
 --results FILE is that file. Tests of WebAssembly, of other threads and of machine code are left out.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import argparse
 import collections
 import concurrent.futures

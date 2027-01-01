@@ -1,7 +1,7 @@
 { net.url_util - what the network wants to know of addresses and hosts.
   Ported from parts of net/base/url_util.h and .cc, Chromium 150.0.7871.323.
   Copyright 2013 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: only what the port has a use for so far is there. }
 unit net.url_util;

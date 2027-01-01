@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/css/css_font_face_src_value.* and
   css_unicode_range_value.* (C) 2007-2021 Apple Inc., (C) 2008 Apple Inc.,
   Copyright 2014-2025 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence and LGPL 2 or later, see LICENSE, licences/blink-
+  Andrew Christison. BSD licence and LGPL 2 or later, see LICENSE, licences/blink-
   apple.txt and licences/lgpl-2.txt.
 
   What is different here:

@@ -1,7 +1,7 @@
 { content.web_contents - what a tab of the browser shows: one page after the other, each in the process of its site. In
   place of Chromium 150's content/browser/web_contents/web_contents_impl.*, renderer_host/navigation_controller_impl.*
   and renderer_host/render_frame_host_manager.*. Copyright 2012-2025 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   The history of a tab is cut into pieces. Each is a TPagePlace, and as long as somebody stays on the same site there is
   only one. The process knows the entries within its piece, and goes back and forward there without asking. From one

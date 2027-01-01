@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/paint/box_border_painter.h, box_border_painter.cc and contoured_border_geometry.cc,
   third_party/blink/renderer/core/style/border_edge.h and border_edge.cc, and
   third_party/blink/renderer/platform/graphics/styled_stroke_data.cc. Copyright 2009 Apple Inc. and 2013-2025 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Corners are round, as corner-shape and border-shape are not here yet, and with that a box inside of a border needs

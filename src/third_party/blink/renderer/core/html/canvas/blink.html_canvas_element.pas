@@ -1,7 +1,7 @@
 { blink.html_canvas_element - the element that scripts draw on. After core/html/canvas/html_canvas_element.*,
   modules/canvas/htmlcanvas/html_canvas_element_module.* and their .idl files of Blink, Chromium 150.0.7871.323.
   Copyright (C) 2004, 2006, 2007 Apple Inc., 2007 Alp Toker, 2010 Torch Mobile (Beijing) Co. Ltd. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/blink-apple.txt.
   What is different here: captureStream is not there. Instead of WebP one gets PNG. }
 unit blink.html_canvas_element;
 

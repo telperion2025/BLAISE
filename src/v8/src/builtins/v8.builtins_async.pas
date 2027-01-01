@@ -1,7 +1,7 @@
 { v8.builtins_async - what asynchronous functions and generators do when they wait, and Array.fromAsync. After Chromium
   150's v8/src/builtins/builtins-async-gen.cc, builtins-async-function-gen.cc, builtins-async-generator-gen.cc,
   builtins-async-iterator-gen.cc, array-from-async.tq and iterator.tq. Copyright 2016 the V8 project authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: V8 makes two functions for each promise that is waited for. See v8.promise. }
 unit v8.builtins_async;
 

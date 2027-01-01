@@ -1,5 +1,5 @@
 { v8.sha_256 - the sums by which scripts are known. After Chromium 150's v8/src/utils/sha-256.*. Copyright 2013 the
-  Android Open Source Project. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  Android Open Source Project. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit v8.sha_256;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}

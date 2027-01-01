@@ -2,7 +2,7 @@
   150's
   third_party/blink/renderer/core/css/properties/longhands/longhands_custom.cc
   and css/properties/css_parsing_utils.cc. Copyright 2016-2024 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here:

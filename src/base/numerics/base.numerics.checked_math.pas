@@ -1,7 +1,7 @@
 { base.numerics.checked_math - numbers that know whether everything that was
   calculated with them has fitted. Ported from base/numerics/checked_math.h and
   its _impl.h, Chromium 150.0.7871.323. Copyright 2017 The Chromium Authors;
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - A result has the kind of the checked number that it comes from, also if the

@@ -1,6 +1,6 @@
 { table_layout_utils_unittest - tests of blink.table_layout_utils and blink.table_borders. After Chromium 150's
   third_party/blink/renderer/core/layout/table/table_layout_utils_test.cc and layout_table_test.cc. Copyright 2013-2020
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out are OverflowViaOutline, OverflowWithCollapsedBorders and VisualOverflowCleared, which are about what is
   drawn outside of a table. Whole tables are compared with Chromium by tools/layout.py. }

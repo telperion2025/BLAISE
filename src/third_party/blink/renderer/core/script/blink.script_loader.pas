@@ -2,7 +2,7 @@
   third_party/blink/renderer/core/script/script_loader.*, script_runner.*, html_parser_script_runner.*,
   core/html/html_script_element.* and core/svg/svg_script_element.*. Copyright 1999-2009 Lars Knoll, Antti Koivisto,
   Dirk Mueller, Apple Inc., Nikolas Zimmermann, 2010 Google Inc., The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here: no speculation rules, no integrity, no Content Security Policy. Scripts do not wait for style
   sheets, as those are there at once. }

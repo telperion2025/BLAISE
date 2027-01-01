@@ -5,7 +5,7 @@
   (FilterQualityToSkSamplingOptions), paint_shader.cc (CreateDecodedImage),
   cc/tiles/mipmap_util.cc, software_image_decode_cache.cc, cc/raster/task_graph_work_queue.cc and
   software_image_decode_cache_utils.cc. Copyright 2015-2017 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - each picture keeps the smaller versions it was drawn with, for as long as it lives;

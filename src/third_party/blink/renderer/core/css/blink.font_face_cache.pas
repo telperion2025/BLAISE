@@ -1,7 +1,7 @@
 { blink.font_face_cache - the fonts of all @font-face rules, by family, and which
   of them is best for a text. After Chromium 150's third_party/blink/renderer/
   core/css/font_face_cache.*. Copyright (C) 2007, 2008 Apple Inc., 2013 Google
-  Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/blink-apple.txt and LICENSE.
 
   What is different here:

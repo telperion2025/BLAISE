@@ -1,6 +1,6 @@
 { blaise.processes - starts page processes on GIOCONDA, and takes away what rights it can. There is one unit of this
   name for each system.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   GIOCONDA has users, folders that a process can be locked into, and limits. A program that an ordinary person has
   started can become no other user and lock itself in nowhere, as only the superuser may do that. The limits are for

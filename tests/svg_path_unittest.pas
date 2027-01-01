@@ -1,5 +1,5 @@
 { svg_path_unittest - after Chromium 150's third_party/blink/renderer/core/svg/svg_path_parser_test.cc. Copyright 2015
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. The tests of arcs,
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. The tests of arcs,
   points and markers are written for BLAISE. }
 unit svg_path_unittest;
 

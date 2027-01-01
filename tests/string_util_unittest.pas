@@ -1,7 +1,7 @@
 { string_util_unittest - ported from base/strings/string_util_unittest.cc,
   Chromium 150.0.7871.323. The names are the original's.
   Copyright 2011 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   Not ported, because what they test is not (see base.strings.string_util):
   as_wcstr, as_u16cstr, LcpyTest, WprintfFormatPortabilityTest, WriteInto and

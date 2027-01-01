@@ -4,7 +4,7 @@
   FocusController::AdvanceFocus of core/page/, the ways of core/html/forms/ *_input_type*.cc, html_button_element.cc and
   html_form_element.cc (SubmitImplicitly), and core/events/keyboard_event.*. Copyright (C) 1999 Lars Knoll, 1999 Antti
   Koivisto, 2004-2011 Apple Inc., 2010 Google Inc., the Chromium Authors and others. Pascal version copyright (c) 2026
-  telperion2025. BSD and LGPL 2 or later licences, see licences/chromium.txt and licences/lgpl-2.txt.
+  Andrew Christison. BSD and LGPL 2 or later licences, see licences/chromium.txt and licences/lgpl-2.txt.
   What is different here:
   - Text goes into a field at once, without commands. Fields for dates are in blink.date_time_edit.
   - There are no input methods and no access keys. }

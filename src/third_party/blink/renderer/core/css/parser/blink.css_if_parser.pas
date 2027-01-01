@@ -2,7 +2,7 @@
   media(print). After Chromium 150's
   third_party/blink/renderer/core/css/parser/css_if_parser.* and
   css/if_condition.*. Copyright 2024-2025 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - navigation() is not there: it is off in Chromium 150. }

@@ -1,7 +1,7 @@
 { v8.promise - what happens to promises, and the list of what is to be done later. After Chromium 150's
   v8/src/builtins/promise-abstract-operations.tq, promise-resolve.tq, promise-reaction-job.tq, promise-jobs.tq and
   v8/src/execution/microtask-queue.cc. Copyright 2019 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: code of the engine that waits for a promise does not make functions for it. It has a number,
   which RegisterReaction gives. }
 unit v8.promise;

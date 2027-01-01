@@ -1,6 +1,6 @@
 { v8.globals - kinds of variables, scopes and functions. After Chromium 150's v8/src/common/globals.h,
   v8/src/objects/function-kind.h, function-syntax-kind.h, include/v8-callbacks.h. Copyright 2012 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: only what is needed so far is there. }
 unit v8.globals;
 

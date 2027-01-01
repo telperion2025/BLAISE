@@ -3,7 +3,7 @@
   number_patternmodifier.cpp, number_modifiers.cpp, number_affixutils.cpp, number_compact.cpp, number_grouping.cpp,
   number_rounding.cpp, number_scientific.cpp, number_longnames.cpp, numrange_impl.cpp, formatted_string_builder.cpp,
   formattedval_sbimpl.cpp, dcfmtsym.cpp and ucurr.cpp of ICU 78.3. Copyright (c) 1996 and later Unicode, Inc. and
-  others. Pascal version copyright (c) 2026 telperion2025. Unicode licence, see THIRD-PARTY.md.
+  others. Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see THIRD-PARTY.md.
   What is different here:
   - It has the options that Intl.NumberFormat has, and no others.
   - The chain of small objects that each change one thing is one procedure, Prepare. }

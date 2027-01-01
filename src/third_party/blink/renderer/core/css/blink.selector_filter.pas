@@ -1,7 +1,7 @@
 { blink.selector_filter - says quickly that a rule cannot match an element,
   because nothing around the element has a name
   that the rule wants there. After Chromium 150's third_party/blink/renderer/core/css/selector_filter.*. Copyright (C)
-  1999 Lars Knoll, 2004-2011 Apple Inc., 2010, 2011 Google Inc. Pascal version copyright (c) 2026 telperion2025. LGPL 2
+  1999 Lars Knoll, 2004-2011 Apple Inc., 2010, 2011 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2
   or later, see licences/lgpl-2.txt.
 
   How it works: the names of all elements around the one that is looked at are in a Bloom filter,

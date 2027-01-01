@@ -1,6 +1,6 @@
 { platform_unittest - does the system give what blaise.platform promises, and
   the compiler what it should?
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit platform_unittest;
 
 {$mode delphi}{$H+}{$modeswitch nestedprocvars}

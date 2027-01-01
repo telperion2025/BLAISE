@@ -1,6 +1,6 @@
 { v8.bytecodes - the bytecodes that scripts are compiled to, their operands, and registers. After Chromium 150's
   v8/src/interpreter/bytecodes.*, bytecode-operands.h, bytecode-register.*, bytecode-flags-and-tokens.*. Copyright 2015
-  the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: a register is a number, below 0 for parameters. An operand is written as V8 writes it for an
   Intel processor of 64 bits, wherever this runs, so that bytecode can be compared. }
 unit v8.bytecodes;

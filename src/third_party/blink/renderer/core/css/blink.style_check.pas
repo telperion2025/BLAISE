@@ -1,6 +1,6 @@
 { blink.style_check - compares the styles that were worked out only for a part of a page with those that all rules give,
   and the layout for which boxes were kept from before with one that is made of new boxes.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Only for tests: with BLAISE_CHECK_STYLES set, blink.page_layout does both after each change and writes down where they
   differ. If blink.style_engine is right about what a change can reach, nothing is ever written.

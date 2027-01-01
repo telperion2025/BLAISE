@@ -1,7 +1,7 @@
 { v8.macro_assembler_arm64 - the operations of v8.macro_assembler as instructions of 64-bit ARM processors. After
   Chromium 150's v8/src/codegen/arm64/assembler-arm64.* and macro-assembler-arm64.*, and
   v8/src/builtins/arm64/builtins-arm64.cc. Copyright 2013 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt. }
+  Andrew Christison. BSD licence, see licences/v8.txt. }
 
 const
   { x16 and x17 belong to this file: for numbers and addresses that do not fit into an instruction }

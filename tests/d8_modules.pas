@@ -1,5 +1,5 @@
 { d8_modules - how V8's shell finds modules: in files, or in data: URLs. After Chromium 150's v8/src/d8/d8.cc. Copyright
-  2012 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  2012 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt. }
 unit d8_modules;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}

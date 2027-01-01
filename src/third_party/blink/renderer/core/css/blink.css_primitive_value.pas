@@ -5,7 +5,7 @@
   css_math_expression_node.h, .cc and css_math_operator.h, .cc.
   (C) 1999-2003 Lars Knoll, (C) 2004-2012 Apple Inc., Copyright (C) 2011, 2012
   Google Inc., Copyright 2018, 2020 The Chromium Authors. Pascal version copyright
-  (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt, and BSD licence,
+  (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt, and BSD licence,
   see LICENSE.
 
   What is different here:

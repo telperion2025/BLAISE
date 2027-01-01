@@ -3,7 +3,7 @@
   crypto/fipsmodule/bn/generic.cc.inc, montgomery.cc.inc, montgomery_inv.cc.inc,
   bytes.cc.inc and add.cc.inc of BoringSSL at the commit in versions.sh.
   Copyright 1995-2016 The OpenSSL Project Authors, Copyright 2014-2017 The
-  BoringSSL Authors; Pascal version copyright (c) 2026 telperion2025. Apache
+  BoringSSL Authors; Pascal version copyright (c) 2026 Andrew Christison. Apache
   License 2.0, see licences/apache-2.0.txt.
 
   A number is a row of words, the lowest first, whose length the caller knows.

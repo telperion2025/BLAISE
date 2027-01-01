@@ -1,5 +1,5 @@
 { v8.source_text_module_unittest - tests of modules. After Chromium 150's v8/test/unittests/objects/modules-unittest.cc.
-  Copyright 2011 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2011 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt.
   What is different here: the microtasks are run by hand. What is about the phase source, about scripts that are
   stopped, and about import(), which tests/d8_modules.pas does, is left out. }

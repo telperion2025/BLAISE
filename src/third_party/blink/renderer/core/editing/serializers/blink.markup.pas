@@ -1,6 +1,6 @@
 { blink.markup - a tree as text, in HTML or in XML. After core/editing/serializers/markup_accumulator.* and
   markup_formatter.* of Blink, Chromium 150.0.7871.323. Copyright (C) 2004-2012 Apple Inc., 2009, 2010 Google Inc. BSD
-  licence, see licences/blink-apple.txt. Pascal version copyright (c) 2026 telperion2025. }
+  licence, see licences/blink-apple.txt. Pascal version copyright (c) 2026 Andrew Christison. }
 unit blink.markup;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

@@ -3,7 +3,7 @@
 OpenType's lists, and its machines for syllables, from the HarfBuzz that the
 pinned Chromium has:  tools/harfbuzz.py [--check]
 With --check it only says whether they are still the same.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import os, re, subprocess, sys
 
 from generate import ROOT, finish, listing, write

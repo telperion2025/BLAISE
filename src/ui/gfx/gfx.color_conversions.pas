@@ -1,6 +1,6 @@
 { gfx.color_conversions - colours from one way of writing them to another. After
   Chromium 150's ui/gfx/color_conversions.h and .cc. Copyright 2022 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   LICENSE.
 
   What is different here:

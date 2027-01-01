@@ -1,6 +1,6 @@
 { blink.inline_layout_algorithm - one line: finds a place for it beside floats, fills it, and puts all in it where it
   belongs. After Chromium 150's third_party/blink/renderer/core/layout/inline/inline_layout_algorithm.* and
-  line_box_fragment_builder.*. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  line_box_fragment_builder.*. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is different here:

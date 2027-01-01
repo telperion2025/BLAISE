@@ -1,7 +1,7 @@
 { blink.box_painter - the background of a box and its shadows. After Chromium 150's
   third_party/blink/renderer/core/paint/box_painter_base.cc, box_decoration_data.cc, rounded_inner_rect_clipper.cc and
   the decorations of box_fragment_painter.cc.
-  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is
   different here:
   - A background that moves with the content of its box (background-attachment: local) lies as if nothing were scrolled,
     in the box itself.

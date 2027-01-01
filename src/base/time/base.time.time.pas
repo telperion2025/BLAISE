@@ -1,7 +1,7 @@
 { base.time.time - times, and the time between them. Ported from
   base/time/time.h and .cc, time_exploded_posix.cc, time_conversion_posix.cc
   and time_now_posix.cc, Chromium 150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
     TTimeDelta     how long something takes
     TTime          the time of day. Somebody may set the clock

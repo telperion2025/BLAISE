@@ -6,7 +6,7 @@
 built-ins/Array/. Most tests run twice, the second time as strict code: then "strict " is before their names.
 --reference runs V8's d8 instead, without its compilers and with the features that are on in Chromium, and keeps in FILE
 what passes there. Only those count after that, with --results FILE.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE."""
 import argparse
 import collections
 import concurrent.futures

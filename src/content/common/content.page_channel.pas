@@ -1,5 +1,5 @@
 { content.page_channel - messages between the browser and a page process. In place of Chromium 150's mojo and
-  content/common. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  content/common. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A message is a kind, which is a number, and values one after the other, as base.pickle writes them. The channel under
   it only knows bytes, so in front of each message is its length.

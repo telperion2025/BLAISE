@@ -1,5 +1,5 @@
 { image_decoder_unittest - the sizes of pictures, and their pixels.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit image_decoder_unittest;
 
 {$mode delphi}{$H+}

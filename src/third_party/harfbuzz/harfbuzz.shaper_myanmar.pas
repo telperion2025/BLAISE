@@ -1,7 +1,7 @@
 { harfbuzz.shaper_myanmar - Burmese: puts the parts of a syllable in the order
   that fonts expect. After HarfBuzz d639197ed529's src/hb-ot-shaper-
   myanmar.cc, which Chromium 150 has. Copyright 2011-2013 Google, Inc. Pascal
-  version copyright (c) 2026 telperion2025. MIT licence, see
+  version copyright (c) 2026 Andrew Christison. MIT licence, see
   licences/harfbuzz.txt. }
 unit harfbuzz.shaper_myanmar;
 

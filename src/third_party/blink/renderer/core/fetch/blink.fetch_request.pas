@@ -1,6 +1,6 @@
 { blink.fetch_request - Request: what is asked for, and how. After core/fetch/request.cc, fetch_request_data.cc and
   request.idl of Blink, Chromium 150.0.7871.323. Copyright 2014 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
   What is different here: cache, integrity, keepalive and priority are kept, but nobody looks at them. }
 unit blink.fetch_request;
 

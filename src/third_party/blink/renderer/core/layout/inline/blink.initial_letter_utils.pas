@@ -1,6 +1,6 @@
 { blink.initial_letter_utils - initial-letter: the first letter of a paragraph over several lines. After Chromium
   150's third_party/blink/renderer/core/layout/inline/initial_letter_utils.*. Copyright 2022 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.initial_letter_utils;
 {$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}

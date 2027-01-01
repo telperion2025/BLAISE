@@ -1,7 +1,7 @@
 { blink.ua_counter_style_map - the kinds of numbering that the browser knows by
   itself. After Chromium 150's
   third_party/blink/renderer/core/css/ua_counter_style_map.cc. Copyright 2020
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. }
 unit blink.ua_counter_style_map;
 

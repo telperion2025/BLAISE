@@ -2,7 +2,7 @@
   their prototypes, and the way that a call takes from there into Pascal and back. After bindings/core/v8/ of Blink,
   Chromium 150.0.7871.323: v8_binding_for_core.*, idl_types.h, native_value_traits_impl.h, v8_interface_*,
     script_state.*
-  and what bind_gen writes. Copyright 2009-2025 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025.
+  and what bind_gen writes. Copyright 2009-2025 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see LICENSE.
 
   What is different here:

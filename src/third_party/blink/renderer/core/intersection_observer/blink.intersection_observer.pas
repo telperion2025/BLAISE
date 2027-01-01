@@ -1,7 +1,7 @@
 { blink.intersection_observer - tells scripts when an element comes into sight. Also what waits until it nearly does,
   such as pictures with loading=lazy. After core/intersection_observer of Blink, Chromium 150.0.7871.323, and
   core/html/media/lazy_load_media_observer.cc. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
   What is different here: all is measured again in every frame, for as long as something is observed. Whether something
   else covers an element is not looked at. Of what is turned only the box around it counts. }
 unit blink.intersection_observer;

@@ -2,7 +2,7 @@
   150.0.7871.323: websocket_frame_test.cc, websocket_frame_parser_test.cc, websocket_extension_parser_test.cc,
   websocket_deflate_parameters_test.cc, websocket_deflate_stream_test.cc, websocket_handshake_challenge_test.cc and
   websocket_channel_test.cc. Copyright 2012-2025 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. }
+  Andrew Christison. BSD licence, see LICENSE. }
 unit net_websockets_unittest;
 
 {$mode delphi}{$H+}

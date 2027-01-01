@@ -1,6 +1,6 @@
 { v8.dtoa - all digits of a number, and what toFixed, toExponential and toPrecision make of them. After Chromium 150's
   v8/src/numbers/conversions.cc, v8/src/base/numbers/bignum-dtoa.cc and fixed-dtoa.cc. Copyright 2011 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: there is one way for all of it, which works with all the digits that the number has. }
 unit v8.dtoa;
 

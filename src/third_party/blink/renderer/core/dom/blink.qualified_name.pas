@@ -1,7 +1,7 @@
 { blink.qualified_name - the names of elements and attributes, with their
   namespaces. Ported from core/dom/qualified_name.h, .cc and the *_names files
   that Blink's build makes, Chromium 150.0.7871.323. Copyright (C) 2005, 2006,
-  2009 Apple Inc.; Pascal version copyright (c) 2026 telperion2025. GNU LGPL 2
+  2009 Apple Inc.; Pascal version copyright (c) 2026 Andrew Christison. GNU LGPL 2
   or later, see licences/lgpl-2.txt.
 
   What is different here:

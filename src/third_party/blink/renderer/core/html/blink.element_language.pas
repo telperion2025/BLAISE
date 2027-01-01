@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/dom/element.* (ComputeInheritedLanguage,
   ResolveAutoDirectionality) and core/html/html_element.*. (C) 1999-2001 Lars
   Knoll, Antti Koivisto and Dirk Mueller, (C) 2004-2014 Apple Inc., (C) 2007
-  David Smith. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or
+  David Smith. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or
   later, see licences/lgpl-2.txt.
 
   What is different here:

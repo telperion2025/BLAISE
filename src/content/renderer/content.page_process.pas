@@ -1,6 +1,6 @@
 { content.page_process - what a page process does from its beginning to its end. In place of Chromium 150's
   content/renderer/renderer_main.*, render_thread_impl.* and render_frame_impl.*. Copyright 2012-2025 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.  It is this same program,
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.  It is this same program,
   started once more with the word --page behind it. It has Blink and V8 in it, reads and draws the pages of one site,
   and runs their scripts. Whatever a page brings with it is only ever looked at in here.  At first it is a program
   like others: it reads which fonts there are, what time it is here, and how much memory the computer has. Then it

@@ -1,7 +1,7 @@
 { base.strings.utf_string_conversions - ported from
   base/strings/utf_string_conversions.h and .cc, Chromium 150.0.7871.323.
   Copyright 2011 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: no conversions from and to std::wstring, which
   Pascal does not have. }

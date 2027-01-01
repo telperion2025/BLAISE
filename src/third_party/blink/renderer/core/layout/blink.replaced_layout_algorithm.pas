@@ -1,6 +1,6 @@
 { blink.replaced_layout_algorithm - layout of images and the like. After Chromium 150's
   third_party/blink/renderer/core/layout/replaced_layout_algorithm.*. Copyright 2019 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.replaced_layout_algorithm;
 {$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 

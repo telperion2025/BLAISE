@@ -3,7 +3,7 @@
   computed_style_constants.h. Copyright (C) 2000 Lars Knoll, 2003-2009 Apple
   Inc. All rights reserved. Copyright (C) 2006 Graham Dennis, 2009 Torch Mobile
   Inc. LGPL 2 or later, see licences/lgpl-2.txt. Pascal version copyright (c)
-  2026 telperion2025. }
+  2026 Andrew Christison. }
 unit blink.computed_style_constants;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

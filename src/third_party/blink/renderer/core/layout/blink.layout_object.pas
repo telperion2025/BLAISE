@@ -4,7 +4,7 @@
   layout_br.*, layout_word_break.*, layout_counter.*, layout_quote.*, flex/, forms/, grid/, list/ and table/ of Blink,
   Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2000 Dirk Mueller, 2000 Simon Hausmann,
   2003-2013 Apple Inc., 2006 Andrew Wellington, 2009 Google Inc. and others; Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - All these classes know each other, which in Pascal takes one unit. What a layout makes of them, and how, is in

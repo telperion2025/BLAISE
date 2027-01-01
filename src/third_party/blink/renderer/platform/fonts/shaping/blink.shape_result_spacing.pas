@@ -2,7 +2,7 @@
   text-align: justify put between letters. After Chromium 150's third_party/
   blink/renderer/platform/fonts/shaping/shape_result_spacing.cc and .h.
   Copyright 2016 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - TextRunLayoutUnit and InlineLayoutUnit, which have 16 bits after the point,

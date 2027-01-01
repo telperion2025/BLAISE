@@ -5,7 +5,7 @@
   --noasync-stack-traces mean what they do there; other options are read and mean nothing. If a script throws and
   nobody catches it, that is written, and the program ends with 1. Files whose name ends with .mjs, or that --module
   stands before, are modules; those after --json have a value in each line.
-  Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt. }
 program d8;
 

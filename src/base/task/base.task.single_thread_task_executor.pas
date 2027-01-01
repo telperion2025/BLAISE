@@ -2,7 +2,7 @@
   and what does its work. Its interface is that of
   base/task/single_thread_task_executor.h, Chromium 150.0.7871.323, and the
   order of the tasks that of base/task/sequence_manager. Copyright 2018 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   A program makes one at its beginning, and frees it at its end:

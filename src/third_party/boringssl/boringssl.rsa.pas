@@ -2,7 +2,7 @@
   crypto/fipsmodule/rsa/rsa_impl.cc.inc, rsa.cc.inc and padding.cc.inc of
   BoringSSL at the commit in versions.sh. Copyright 1995-2016 The OpenSSL Project
   Authors, Copyright 2005-2016 The OpenSSL Project Authors; Pascal version
-  copyright (c) 2026 telperion2025. Apache License 2.0, see
+  copyright (c) 2026 Andrew Christison. Apache License 2.0, see
   licences/apache-2.0.txt.
 
   A public key is a number n, the product of two primes that only the owner knows,

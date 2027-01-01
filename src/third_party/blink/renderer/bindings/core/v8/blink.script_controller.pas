@@ -2,7 +2,7 @@
   third_party/blink/renderer/bindings/core/v8/script_controller.*, v8_script_runner.*, v8_initializer.*,
   js_event_handler_for_content_attribute.*, rejected_promises.* and core/execution_context/execution_context.*.
   Copyright 2008-2011 Google Inc., Apple Inc., 2014 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: scripts are compiled at once, and nothing is kept of that for the next time. }
 unit blink.script_controller;

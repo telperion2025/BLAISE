@@ -1,7 +1,7 @@
 { skia.raster_pipeline - colours mixed step by step, many pixels at a time. After
   src/core/SkRasterPipeline.h, .cpp, SkRasterPipelineOpList.h and
   SkRasterPipelineOpContexts.h of the Skia that is in Chromium 150. Copyright 2016
-  Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/skia.txt.
 
   A pipeline is a list of steps. Each step works on a few pixels next to each other, whose

@@ -3,7 +3,7 @@
   custom_font_data.h, shaping/harfbuzz_face.cc, shaping/harfbuzz_font_data.h, shaping/variation_selector_mode.cc,
   skia/skia_text_metrics.cc, opentype/open_type_vertical_data.cc, opentype/open_type_baseline_metrics.cc and
   opentype/color_table_lookup.cc. Copyright (C) 2005, 2008, 2010 Apple Inc., 2006 Alexey Proskuryakov, 2006-2013
-  Google Inc., 2011-2025 The Chromium Authors, 2012 Koji Ishii; Pascal version copyright (c) 2026 telperion2025. BSD
+  Google Inc., 2011-2025 The Chromium Authors, 2012 Koji Ishii; Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

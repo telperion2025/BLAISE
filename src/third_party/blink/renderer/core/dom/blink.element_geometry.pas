@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/: dom/element.cc, html/html_element.cc, dom/tree_scope.cc, frame/local_dom_window.cc,
   frame/dom_visual_viewport.cc, css/media_query_list.*, css/dom_window_css.cc, layout/layout_box_model_object.cc and
   scroll/scroll_into_view_util.cc. Copyright 1999-2012 Lars Knoll, Antti Koivisto, Dirk Mueller, Apple Inc. and
-  others; The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  others; The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see
   licences/lgpl-2.txt. What is different here:
   - There is no window in the window that can be moved with two fingers. }
 unit blink.element_geometry;

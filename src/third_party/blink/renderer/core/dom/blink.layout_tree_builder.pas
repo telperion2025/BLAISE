@@ -4,7 +4,7 @@
   core/style/content_data.* and parts of core/css/resolver/style_resolver.cc and html/html_html_element.cc of Blink,
   Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2001 Peter Kelly, 2001 Dirk Mueller,
   2003-2011 Apple Inc., 2007 David Smith, 2007 Eric Seidel, 2008, 2009 Torch Mobile Inc., 2013, 2014 Google Inc.
-  and others; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  and others; Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - The whole tree is made at once, from the first element to the last. After a change, though, boxes are taken over

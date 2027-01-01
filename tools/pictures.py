@@ -11,7 +11,7 @@ PROGRAM is tests/live_picture.pas.
 -v also names the pages that are the same. --least leaves out differences in
 colour that are smaller than N of 255. --save writes for each page that
 differs one picture: Chromium's, ours, and in black where they differ.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """
 import argparse, struct, sys, tempfile, zlib
 from concurrent.futures import ProcessPoolExecutor

@@ -1,7 +1,7 @@
 { v8.runtime_functions - what bytecode calls by the number of a function. After Chromium 150's
   v8/src/runtime/runtime.cc, runtime-internal.cc, runtime-object.cc, runtime-compiler.cc (eval) and
     runtime-generator.cc. Copyright 2012 the V8
-  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: promises, modules and what using declares add theirs to the table themselves. }
 unit v8.runtime_functions;
 

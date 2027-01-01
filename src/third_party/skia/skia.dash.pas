@@ -1,7 +1,7 @@
 { skia.dash - lines with gaps. After include/effects/SkDashPathEffect.h, src/utils/SkDashPath.cpp
   and src/effects/SkDashPathEffect.cpp of the Skia that is in Chromium 150. Copyright 2006 The
   Android Open Source Project; 2014 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/skia.txt. }
+  Andrew Christison. BSD licence, see licences/skia.txt. }
 unit skia.dash;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}{$excessprecision off}{$pointermath on}

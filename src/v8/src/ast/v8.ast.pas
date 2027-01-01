@@ -1,6 +1,6 @@
 { v8.ast - the syntax tree of a script, its variables, and the scopes in which they are. After Chromium 150's
   v8/src/ast/ast.*, variables.*, scopes.*. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here:
   - The three are one unit, as each needs the others. What scopes do is in v8.scopes.inc.

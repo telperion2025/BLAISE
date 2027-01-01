@@ -2,7 +2,7 @@
   one before. After include/core/SkImage.h, SkSamplingOptions.h, src/image/SkImage_Raster.cpp,
   src/core/SkMipmap.cpp, SkMipmapHQDownSampler.cpp, SkMipmapAccessor.cpp and
   SkSamplingPriv.h of the Skia that is in Chromium 150. Copyright 2012, 2013, 2017, 2020
-  Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/skia.txt.
 
   What is different here:

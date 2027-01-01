@@ -1,7 +1,7 @@
 { blink.names - what can be the name of an element, of an attribute or of a document type. After core/dom/document.cc
   and core/html/custom/custom_element.* of Blink, Chromium 150.0.7871.323. Copyright (C) 1999-2001 Lars Knoll, Antti
   Koivisto and Dirk Mueller, 2004-2012 Apple Inc., 2016 The Chromium Authors and others. Pascal version copyright (c)
-  2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
+  2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.names;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

@@ -1,6 +1,6 @@
 { blink.pipe_to_engine - takes all chunks from one stream and puts them into another: pipeTo and pipeThrough. After
   core/streams/pipe_to_engine.cc and pipe_options.cc of Blink, Chromium 150.0.7871.323. Copyright 2019 and 2020 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   The engine has a reader and a writer. It reads whenever the other stream has room. When one of the streams ends or
   breaks, the other one is told ("shutdown"), but only after all chunks that were read have been written. }

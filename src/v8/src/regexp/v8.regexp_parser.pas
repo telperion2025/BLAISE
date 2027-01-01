@@ -1,5 +1,5 @@
 { v8.regexp_parser - reads a regular expression. After Chromium 150's v8/src/regexp/regexp-parser.cc. Copyright 2016 the
-  V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
 
   What is different here: classes with v are computed at once (see v8.regexp_ast), and behind a group with flags of its
   own the ones from before hold again. In the original they do so only for some things: (?i:a)[b] with v matches "aB"

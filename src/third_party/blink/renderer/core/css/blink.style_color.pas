@@ -3,7 +3,7 @@
   core/dom/text_link_colors.*, the colours of core/layout/layout_theme.cc and of
   core/css/resolver/style_builder_converter.cc. Copyright 2013, 2014 The
   Chromium Authors, (C) 2005, 2006, 2007, 2008 Apple Inc. Pascal version
-  copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - A colour that is not known yet, because currentcolor is somewhere in it,

@@ -1,6 +1,6 @@
 { affine_transform_unittest - after Chromium 150's
   third_party/blink/renderer/platform/transforms/affine_transform_test.cc. Copyright 2023 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. ToString is left out, as there is no such
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. ToString is left out, as there is no such
   function. The tests of transform lists and of preserveAspectRatio are written for BLAISE. }
 unit affine_transform_unittest;
 

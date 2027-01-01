@@ -1,7 +1,7 @@
 { superfasthash - a number for a text, quickly. Ported from
   base/third_party/superfasthash/superfasthash.c, Chromium 150.0.7871.323.
   Copyright (c) 2010, Paul Hsieh. All rights reserved. Pascal version
-  copyright (c) 2026 telperion2025. Paul Hsieh's old BSD licence, see
+  copyright (c) 2026 Andrew Christison. Paul Hsieh's old BSD licence, see
   licences/superfasthash.txt. }
 unit superfasthash;
 

@@ -1,6 +1,6 @@
 { v8.builtins_iterator - Iterator, its helpers such as map and take, and the objects that generators make. After
   Chromium 150's v8/src/builtins/iterator-helpers.tq, iterator-from.tq, iterator.tq and builtins-generator-gen.cc.
-  Copyright 2023 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2023 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
     licences/v8.txt.
   What is different here: all helpers are one kind of object with a number that says what it does. The methods that V8
   has behind flags (zip, zipKeyed, join, includes) are not here. }

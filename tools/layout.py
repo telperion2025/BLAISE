@@ -7,7 +7,7 @@ PROGRAM is tests/page_boxes.pas, compiled. Without a PAGE it takes all that
 are in tests/pages, and compares them with tests/expected. For other pages,
 which are named from FOLDER on, it asks Chromium, without scripts, and keeps
 the answer in build/boxes. PAGE_SIZE=1200x3000 makes the window larger. -v shows all boxes that are elsewhere.
-Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """
 import argparse, functools, hashlib, http.server, json, subprocess, sys, threading
 from concurrent.futures import ThreadPoolExecutor

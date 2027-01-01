@@ -2,7 +2,7 @@
   them. After Chromium 150's
   third_party/blink/renderer/core/css/media_values.* and
   media_values_cached.*. Copyright 2014 The Chromium Authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - One class for what is asked of the window and what is fixed; a container

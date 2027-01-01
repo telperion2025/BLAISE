@@ -1,7 +1,7 @@
 { fieldset_layout_algorithm_unittest - after Chromium 150's
   third_party/blink/renderer/core/layout/forms/: fieldset_layout_algorithm_test.cc and
   layout_text_control_inner_editor_test.cc. Copyright 2018-2024 The Chromium Authors.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   Left out are the tests of pages and columns that a fieldset is broken into, and those that change a page or write
   into a text field. Whole pages are compared with Chromium by tools/layout.py. }

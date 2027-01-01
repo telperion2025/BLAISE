@@ -4,7 +4,7 @@
   context.h, .c, dictionary.h, .c, dictionary_inc.h, transform.h, .c and
   shared_dictionary.c, Chromium 150.0.7871.323, which has Brotli 1.2.0.
   Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors; Pascal version
-  copyright (c) 2026 telperion2025. MIT licence, see licences/brotli.txt.
+  copyright (c) 2026 Andrew Christison. MIT licence, see licences/brotli.txt.
 
   Names are the original's. What is different here:
   - Dictionaries with their own words, or their own changes to words, can only

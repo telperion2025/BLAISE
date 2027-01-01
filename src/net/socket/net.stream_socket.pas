@@ -3,7 +3,7 @@
   Ported from net/socket/stream_socket.h, tcp_client_socket.cc, ssl_client_socket_impl.cc,
   net/http/http_proxy_client_socket.cc and net/ssl/openssl_ssl_util.cc, Chromium
   150.0.7871.323. Copyright 2012 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   Nothing here waits. What cannot be done yet gives ERR_IO_PENDING, and is asked again
   when something has come. For that AddPoll says what each connection waits for; the

@@ -1,7 +1,7 @@
 { blink.image_data - ImageData: pixels as numbers. After Chromium 150's
   third_party/blink/renderer/core/html/canvas/image_data.* and
   third_party/blink/renderer/core/html/canvas/predefined_color_space.*. Copyright (C) 2008 Apple Inc., 2013, 2017 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.image_data;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

@@ -1,6 +1,6 @@
 { skia.opts - the loops that most pixels go through, with the vector instructions of the processor. After
   src/opts/SkBlitMask_opts.h and SkBlitRow_opts.h of the Skia that is in Chromium 150. Copyright 2014, 2017 Google Inc.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   A pixel has four bytes, blue first, multiplied by alpha already. With vector instructions two to eight of them are
   worked out at once. Each loop is here twice: in Pascal, with "Plain" behind its name, for any processor and as the

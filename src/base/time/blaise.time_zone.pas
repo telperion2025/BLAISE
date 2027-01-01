@@ -7,7 +7,7 @@
   such as CET-1CEST,M3.5.0,M10.5.0/3. With neither all is UTC. The files are
   described by RFC 9636, the rules by POSIX.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blaise.time_zone;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$Q-}{$R-}

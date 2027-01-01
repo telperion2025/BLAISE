@@ -4,7 +4,7 @@
   Inc., (C) 2006 Samuel Weinig, (C) 2006, 2007 Nicholas Shanks, (C) 2007 Alexey
   Proskuryakov, (C) 2007, 2008 Eric Seidel, (C) 2008, 2009 Torch Mobile Inc.,
   (c) 2011 Code Aurora Forum, (C) Research In Motion Limited 2011, (C) 2012
-  Google Inc. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later,
+  Google Inc. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later,
   see licences/lgpl-2.txt.
 
   What is different here:

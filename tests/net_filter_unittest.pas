@@ -2,7 +2,7 @@
   After net/filter/gzip_source_stream_unittest.cc, brotli_source_stream_unittest.cc,
   zstd_source_stream_unittest.cc and filter_source_stream_unittest.cc, Chromium
   150.0.7871.323. Copyright 2016 The Chromium Authors; Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE. The files of ZstdTest are from
+  Andrew Christison. BSD licence, see LICENSE. The files of ZstdTest are from
   tests/golden-decompression and golden-decompression-errors of Zstandard, commit
   5233c58e: copyright (c) Meta Platforms, Inc. and affiliates, licences/zstd.txt.
 

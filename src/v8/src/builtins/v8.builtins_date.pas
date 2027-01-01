@@ -1,5 +1,5 @@
 { v8.builtins_date - Date. After Chromium 150's v8/src/builtins/builtins-date.cc and builtins-date-gen.cc. Copyright
-  2016 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  2016 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: the methods that set something share one function. }
 unit v8.builtins_date;
 

@@ -1,6 +1,6 @@
 { v8.objects - how values and objects lie in memory. After Chromium 150's v8/src/objects/*.h, instance-type.h, smi.h,
   tagged.h, map.h, js-objects.h, contexts.h and others. Copyright 2012 the V8 project authors. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   A value is a word of 32 bits: a whole number of 31 bits, whose lowest bit is 0, or the address of an object with 1
   added. All objects are below 4 GB; with V8_CAGE_BASE defined they are in 4 GB from CageBase on instead.
   What is different here:

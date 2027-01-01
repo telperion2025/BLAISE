@@ -1,7 +1,7 @@
 { v8.baseline_compiler - makes machine code from the bytecode of a function, one bytecode after the other. After Chromium
   150's v8/src/baseline/baseline-compiler.*, baseline-batch-compiler.*, bytecode-offset-iterator.*,
   v8/src/execution/tiering-manager.* and v8/src/builtins/<processor>/builtins-<processor>.cc. Copyright 2021 the V8
-  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: the code works on the frames of the interpreter, which are on a stack of their own, and not on
   the stack of the processor. So a function can change from the interpreter to its code and back at any bytecode, and a
   call from code to code is a jump. What takes more than a few instructions is done by functions of v8.interpreter. }

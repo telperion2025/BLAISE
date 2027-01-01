@@ -2,7 +2,7 @@
   section 5: how they are read from the
   bytes of a connection, and how they are written. After net/websockets of Chromium 150.0.7871.323: websocket_frame.*,
   websocket_frame_parser.*, websocket_chunk_assembler.* and websocket_errors.h. Copyright 2012-2025 The Chromium
-  Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A frame begins with two bytes: whether it is the last one of its message, what it holds, and how long that is. Long
   ones have 2 or 8 more bytes for their length. What a browser sends is masked with four random bytes, so that nobody

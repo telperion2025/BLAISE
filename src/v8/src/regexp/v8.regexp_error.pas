@@ -1,5 +1,5 @@
 { v8.regexp_error - what can be wrong with a regular expression. After Chromium 150's v8/src/regexp/regexp-error.h.
-  Copyright 2020 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Copyright 2020 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt. }
 unit v8.regexp_error;
 

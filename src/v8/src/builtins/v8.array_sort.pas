@@ -1,6 +1,6 @@
 { v8.array_sort - puts values in order, and leaves those that are equal as they were. After Chromium 150's
   v8/third_party/v8/builtins/array-sort.tq, which follows Python's listobject.c. Copyright (c) 2001-2026 Python Software
-  Foundation; see licences/python.txt. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  Foundation; see licences/python.txt. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/v8.txt.
   It compares the same values in the same order as V8 does, since scripts can see that. }
 unit v8.array_sort;

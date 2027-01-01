@@ -3,7 +3,7 @@
   which make many keys out of one secret. After crypto/fipsmodule/hmac/hmac.cc.inc,
   hkdf/hkdf.cc.inc and tls/kdf.cc.inc of BoringSSL at the commit in versions.sh.
   Copyright 1995-2016 The OpenSSL Project Authors, Copyright 2014 The BoringSSL
-  Authors; Pascal version copyright (c) 2026 telperion2025. Apache License 2.0,
+  Authors; Pascal version copyright (c) 2026 Andrew Christison. Apache License 2.0,
   see licences/apache-2.0.txt.
 
   What is different here:

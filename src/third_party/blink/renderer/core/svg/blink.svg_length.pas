@@ -1,7 +1,7 @@
 { blink.svg_length - the lengths and the view box in the attributes of SVG. After Chromium 150's
   third_party/blink/renderer/core/svg/: svg_length.*, svg_length_context.*, svg_rect.* and svg_fit_to_view_box.*.
   Copyright (C) 2004-2008 Nikolas Zimmermann, 2004-2007 Rob Buis, 2007 Apple Inc. All rights reserved. Copyright (C)
-  Research In Motion Limited 2011. All rights reserved. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or
+  Research In Motion Limited 2011. All rights reserved. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or
   later, see licences/lgpl-2.txt.
 
   What is different here:

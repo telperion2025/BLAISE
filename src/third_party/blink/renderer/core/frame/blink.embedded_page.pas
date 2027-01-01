@@ -3,7 +3,7 @@
   html/text_document.cc and paint/embedded_content_painter.cc. Copyright (C) 1999, 2000 Lars Knoll, Antti Koivisto,
     Simon
   Hausmann, Dirk Mueller, 2004, 2006, 2008, 2009 Apple Inc. All rights reserved. Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - Without a window around it, it is read and laid out once it has to be drawn. The page of a frame that lives, with

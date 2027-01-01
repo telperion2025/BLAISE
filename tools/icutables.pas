@@ -8,7 +8,7 @@
   the size, so the best is tried out. Behind the last stretch that is in
   Index all characters are like the last.
 
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program icutables;
 
 {$mode objfpc}{$H+}

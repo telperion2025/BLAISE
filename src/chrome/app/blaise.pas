@@ -1,6 +1,6 @@
 { blaise - the browser:
     blaise [ADDRESS or FILE or FOLDER]
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 program blaise;
 
 {$mode delphi}{$H+}

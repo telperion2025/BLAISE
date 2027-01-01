@@ -4,7 +4,7 @@
   css_tokenizer_input_stream.h and .cc, css_parser_token_stream.h and .cc,
   css_parser_save_point.h and css_parser_idioms.cc.
   Copyright 2014-2016 The Chromium Authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see LICENSE.
+  Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - Tokens have pointers to the text, as in the original, and the stream keeps

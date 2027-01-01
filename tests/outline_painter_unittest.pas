@@ -1,6 +1,6 @@
 { outline_painter_unittest - after Chromium 150's third_party/blink/renderer/core/paint/outline_painter_test.cc, and
   tests of our own for the way around several rectangles, for round corners and for what has the focus. Copyright 2021
-  The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit outline_painter_unittest;
 
 {$mode delphi}{$H+}

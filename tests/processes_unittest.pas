@@ -1,6 +1,6 @@
 { processes_unittest - starts this program once more as a page process would be started, and has it try all that a page
   process must not be able to do. The answers come back over the channel.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit processes_unittest;
 
 {$mode delphi}{$H+}

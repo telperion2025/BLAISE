@@ -5,7 +5,7 @@
 
   Not among them, as they are not read yet: offset, offset-path, position-try,
   position-try-fallbacks, animation-range, path(), shape() and if().
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit css_values_unittest;
 
 {$mode delphi}{$H+}

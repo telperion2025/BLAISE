@@ -1,7 +1,7 @@
 { skia.blend_mode - the ways to mix a colour with what is in a picture. After
   include/core/SkBlendMode.h and src/core/SkBlendMode.cpp of the Skia that is in
   Chromium 150. Copyright 2006 The Android Open Source Project. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see licences/skia.txt. }
+  (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt. }
 unit skia.blend_mode;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

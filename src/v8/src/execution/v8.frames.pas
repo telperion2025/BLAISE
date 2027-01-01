@@ -1,6 +1,6 @@
 { v8.frames - the functions that run, and what each of them has on the stack of values. After Chromium 150's
   v8/src/execution/frames.*, frame-constants.h and parts of isolate.cc. Copyright 2012 the V8 project authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: scripts have a stack of their own, which grows upwards. A frame begins with the arguments, the
   last one first, and then has the receiver, the values with the names of registers below, and at Base the registers.
   Functions of scripts that call each other share an activation. A function of Pascal has one to itself. }

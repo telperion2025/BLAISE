@@ -1,7 +1,7 @@
 { blink.text_decoration_painter - lines under, over and through text. After Chromium 150's
   third_party/blink/renderer/core/paint/text_decoration_info.cc, text_decoration_painter.cc, decoration_line_painter.cc,
   inline_paint_context.cc and core/layout/text_decoration_offset.cc.
-  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is
   different here:
   - The boxes that lines belong to are looked for when a text has lines, and not kept while the page is drawn.
   - Not here: marks for spelling and grammar, selected text, and lines that leave out spaces. }

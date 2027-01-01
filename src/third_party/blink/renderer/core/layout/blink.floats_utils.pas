@@ -1,6 +1,6 @@
 { blink.floats_utils - finds the place of a float. After Chromium 150's
   third_party/blink/renderer/core/layout/floats_utils.*, unpositioned_float.h and positioned_float.h. Copyright 2016 The
-  Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - shape-outside is still to come. }

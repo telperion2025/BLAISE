@@ -1,6 +1,6 @@
 { chrome.download_manager - files that come over the network and go to the disk piece by piece, while somebody reads on.
   For the same purpose as components/download and chrome/browser/download of Chromium 150.0.7871.323, but nothing is
-  taken from there. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  taken from there. Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: there is no list of old downloads, and one that broke off is not taken up again.
 
   network.url_loader offers every answer that could be a file as soon as its headers are there. If it is one, its job

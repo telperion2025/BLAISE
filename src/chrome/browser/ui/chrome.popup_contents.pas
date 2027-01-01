@@ -1,7 +1,7 @@
 { chrome.popup_contents - what stands in the lists and menus that the browser shows on top of a page. In place of
   Chromium 150's third_party/blink/renderer/core/html/forms/internal_popup_menu.cc, color_chooser_popup_ui_controller.*,
   components/renderer_context_menu/ and chrome/browser/file_select_helper.*. Copyright 2012 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit chrome.popup_contents;
 
 {$mode delphi}{$H+}

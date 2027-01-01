@@ -1,6 +1,6 @@
 { blink.plain_text_painter - text on one line, without any element around it, as a canvas draws it. After Chromium 150's
   third_party/blink/renderer/platform/fonts/plain_text_painter.* and plain_text_node.*. Copyright 2025 The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is different here:
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is different here:
   - A piece of one direction is shaped whole, not word by word, and nothing is kept for the next time. }
 unit blink.plain_text_painter;
 

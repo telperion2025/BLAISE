@@ -1,7 +1,7 @@
 { blink.text_decoder_stream - TextDecoderStream and TextEncoderStream: bytes that become text, and text that becomes
   bytes, piece by piece. After modules/encoding/text_decoder_stream.cc and text_encoder_stream.cc and
   core/streams/text_decoder_transformer.cc of Blink, Chromium 150.0.7871.323. Copyright 2018 The Chromium Authors;
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit blink.text_decoder_stream;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

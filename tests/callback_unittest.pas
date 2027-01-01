@@ -2,7 +2,7 @@
   base/functional/callback_unittest.cc and callback_helpers_unittest.cc,
   base/cancelable_callback_unittest.cc and base/barrier_closure_unittest.cc,
   Chromium 150.0.7871.323. Copyright 2011 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is not here, since anonymous procedures take the place of Bind:
   - The other tests of callback_unittest.cc and callback_helpers_unittest.cc:

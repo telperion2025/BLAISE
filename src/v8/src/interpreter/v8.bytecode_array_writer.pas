@@ -2,7 +2,7 @@
   handlers of exceptions that belong to them. After Chromium 150's v8/src/interpreter/bytecode-array-writer.*,
   constant-array-builder.*, handler-table-builder.*, bytecode-node.*, bytecode-label.*, bytecode-jump-table.h,
   bytecode-source-info.* and v8/src/codegen/source-position-table.*. Copyright 2015 the V8 project authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: constants stay what they are in the syntax tree. Whoever runs the bytecode makes objects of
   them. }
 unit v8.bytecode_array_writer;

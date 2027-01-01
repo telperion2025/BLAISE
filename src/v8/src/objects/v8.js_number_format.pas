@@ -1,6 +1,6 @@
 { v8.js_number_format - Intl.NumberFormat and Intl.PluralRules. After Chromium 150's v8/src/objects/js-number-format.h
   and .cc, js-plural-rules.h and .cc. Copyright 2018 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt.
+  Andrew Christison. BSD licence, see licences/v8.txt.
   What is different here: see v8.intl_objects. What resolvedOptions says is kept as it was asked for, and is not read
   back from the skeleton of a formatter. }
 unit v8.js_number_format;

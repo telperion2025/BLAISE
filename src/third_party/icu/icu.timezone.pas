@@ -1,6 +1,6 @@
 { icu.timezone - how clocks were and are set in the zones of the tz database. After olsontz.cpp, simpletz.cpp,
   timezone.cpp and tznames_impl.cpp of ICU 78.3; the tables are made by tools/timezones.py from ICU's. Copyright (c)
-  1997 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 telperion2025. Unicode licence, see
+  1997 and later Unicode, Inc. and others. Pascal version copyright (c) 2026 Andrew Christison. Unicode licence, see
     THIRD-PARTY.md.
   What is different here: a zone is its number, and nothing has to be opened. Names of zones are in English only. }
 unit icu.timezone;

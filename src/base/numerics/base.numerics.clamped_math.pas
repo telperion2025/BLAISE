@@ -2,7 +2,7 @@
   instead of starting again at the other. Ported from what is used of
   base/numerics/clamped_math.h, safe_conversions.h and their _impl.h, Chromium
   150.0.7871.323. Copyright 2017 The Chromium Authors; Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - The functions are for Int64 and Double only.

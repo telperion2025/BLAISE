@@ -2,7 +2,7 @@
   After Chromium 150's third_party/blink/renderer/platform/wtf/text/:
   text_encoding.*, text_encoding_registry.* and text_codec_utf16.*. Copyright
   (C) 2004-2012 Apple Inc. and others, 2017-2025 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see
+  version copyright (c) 2026 Andrew Christison. BSD licence, see
   licences/blink-apple.txt and LICENSE.
 
   What is different here:

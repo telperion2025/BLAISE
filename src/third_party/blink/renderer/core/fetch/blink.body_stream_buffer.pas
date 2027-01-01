@@ -1,6 +1,6 @@
 { blink.body_stream_buffer - bytes of Pascal as a stream for scripts, and streams of scripts as bytes for Pascal. After
   core/fetch/body_stream_buffer.cc and readable_stream_bytes_consumer.cc of Blink, Chromium 150.0.7871.323. Copyright
-  2015 and 2016 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  2015 and 2016 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: all bytes that do not come from a script are there already when the stream is made. }
 unit blink.body_stream_buffer;
 

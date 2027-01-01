@@ -1,6 +1,6 @@
 { x11.connection - speaks with the X Window System in its own language, without its library Xlib. What the bytes mean is
   written down in "X Window System Protocol, X Version 11, Release 6.8" and in the documents of its extensions.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   A program sends requests, which are numbered without ever saying so, from 1 on. The server sends back answers to some
   of them, errors, and events: what somebody has done, and what has happened to windows. All of these are 32 bytes long;

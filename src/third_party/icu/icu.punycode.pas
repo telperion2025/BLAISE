@@ -1,7 +1,7 @@
 { icu.punycode - text of any characters written with letters, digits and
   hyphens, as RFC 3492 has it. Ported from punycode.cpp, ICU 78.3. Copyright
   (c) 2016 and later Unicode, Inc., 2002-2014 International Business Machines
-  Corporation and others; Pascal version copyright (c) 2026 telperion2025.
+  Corporation and others; Pascal version copyright (c) 2026 Andrew Christison.
   Unicode licence, see THIRD-PARTY.md.
 
   The flags for capitals are not there, as nobody here uses them. }

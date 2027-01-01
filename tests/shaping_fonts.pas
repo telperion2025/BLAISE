@@ -1,5 +1,5 @@
 { shaping_fonts - the fonts for tests of blink.font and what is built on it.
-  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+  Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. }
 unit shaping_fonts;
 
 {$mode delphi}{$H+}

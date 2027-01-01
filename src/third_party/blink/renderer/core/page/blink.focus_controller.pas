@@ -1,7 +1,7 @@
 { blink.focus_controller - which element gets what is typed, and who hears when another one does. After Chromium 150's
   core/page/focus_controller.*, and what core/dom/ document.*, element.*, tree_scope.* and core/html/html_element.* have
   for it. Copyright (C) 2006-2010 Apple Inc., 2008 Nokia Corporation and/or its subsidiary(-ies), 1999 Lars Knoll, 1999
-  Antti Koivisto and others. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Antti Koivisto and others. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt.
     }
 unit blink.focus_controller;
 

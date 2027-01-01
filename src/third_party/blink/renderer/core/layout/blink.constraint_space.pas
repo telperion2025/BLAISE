@@ -1,7 +1,7 @@
 { blink.constraint_space - what a box is told when it is laid out: the room there is, and what floats and margins
   come from above. After Chromium 150's third_party/blink/renderer/core/layout/constraint_space.h,
   constraint_space_builder.h and line_clamp_data.h. Copyright 2017 The Chromium Authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see LICENSE.
+  2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here:
   - The space is its own builder: it is made for a child, filled in, and not changed after that.

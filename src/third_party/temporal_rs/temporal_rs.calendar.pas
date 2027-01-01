@@ -1,6 +1,6 @@
 { temporal_rs.calendar - what Temporal asks of a calendar. After temporal_rs 0.2.3's builtins/core/calendar.rs,
   calendar/fields.rs and calendar/types.rs. Copyright (c) the temporal_rs developers. Pascal version copyright (c) 2026
-  telperion2025. MIT licence, see licences/temporal_rs.txt.
+  Andrew Christison. MIT licence, see licences/temporal_rs.txt.
   Calendars other than ISO 8601's are in icu_calendar. }
 unit temporal_rs.calendar;
 

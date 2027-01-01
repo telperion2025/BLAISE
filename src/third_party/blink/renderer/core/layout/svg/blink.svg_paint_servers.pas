@@ -3,7 +3,7 @@
   radial_gradient,pattern}_element.cc and core/layout/svg/layout_svg_resource_{container,gradient,linear_gradient,
   radial_gradient,pattern}.cc. Copyright (C) 2006 Nikolas Zimmermann, Copyright (C) 2008 Eric Seidel, Copyright (C)
   2008 Dirk Schulze, Copyright (C) Research In Motion Limited 2009-2010 and others; Pascal version copyright (c) 2026
-  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
+  Andrew Christison. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
   - Nothing is kept: each is read again for each shape. }
 unit blink.svg_paint_servers;
 

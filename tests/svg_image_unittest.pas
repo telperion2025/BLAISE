@@ -1,5 +1,5 @@
 { svg_image_unittest - after Chromium 150's third_party/blink/renderer/core/svg/graphics/svg_image_test.cc, and more.
-  Copyright 2016 The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Copyright 2016 The Chromium Authors; Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   Not here: those about layout shifts and the frame that Chromium puts such a picture in. }
 unit svg_image_unittest;
 

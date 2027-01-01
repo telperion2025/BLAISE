@@ -2,7 +2,7 @@
   that is an opaque one, and document.domain counts for all of them. After Chromium 150's
   third_party/blink/renderer/core/url/dom_origin.*, platform/weborigin/security_origin.* and
   net/base/schemeful_site.cc. Copyright 2007-2008 Apple Inc., 2012-2025 The Chromium Authors. Pascal version copyright
-  (c) 2026 telperion2025. BSD licence, see LICENSE, and licences/blink-apple.txt.
+  (c) 2026 Andrew Christison. BSD licence, see LICENSE, and licences/blink-apple.txt.
 
   What is different here: there is no list of public suffixes, so that a site is what has the same last two parts of its
   name. }

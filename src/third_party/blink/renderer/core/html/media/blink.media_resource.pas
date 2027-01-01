@@ -1,6 +1,6 @@
 { blink.media_resource - which files a film or a sound may take, and whether it shall be loaded. After Chromium 150's
   third_party/blink/renderer/core/html/media/html_media_element.cc. Copyright (C) 2007-2014 Apple Inc. Pascal version
-  copyright (c) 2026 telperion2025. See licences/blink-apple.txt.
+  copyright (c) 2026 Andrew Christison. See licences/blink-apple.txt.
 
   What is different here: only MP3 files can be read. }
 unit blink.media_resource;

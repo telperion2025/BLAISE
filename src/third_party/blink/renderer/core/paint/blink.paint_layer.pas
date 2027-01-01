@@ -3,7 +3,7 @@
   third_party/blink/renderer/core/paint/paint_layer_stacking_node.cc and
   third_party/blink/renderer/core/paint/fragment_data.h. Copyright (C) 1998-1999 Netscape Communications Corporation,
   2003-2015 Apple Inc., Robert O'Callahan, David Baron, Christian Biesinger and others; Pascal version copyright (c)
-  2026 telperion2025. LGPL 2.1 or later (LGPL 2 or later, see licences/lgpl-2.txt). What is different here:
+  2026 Andrew Christison. LGPL 2.1 or later (LGPL 2 or later, see licences/lgpl-2.txt). What is different here:
   - There are only layers that draw themselves. One that only cuts off what overflows needs none here.
   - Everything is made anew for each picture of the page, so nothing has to be kept up to date.
   - No top layer, and nothing for scrolling. }

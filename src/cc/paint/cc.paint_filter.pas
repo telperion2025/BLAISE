@@ -2,7 +2,7 @@
   shader. After Chromium 150's cc/paint/paint_filter.cc (RecordPaintFilter, ImagePaintFilter, ShaderPaintFilter) and
   Skia's src/effects/imagefilters/SkPictureImageFilter.cpp, SkImageImageFilter.cpp and src/core/SkImageFilterTypes.cpp
   (FilterResult::MakeFromPicture, MakeFromImage). Copyright 2017 The Chromium Authors, 2013-2023 Google Inc.
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE and licences/skia.txt.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE and licences/skia.txt.
 
   What is different here:
   - Only these three are here. All other kinds of filter have no more to say than Skia's own, and those are used. }

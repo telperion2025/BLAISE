@@ -1,6 +1,6 @@
 { blink.replaced_painter - what stands in place of an element: pictures. After Chromium 150's
   core/paint/image_painter.cc and core/layout/layout_replaced.cc. Copyright The Chromium Authors and others, see
-  licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later.
+  licences/lgpl-2.txt. Pascal version copyright (c) 2026 Andrew Christison. LGPL 2 or later.
   What is different here: object-view-box, areas of image maps, videos and canvases are not there. }
 unit blink.replaced_painter;
 

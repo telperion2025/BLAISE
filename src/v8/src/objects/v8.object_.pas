@@ -1,6 +1,6 @@
 { v8.object_ - what values become when another kind is needed, how they are compared, and arithmetic with them. After
   Chromium 150's v8/src/objects/objects.*, v8/src/builtins/conversion.tq, v8/src/numbers/conversions.* and
-  v8/src/strings/string-case. Copyright 2015 the V8 project authors. Pascal version copyright (c) 2026 telperion2025.
+  v8/src/strings/string-case. Copyright 2015 the V8 project authors. Pascal version copyright (c) 2026 Andrew Christison.
   BSD licence, see licences/v8.txt. }
 unit v8.object_;
 

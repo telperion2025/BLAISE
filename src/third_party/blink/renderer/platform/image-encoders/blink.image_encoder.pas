@@ -1,6 +1,6 @@
 { blink.image_encoder - makes files of pictures, as PNG or JPEG. After Chromium 150's
   third_party/blink/renderer/platform/image-encoders/image_encoder.*. Copyright 2008, 2010 Google Inc., The Chromium
-  Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is different here:
+  Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE. What is different here:
   - The encoders are written new, from the specifications of PNG and of JPEG (ITU T.81), with the example tables of its
     annex K. Colours in a JPEG are not kept at half the size.
   - There is no WebP. }

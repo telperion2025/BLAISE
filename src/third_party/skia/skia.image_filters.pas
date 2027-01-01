@@ -2,7 +2,7 @@
   with another, lit, and so on, one after the other. After src/effects/imagefilters/*.cpp and
   src/core/SkImageFilter.cpp of the Skia that is in Chromium 150. Copyright 2006-2013 The
   Android Open Source Project; 2011-2023 Google Inc. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/skia.txt.
+  Andrew Christison. BSD licence, see licences/skia.txt.
 
   A filter that is nil stands for what is filtered. Those that take a crop, a rectangle outside
   of which nothing is left, take nil for none.

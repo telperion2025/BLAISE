@@ -1,7 +1,7 @@
 { For whom CSS is read. After Chromium 150's third_party/blink/renderer/core/
   css/parser/css_parser_mode.h.
   Copyright (C) 2012 Adobe Systems Incorporated, 2012 Apple Inc. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt. }
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/blink-apple.txt. }
 unit blink.css_parser_mode;
 
 {$mode delphi}{$H+}{$implicitexceptions off}

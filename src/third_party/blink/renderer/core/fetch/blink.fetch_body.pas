@@ -1,6 +1,6 @@
 { blink.fetch_body - what a request or an answer is made of, and how a script gets at it. After core/fetch/body.cc,
   fetch_data_loader.cc and multipart_parser.cc of Blink, Chromium 150.0.7871.323. Copyright 2014 The Chromium Authors;
-  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  Pascal version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
   What is different here: all bytes that come over the network are there at once. A stream of them is made only when a
   script asks for one. }
 unit blink.fetch_body;

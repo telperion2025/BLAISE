@@ -1,6 +1,6 @@
 { blink.mutation_observer - tells scripts, a little later, what has changed in a tree. After core/dom/
   mutation_observer.*, mutation_observer_registration.*, mutation_record.* and mutation_observer_interest_group.* of
-  Blink, Chromium 150.0.7871.323. Copyright (C) 2011 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD
+  Blink, Chromium 150.0.7871.323. Copyright (C) 2011 Google Inc. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE. }
 unit blink.mutation_observer;
 

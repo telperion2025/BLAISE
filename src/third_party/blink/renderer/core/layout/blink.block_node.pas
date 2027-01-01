@@ -1,6 +1,6 @@
 { blink.block_node - lays out a box with the algorithm for its kind, or finds out how wide it wants to be, and keeps the
   results. After Chromium 150's third_party/blink/renderer/core/layout/block_node.*, layout_input_node.* and
-  layout_algorithm.h. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  layout_algorithm.h. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026 Andrew Christison. BSD
   licence, see LICENSE.
 
   What is different here:

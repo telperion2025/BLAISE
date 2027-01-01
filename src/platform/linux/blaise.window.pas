@@ -1,7 +1,7 @@
 { blaise.window - windows on Linux, with the X Window System. Desktops with Wayland have a server for it too. There is
   one unit of this name for each system, with the same interface: see ui.platform_window. After Chromium 150's
   ui/ozone/platform/x11/x11_window.cc and ui/base/x/x11_clipboard_helper.cc. Copyright 2013 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  version copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 
   What is different here: the server is spoken to without a library (x11.connection), and the keyboard is read as the
   core of X has it, with two groups of four letters for each key. }

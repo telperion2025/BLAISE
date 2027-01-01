@@ -3,7 +3,7 @@
   src/ports/SkTypeface_fontations.cpp of the Skia that is in Chromium 150, and
   src/ports/fontations/src/names.rs and base.rs there. Copyright 2006 The
   Android Open Source Project, Copyright 2013, 2023 Google Inc. Pascal version
-  copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+  copyright (c) 2026 Andrew Christison. BSD licence, see licences/skia.txt.
 
   What is different here:
   - It is always a file with outlines, which skrifa.font reads.

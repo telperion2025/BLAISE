@@ -1,7 +1,7 @@
 { blink.css_gradient_image - a gradient of CSS, for a box of a certain size. After Chromium
   150's third_party/blink/renderer/core/css/css_gradient_value.cc.
   Copyright (C) 2008 Apple Inc. All rights reserved. Copyright (C) 2015 Google Inc. All
-  rights reserved. Pascal version copyright (c) 2026 telperion2025. See
+  rights reserved. Pascal version copyright (c) 2026 Andrew Christison. See
   licences/blink-apple.txt.
 
   What is different here: the value is a computed one, of blink.computed_value, so that

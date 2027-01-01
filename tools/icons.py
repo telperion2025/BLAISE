@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. BSD licence, see LICENSE.
 """icons.py - make the pictures that the browser brings along itself, from the
 pinned Chromium:  tools/icons.py [--check]
 With --check it only says whether they are still the same."""
