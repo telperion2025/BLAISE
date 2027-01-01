@@ -59,6 +59,9 @@ all other processors. Speedometer gained 7 %.
 On a Mac the constant that makes a number negative was then no longer always at
 a multiple of 16 bytes, which the processor wants.
 
+An object that goes, and a record, no longer call a routine for each string, array
+or interface in it that is nil.
+
 The rest is for programs that are compiled through LLVM (tools/setup.sh llvm).
 With link time optimisation the routines in assembler of all units get into one
 file, where the names of their labels were no longer unique, and the addresses
@@ -455,7 +458,7 @@ kept LLVM from optimising such code at all.
  
      const
        line_length = 70;
-@@ -1054,7 +1054,8 @@
+@@ -1054,9 +1054,13 @@
            else
              writer.AsmWrite(' "null-pointer-is-valid"="true"');
            if not(pio_fastmath in pd.implprocoptions) then
@@ -464,7 +467,12 @@ kept LLVM from optimising such code at all.
 +              writer.AsmWrite(' strictfp');
            if cs_sanitize_address in current_settings.moduleswitches then
              writer.AsmWrite(' sanitize_address');
++          { so that a profiler can follow the calls }
++          if not(cs_opt_stackframe in current_settings.optimizerswitches) then
++            writer.AsmWrite(' "frame-pointer"="all"');
            if po_assembler in pd.procoptions then
+             writer.AsmWrite(' naked');
+         end;
 --- a/compiler/llvm/hlcgllvm.pas
 +++ b/compiler/llvm/hlcgllvm.pas
 @@ -176,7 +176,7 @@
@@ -1545,6 +1553,69 @@ kept LLVM from optimising such code at all.
             begin
             CastError.From.Mode:=CastErrorFromClass;
             CastError.From._Class:=aObject.ClassType;
+--- a/rtl/inc/rtti.inc
++++ b/rtl/inc/rtti.inc
+@@ -80,6 +80,18 @@
+     end;
+ end;
+ 
++const
++  RTTIFlattenInitializePointer = 0;
++  RTTIFlattenInitialize: array[TTypeKind] of uint8 =
++  ( { 0: pointer, 1: record, 2: array, 3: variant, 255: unmanaged. }
++    {tkUnknown} 255, {tkInteger} 255, {tkChar} 255, {tkEnumeration} 255, {tkFloat} 255,
++    {tkSet} 255, {tkMethod} 255, {tkSString} 255, {tkLString} 255, {tkAString} 0,
++    {tkWString} 0, {tkVariant} 3, {tkArray} 2, {tkRecord} 1, {tkInterface} 0,
++    {tkClass} 255, {tkObject} 1, {tkWChar} 255, {tkBool} 255, {tkInt64} 255, {tkQWord} 255,
++    {tkDynArray} 0, {tkInterfaceRaw} 255, {tkProcVar} 255, {tkUString} 0, {tkUChar} 255,
++    {tkHelper} 255, {tkFile} 255, {tkClassRef} 255, {tkPointer} 255
++  );
++
+ procedure FinalizeRecordFields(Data:Pointer;Ri:PRecordInfoInit);
+ var
+   i : longint;
+@@ -88,7 +100,10 @@
+   Re:=AlignTypeData(Pointer(@Ri^.Count)+SizeOf(Ri^.Count));
+   for i:=Ri^.Count downto 1 Do
+     begin
+-      int_finalize(Data+Re^.Offset,Re^.TypeInfo^);
++      { most of the strings, arrays and interfaces in an object are nil, and need no call }
++      if (RTTIFlattenInitialize[PTypeKind(Re^.TypeInfo^)^]<>RTTIFlattenInitializePointer) or
++         Assigned(PPointer(Data+Re^.Offset)^) then
++        int_finalize(Data+Re^.Offset,Re^.TypeInfo^);
+       Inc(Re);
+     end;
+ end;
+@@ -101,7 +116,9 @@
+   Re:=AlignTypeData(Pointer(@Ri^.Count)+SizeOf(Ri^.Count));
+   for i:=Ri^.Count downto 1 Do
+     begin
+-      int_addref(Data+Re^.Offset,Re^.TypeInfo^);
++      if (RTTIFlattenInitialize[PTypeKind(Re^.TypeInfo^)^]<>RTTIFlattenInitializePointer) or
++         Assigned(PPointer(Data+Re^.Offset)^) then
++        int_addref(Data+Re^.Offset,Re^.TypeInfo^);
+       Inc(Re);
+     end;
+ end;
+@@ -114,18 +131,6 @@
+ 
+ procedure InitializeRecord(Data : pointer;Ri : PRecordInfoInit); forward;
+ 
+-const
+-  RTTIFlattenInitializePointer = 0;
+-  RTTIFlattenInitialize: array[TTypeKind] of uint8 =
+-  ( { 0: pointer, 1: record, 2: array, 3: variant, 255: unmanaged. }
+-    {tkUnknown} 255, {tkInteger} 255, {tkChar} 255, {tkEnumeration} 255, {tkFloat} 255,
+-    {tkSet} 255, {tkMethod} 255, {tkSString} 255, {tkLString} 255, {tkAString} 0,
+-    {tkWString} 0, {tkVariant} 3, {tkArray} 2, {tkRecord} 1, {tkInterface} 0,
+-    {tkClass} 255, {tkObject} 1, {tkWChar} 255, {tkBool} 255, {tkInt64} 255, {tkQWord} 255,
+-    {tkDynArray} 0, {tkInterfaceRaw} 255, {tkProcVar} 255, {tkUString} 0, {tkUChar} 255,
+-    {tkHelper} 255, {tkFile} 255, {tkClassRef} 255, {tkPointer} 255
+-  );
+-
+ procedure InlinedInitialize(Data,TypeInfo : pointer); inline; { Should come before InitializeRecord for inlining. }
+ var
+   ri: PRecordInfoInit;
 --- a/rtl/x86_64/math.inc
 +++ b/rtl/x86_64/math.inc
 @@ -140,8 +140,14 @@

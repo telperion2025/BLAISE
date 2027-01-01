@@ -381,6 +381,13 @@ begin
   Result := 0;
 end;
 
+{ BeginThread sets IsMultiThread for good. Nothing else here runs beside the main thread, except while ForAll works,
+  which sets it itself. At the end of the program SysUtils would ask for events that blaise.threads does not have. }
+procedure NoMoreThreads;
+begin
+  IsMultiThread := False;
+end;
+
 procedure SmallBlocksTest_ThreadEnds;
 var
   T: PThreadEnd;
@@ -398,6 +405,7 @@ begin
     WaitForThreadTerminate(Handle, 0);
     CloseThread(Handle);
   end;
+  NoMoreThreads;
   { the main thread gives the blocks back; they go onto the list of the record }
   for I := 0 to High(T^.Blocks) do
     if T^.Blocks[I].P <> nil then
@@ -415,6 +423,7 @@ begin
     WaitForThreadTerminate(Handle, 0);
     CloseThread(Handle);
   end;
+  NoMoreThreads;
   { their contents must be right }
   for I := 0 to High(T^.Second) do
     if T^.Second[I].P <> nil then
@@ -530,6 +539,7 @@ begin
     WaitForThreadTerminate(Handle, 0);
     CloseThread(Handle);
   end;
+  NoMoreThreads;
   { the main thread gives back the other half; they go onto the list of the record, for the main thread has a
     record of its own and is not the owner }
   for I := 250 to 499 do
@@ -548,6 +558,7 @@ begin
     WaitForThreadTerminate(Handle, 0);
     CloseThread(Handle);
   end;
+  NoMoreThreads;
   { it must have got the addresses that were given back }
   for I := 0 to T^.FreedCount - 1 do
   begin
@@ -726,6 +737,7 @@ begin
     WaitForThreadTerminate(Handle, 0);
     CloseThread(Handle);
   end;
+  NoMoreThreads;
   PiecesAfter := SmallBlockPieces;
   EXPECT_EQ(0, T^.Wrong);
   { the records of the ended threads are taken over with their free lists full, so the number of
@@ -880,6 +892,7 @@ begin
     WaitForThreadTerminate(Handle, 0);
     CloseThread(Handle);
   end;
+  NoMoreThreads;
   EXPECT_EQ(Int64(0), UsedDelta(Before), 'back after another thread freed');
 
   { ReallocMem from small to small }
@@ -979,6 +992,7 @@ begin
     WaitForThreadTerminate(Handle, 0);
     CloseThread(Handle);
   end;
+  NoMoreThreads;
   { the thread gave back half of its blocks and kept half. Its record went onto the list of those
     without a thread with its Used unchanged. The sum must show the kept half. }
   AfterEnd := GetFPCHeapStatus.CurrHeapUsed;

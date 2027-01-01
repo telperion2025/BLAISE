@@ -720,7 +720,9 @@ begin
     'const said = (sum > 0) + " " + e.childNodes.length;'#10 +
     'e.remove();'#10 +
     'return said;');
-  EXPECT_TRUE(GetFPCHeapStatus.MaxHeapUsed - Before < 120 * 1024 * 1024);
+  { A computer with much memory lets 128 MB come together before it tidies up (blink.heap), and all forty layouts
+    would be 200 MB }
+  EXPECT_TRUE(GetFPCHeapStatus.MaxHeapUsed - Before < 160 * 1024 * 1024);
 end;
 
 { After a change only those boxes are made anew that something has changed in. Here 150 changes, one after the other, are
