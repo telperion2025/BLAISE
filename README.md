@@ -79,6 +79,7 @@ To look at the original, or at what it does:
 | `tools/` | Fetching and building what is needed |
 | `docs/conventions.md` | How C++ becomes Pascal here |
 | `docs/milestone-2.md`, `docs/milestone-3.md`, `docs/milestone-4.md`, `docs/milestone-5.md`, `docs/milestone-6.md`, `docs/milestone-7.md`, `docs/milestone-8.md`, `docs/milestone-9.md` | What a milestone is made of, and how far it is |
+| `docs/speed-10.md` | How Speedometer went from 5.7 to 10 |
 | `licences/` | Those of other people's work, where it is not the same as ours |
 
 ## Milestones
@@ -92,8 +93,9 @@ To look at the original, or at what it does:
 | 4. Live page | Scripts change the page |
 | 5. Network | HTTP, TLS, cookies, cache |
 | 6. Browser | Scrolling, forms, tabs; macOS and Windows |
-| 7. Speed | JavaScript compiled at run time, vector instructions, several cores. **This is where it is now** |
-| 8. Isolation | Pages in processes of their own. Until then: no passwords, no money |
+| 7. Speed | JavaScript compiled at run time, vector instructions, several cores |
+| 8. Isolation | Pages in processes of their own. An outside review is still to come, and until then: no passwords, no money |
+| 9. Frames | Frames of other sites in processes of their own. After it came more speed: **this is where it is now** |
 
 ## Licence
 
