@@ -1,6 +1,6 @@
 { Made by tools/scripts.py from tests/js and what V8 makes of it; do not edit. }
 const
-  kScripts: array[0..26] of TScriptCase = (
+  kScripts: array[0..27] of TScriptCase = (
     (Name: 'accessors';
       Source: '// A place in a script that reads or writes remembers the getter or the setter of a prototype.'#10'functi' +
       'on read(o){ return o.x }'#10'function write(o, v){ o.x = v }'#10'class A { constructor(){ this.a = 1 } ge' +
@@ -1651,6 +1651,43 @@ const
       'fined/ string:2/1,2'#10'NaN string:3/1,2,3 string:2/1.5,2.5 string:3/a,,c string:0/ TypeError Cannot crea' +
       'te property ''NaN'' on string ''text'' string:2/7,8 string:2/0.1,2 string:undefined/ TypeError Cannot add' +
       ' property NaN, object is not extensible'#10),
+    (Name: 'places';
+      Source: '// Places that see all kinds of objects and names share a table of what they learned: o[name] = x, Object' +
+      '.assign, ...o.'#10'function eq(a, b){ print(JSON.stringify(a)) }'#10'// define does not ask setters, stor' +
+      'e does, in both orders, through the shared table'#10'var log=[]; var proto={set x(v){log.push(v)}};'#10'f' +
+      'unction mk(i){ var o=Object.create(proto); o[''p''+i]=1; return o; }'#10'for(var i=0;i<20;i++){ var o=mk(' +
+      'i%7); var r={...o, x:i}; Object.assign(o,{x:i}); var k=''x''; o[k]=i; if(Object.prototype.hasOwnProperty.' +
+      'call(o,''x'')) print(''BAD own''); }'#10'eq(log.length,40);'#10'// class fields: define over a prototype ' +
+      'with a setter, then store on the same map'#10'class A { constructor(){ } } A.prototype.__proto__=proto;'#10 +
+      'class B extends A { x=5; } log=[]; for(i=0;i<5;i++){ var b=new B; eq(b.x,5); var a=new A; a.x=i; a[''x'']' +
+      '=i; } eq(log.length,10);'#10'// not enumerable, stored and then defined'#10'var n={}; Object.defineProper' +
+      'ty(n,''q'',{value:1,writable:true,configurable:true,enumerable:false});'#10'for(i=0;i<3;i++){ n[''q'']=i;' +
+      ' } eq(Object.keys(n),[]); '#10'// a setter of the target changes the source on the way'#10'var src={a:1,b' +
+      ':2,c:3}; var t={set a(v){ delete src.b; src.c=9; src.d=4; }}; Object.assign(t,src); eq([t.b,t.c,t.d],[und' +
+      'efined,9,undefined]);'#10'// symbols come last'#10'var S=Symbol(), ord=[]; var so={}; so[S]=1; so.z=2; Ob' +
+      'ject.assign({set z(v){ord.push(''z'')}, set [S](v){ord.push(''S'')}},so); eq(ord,[''z'',''S'']);'#10'// f' +
+      'rozen target throws'#10'try{ Object.assign(Object.freeze({a:1}),{a:2}); print(''BAD'') }catch(e){ eq(e in' +
+      'stanceof TypeError,true) }'#10'try{ Object.assign(Object.freeze({}),{a:2}); print(''BAD'') }catch(e){ eq(' +
+      'e instanceof TypeError,true) }'#10'// readonly in the prototype'#10'var ro=Object.create(Object.freeze({a' +
+      ':1})); for(i=0;i<3;i++){ try{ Object.assign(ro,{a:2}); print(''BAD'') }catch(e){} eq({...ro,a:3}.a,3); ro' +
+      '[''a'']=5; eq(ro.a,1); }'#10'// typed arrays'#10'var u=new Uint8Array(4); for(i=0;i<6;i++) u[i]=250+i*3.7' +
+      '; eq(Array.from(u),[250,253,1,5]); var f=new Float64Array(2); f[0]=''3.5''; f[1]={valueOf(){return 7}}; e' +
+      'q([f[0],f[1],u[9]],[3.5,7,undefined]);'#10'var bi=new BigInt64Array(1); bi[0]=5n; eq(String(bi[0]),''5'')' +
+      '; try{ bi[0]=5; print(''BAD'') }catch(e){ eq(e instanceof TypeError,true) }'#10'// names put together'#10 +
+      'var big={}; for(i=0;i<50;i++) big[''n''+i]=i; var sum=0; for(var r=0;r<3;r++) for(i=0;i<50;i++) sum+=big[' +
+      '''n''+i]; eq(sum,3675); big[''n1'']=100; eq(big[''n''+1],100); eq(big[''1''+''2''],undefined); big[12]=''' +
+      'e''; eq(big[''1''+''2''],''e''); eq(''abc''[''len''+''gth''],3); eq(''abc''[''1''.slice(0)],''b'');'#10'/' +
+      '/ length that cannot be written'#10'var ar=[1,2]; Object.defineProperty(ar,''length'',{writable:false}); ' +
+      'try{ ar.push(3); print(''BAD'') }catch(e){ eq(ar.length,2) } ar[2]=1; eq(ar.length,2); var ok=[1]; ok[1]=' +
+      '2; ok.push(3); eq(ok,[1,2,3]);'#10'var fz=Object.freeze([1]); fz[1]=2; eq(fz,[1]);'#10'// literals'#10'fu' +
+      'nction lit(x,y){ return {a:1,b:x,c:{d:y,e:2},[''k''+x]:y,b2:x,set s(v){},a:y}; } for(i=0;i<4;i++) eq(lit(' +
+      'i,7), {a:7,b:i,c:{d:7,e:2},[''k''+i]:7,b2:i});'#10'function pr(x){ return {__proto__:proto,x:x}; } for(i=' +
+      '0;i<4;i++) eq(pr(i),{x:i});'#10;
+      Printed: '40'#10'5'#10'5'#10'5'#10'5'#10'5'#10'10'#10'[]'#10'[null,9,null]'#10'["z","S"]'#10'true'#10'true'#10'3'#10 +
+      '1'#10'3'#10'1'#10'3'#10'1'#10'[250,253,1,5]'#10'[3.5,7,null]'#10'"5"'#10'true'#10'3675'#10'100'#10'undefi' +
+      'ned'#10'"e"'#10'3'#10'"b"'#10'2'#10'2'#10'[1,2,3]'#10'[1]'#10'{"a":7,"b":0,"c":{"d":7,"e":2},"k0":7,"b2":' +
+      '0}'#10'{"a":7,"b":1,"c":{"d":7,"e":2},"k1":7,"b2":1}'#10'{"a":7,"b":2,"c":{"d":7,"e":2},"k2":7,"b2":2}'#10 +
+      '{"a":7,"b":3,"c":{"d":7,"e":2},"k3":7,"b2":3}'#10'{"x":0}'#10'{"x":1}'#10'{"x":2}'#10'{"x":3}'#10),
     (Name: 'promises';
       Source: '// what setTimeout of a shell does: later than all that waits now'#10'function later(f,n=20){n?Promise.re' +
       'solve().then(()=>later(f,n-1)):f()}'#10'let log=[];const p=(...a)=>print(...a.map(x=>typeof x==''object''' +

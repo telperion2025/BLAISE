@@ -223,6 +223,11 @@ begin
   RunCase('operators');
 end;
 
+procedure Places;
+begin
+  RunCase('places');
+end;
+
 procedure Promises;
 begin
   RunCase('promises');
@@ -292,6 +297,7 @@ begin
   TEST('ScriptsTest', 'NumberTexts', NumberTexts);
   TEST('ScriptsTest', 'Numbers', Numbers);
   TEST('ScriptsTest', 'Operators', Operators);
+  TEST('ScriptsTest', 'Places', Places);
   TEST('ScriptsTest', 'Promises', Promises);
   TEST('ScriptsTest', 'Regexps', Regexps);
   TEST('ScriptsTest', 'SmallThings', SmallThings);
