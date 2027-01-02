@@ -32,7 +32,7 @@ implementation
 
 uses
   v8.array_sort, v8.builtins, v8.builtins_async, v8.builtins_object, v8.contexts, v8.dictionary, v8.execution,
-    v8.install, v8.isolate,
+    v8.ic, v8.install, v8.isolate,
   v8.iterator, v8.js_objects, v8.map, v8.message_template, v8.messages, v8.object_, v8.roots, v8.string_;
 
 const
@@ -242,7 +242,7 @@ begin
   if not IsArray(V) then
     Exit(NewArrayOfLength(Length));
   { a script can have put anything there }
-  C := GetProperty(V, Str[sConstructor]);
+  C := LoadAnyNamed(V, Str[sConstructor]);
   if IsConstructor(C) then
   begin
     { an array of another page gives one of this page }
@@ -253,7 +253,7 @@ begin
   if C = Native(TNativeSlot.sArrayFunction) then
   begin
     { mostly it says itself }
-    C := GetProperty(C, Sym[ySpecies]);
+    C := LoadAnyNamed(C, Sym[ySpecies]);
     if C = Native(TNativeSlot.sArrayFunction) then
       Exit(NewArrayOfLength(Length));
     { null means the same as undefined here }
@@ -263,7 +263,7 @@ begin
   { not a constructor but maybe an object that names one }
   else if IsReceiver(C) then
   begin
-    C := GetProperty(C, Sym[ySpecies]);
+    C := LoadAnyNamed(C, Sym[ySpecies]);
     if C = NullValue then
       C := UndefinedValue;
   end;
@@ -808,7 +808,7 @@ var
 begin
   if not IsReceiver(V) then
     Exit(False);
-  Spreadable := GetProperty(V, Sym[yIsConcatSpreadable]);
+  Spreadable := LoadAnyNamed(V, Sym[yIsConcatSpreadable]);
   if Spreadable <> UndefinedValue then
     Exit(ToBoolean(Spreadable));
   Result := IsArray(V);

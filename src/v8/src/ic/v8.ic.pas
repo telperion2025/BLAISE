@@ -38,8 +38,9 @@ function LoadPrivate(V, Symbol: TTagged): TTagged;
 procedure StorePrivate(V, Symbol, Value: TTagged);
 procedure DefinePrivate(V, Symbol, Value: TTagged);
 
-{ The same as StoreNamed and DefineNamedOwn for places that see all kinds of objects and names and have no slot. What was
+{ The same as LoadNamed, StoreNamed and DefineNamedOwn for places that see all kinds of objects and names and have no slot. What was
   learned about a map and a name is in a table for all of them. Name is internalized, or a symbol, and no number. }
+function LoadAnyNamed(V, Name: TTagged): TTagged;
 procedure StoreAnyNamed(V, Name, Value: TTagged; IsStrict: Boolean);
 procedure DefineAnyNamed(V, Name, Value: TTagged);
 
@@ -415,6 +416,12 @@ begin
 end;
 
 {  }
+function LoadAnyNamed(V, Name: TTagged): TTagged;
+begin
+  NoSlot[0] := TheHoleValue;
+  Result := LoadNamed(V, Name, @NoSlot);
+end;
+
 function LoadKeyed(V, Key: TTagged; Slot: PTagged): TTagged;
 var
   Elements: PFixedArray;
@@ -436,7 +443,12 @@ begin
         Result := Elements.Items[Index];
         if Result <> TheHoleValue then
           Exit;
+        if IsFastArray(V) then
+          Exit(UndefinedValue);
       end
+      else if (Map.InstanceType = TInstanceType.JS_ARRAY) and IsFastArray(V) then
+        { Behind the end, where many loops look last. Nobody else has elements that could be found instead. }
+        Exit(UndefinedValue)
       else if (Map.InstanceType = TInstanceType.JS_TYPED_ARRAY) and (LongWord(Index) < TypedArrayLength(V)) then
         Exit(TypedArrayGet(V, Index));
     end
@@ -446,23 +458,26 @@ begin
       Exit(StringFromCharCode(CharAt(C, Index)));
     end;
   end;
-  { A name that is no number, as in o["x"]. }
-  if (Key and 1 <> 0) and (V and 1 <> 0) and IsInternalized(TypeOf(Key)) and
-    (PName(At(Key)).Hash and (kHashIsKnown or kHashIsIndex) = kHashIsKnown) then
-  begin
-    NoSlot[0] := TheHoleValue;
-    Exit(LoadNamed(V, Key, @NoSlot));
-  end;
+  { A name that is no number, as in o["x"], or a symbol that is not private. }
+  if (Key and 1 <> 0) and (V and 1 <> 0) then
+    if IsInternalized(TypeOf(Key)) then
+    begin
+      if PName(At(Key)).Hash and (kHashIsKnown or kHashIsIndex) = kHashIsKnown then
+        Exit(LoadAnyNamed(V, Key));
+    end
+    else if (TypeOf(Key) = TInstanceType.SYMBOL) and (PSymbol(At(Key)).Flags and kSymbolIsPrivate = 0) then
+      Exit(LoadAnyNamed(V, Key));
   { A text that is no name yet, as scripts put them together from others. As soon as it is one, it goes the same way. }
   if (Key and 1 <> 0) and (V and 1 <> 0) and (TypeOf(Key) < FIRST_NONSTRING) then
   begin
     Known := ToPropertyKey(Key);
     if Known.Name <> 0 then
-    begin
-      NoSlot[0] := TheHoleValue;
-      Exit(LoadNamed(V, Known.Name, @NoSlot));
-    end;
-    { it has the form of a number: see below }
+      Exit(LoadAnyNamed(V, Known.Name));
+    { It has the form of a number, as names have in a loop with for ... in over an array. The largest small number is
+      half of what an index may be. }
+    if (Known.Index <= kSmiMaxValue) and IsReceiver(V) then
+      Exit(LoadKeyed(V, Smi(Known.Index), nil));
+    Exit(GetV(V, Known));
   end;
   if IsNullOrUndefined(V) then
     { its toString is not called then }

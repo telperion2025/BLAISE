@@ -1682,12 +1682,28 @@ const
       '2; ok.push(3); eq(ok,[1,2,3]);'#10'var fz=Object.freeze([1]); fz[1]=2; eq(fz,[1]);'#10'// literals'#10'fu' +
       'nction lit(x,y){ return {a:1,b:x,c:{d:y,e:2},[''k''+x]:y,b2:x,set s(v){},a:y}; } for(i=0;i<4;i++) eq(lit(' +
       'i,7), {a:7,b:i,c:{d:7,e:2},[''k''+i]:7,b2:i});'#10'function pr(x){ return {__proto__:proto,x:x}; } for(i=' +
-      '0;i<4;i++) eq(pr(i),{x:i});'#10;
+      '0;i<4;i++) eq(pr(i),{x:i});'#10'// names that are numbers, and what lies behind the end'#10'var li=[10,,3' +
+      '0]; for(var k in li) eq(li[k]); eq(li[''1'']); eq([li[1], li[3], li[1e9], li[2**32], li[4294967294]]); eq' +
+      '(''xyz''[''2'']); eq({7:''seven''}[''7'']);'#10'Array.prototype[3]=''p''; eq([li[3], li[1], li[''3'']]); ' +
+      'delete Array.prototype[3]; eq(li[3]); Object.prototype[1]=''o''; eq([li[1], li[5]]); delete Object.protot' +
+      'ype[1]; eq(li[1]);'#10'// symbols'#10'var sy=Symbol(''sy''); Array.prototype[sy]=1; for(i=0;i<3;i++) eq([' +
+      'li[sy], (5)[sy], [][Symbol.iterator]===Array.prototype.values]); Array.prototype[sy]=2; eq(li[sy]);'#10'/' +
+      '/ what built-in functions ask for'#10'eq([1].concat({length:1,0:''a''},[2])); var sp={length:1,0:''a'',[S' +
+      'ymbol.isConcatSpreadable]:true}; eq([1].concat(sp)); Array.prototype[Symbol.isConcatSpreadable]=false; eq' +
+      '([1].concat([2])); delete Array.prototype[Symbol.isConcatSpreadable]; eq([1].concat([2]));'#10'class My e' +
+      'xtends Array {} ; var my=My.from([1,2,3]); eq(my.map(x=>x) instanceof My); eq([1].map(x=>x) instanceof My' +
+      '); var pl=[1,2]; pl.constructor={[Symbol.species]:My}; eq(pl.slice() instanceof My);'#10'eq({a:[{b:1}],c:' +
+      '''d''}); Object.prototype.toJSON=function(){return ''J''}; eq({a:1}); delete Object.prototype.toJSON; eq(' +
+      '{a:1}); eq({get a(){return 5}, 3:4, z:undefined});'#10;
       Printed: '40'#10'5'#10'5'#10'5'#10'5'#10'5'#10'10'#10'[]'#10'[null,9,null]'#10'["z","S"]'#10'true'#10'true'#10'3'#10 +
       '1'#10'3'#10'1'#10'3'#10'1'#10'[250,253,1,5]'#10'[3.5,7,null]'#10'"5"'#10'true'#10'3675'#10'100'#10'undefi' +
       'ned'#10'"e"'#10'3'#10'"b"'#10'2'#10'2'#10'[1,2,3]'#10'[1]'#10'{"a":7,"b":0,"c":{"d":7,"e":2},"k0":7,"b2":' +
       '0}'#10'{"a":7,"b":1,"c":{"d":7,"e":2},"k1":7,"b2":1}'#10'{"a":7,"b":2,"c":{"d":7,"e":2},"k2":7,"b2":2}'#10 +
-      '{"a":7,"b":3,"c":{"d":7,"e":2},"k3":7,"b2":3}'#10'{"x":0}'#10'{"x":1}'#10'{"x":2}'#10'{"x":3}'#10),
+      '{"a":7,"b":3,"c":{"d":7,"e":2},"k3":7,"b2":3}'#10'{"x":0}'#10'{"x":1}'#10'{"x":2}'#10'{"x":3}'#10'10'#10'3' +
+      '0'#10'undefined'#10'[null,null,null,null,null]'#10'"z"'#10'"seven"'#10'["p",null,"p"]'#10'undefined'#10'[' +
+      '"o",null]'#10'undefined'#10'[1,null,true]'#10'[1,null,true]'#10'[1,null,true]'#10'2'#10'[1,{"0":"a","leng' +
+      'th":1},2]'#10'[1,"a"]'#10'[[1],[2]]'#10'[1,2]'#10'true'#10'false'#10'true'#10'{"a":[{"b":1}],"c":"d"}'#10 +
+      '"J"'#10'{"a":1}'#10'{"3":4,"a":5}'#10),
     (Name: 'promises';
       Source: '// what setTimeout of a shell does: later than all that waits now'#10'function later(f,n=20){n?Promise.re' +
       'solve().then(()=>later(f,n-1)):f()}'#10'let log=[];const p=(...a)=>print(...a.map(x=>typeof x==''object''' +

@@ -31,3 +31,12 @@ var fz=Object.freeze([1]); fz[1]=2; eq(fz,[1]);
 // literals
 function lit(x,y){ return {a:1,b:x,c:{d:y,e:2},['k'+x]:y,b2:x,set s(v){},a:y}; } for(i=0;i<4;i++) eq(lit(i,7), {a:7,b:i,c:{d:7,e:2},['k'+i]:7,b2:i});
 function pr(x){ return {__proto__:proto,x:x}; } for(i=0;i<4;i++) eq(pr(i),{x:i});
+// names that are numbers, and what lies behind the end
+var li=[10,,30]; for(var k in li) eq(li[k]); eq(li['1']); eq([li[1], li[3], li[1e9], li[2**32], li[4294967294]]); eq('xyz'['2']); eq({7:'seven'}['7']);
+Array.prototype[3]='p'; eq([li[3], li[1], li['3']]); delete Array.prototype[3]; eq(li[3]); Object.prototype[1]='o'; eq([li[1], li[5]]); delete Object.prototype[1]; eq(li[1]);
+// symbols
+var sy=Symbol('sy'); Array.prototype[sy]=1; for(i=0;i<3;i++) eq([li[sy], (5)[sy], [][Symbol.iterator]===Array.prototype.values]); Array.prototype[sy]=2; eq(li[sy]);
+// what built-in functions ask for
+eq([1].concat({length:1,0:'a'},[2])); var sp={length:1,0:'a',[Symbol.isConcatSpreadable]:true}; eq([1].concat(sp)); Array.prototype[Symbol.isConcatSpreadable]=false; eq([1].concat([2])); delete Array.prototype[Symbol.isConcatSpreadable]; eq([1].concat([2]));
+class My extends Array {} ; var my=My.from([1,2,3]); eq(my.map(x=>x) instanceof My); eq([1].map(x=>x) instanceof My); var pl=[1,2]; pl.constructor={[Symbol.species]:My}; eq(pl.slice() instanceof My);
+eq({a:[{b:1}],c:'d'}); Object.prototype.toJSON=function(){return 'J'}; eq({a:1}); delete Object.prototype.toJSON; eq({a:1}); eq({get a(){return 5}, 3:4, z:undefined});

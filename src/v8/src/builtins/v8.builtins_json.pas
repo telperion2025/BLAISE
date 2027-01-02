@@ -22,7 +22,8 @@ function StringifyJSON(Value, Replacer, Space: TTagged): TTagged;
 implementation
 
 uses
-  v8.builtins, v8.builtins_array, v8.compiler, v8.contexts, v8.execution, v8.install, v8.isolate, v8.js_objects,
+  v8.builtins, v8.builtins_array, v8.compiler, v8.contexts, v8.execution, v8.ic, v8.install, v8.isolate,
+    v8.js_objects,
   v8.map, v8.message_template, v8.messages, v8.object_, v8.roots, v8.string_;
 
 { --- reading --- }
@@ -984,7 +985,7 @@ begin
     { numbers are kept as such in the list }
     if IsNumber(Name) then
       Name := NumberToString(Name);
-    if Write(GetProperty(V, ToPropertyKey(Name), V), Name, True, IsFirst) then
+    if Write(LoadKeyed(V, Name, nil), Name, True, IsFirst) then
       IsFirst := False;
   end;
   Dec(Depth);
@@ -1029,7 +1030,7 @@ begin
   { the object can say itself what is to be written }
   if IsReceiver(Value) or IsBigInt(Value) then
   begin
-    F := GetV(Value, KeyOfName(Str[sToJSON]));
+    F := LoadAnyNamed(Value, Str[sToJSON]);
     if IsCallable(F) then
       Value := Call(F, Value, ToString(Key));
   end;
