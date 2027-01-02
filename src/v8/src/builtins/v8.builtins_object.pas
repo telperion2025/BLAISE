@@ -20,8 +20,8 @@ function GroupBy(Items, Callback: TTagged; IsForMap: Boolean): TTagged;
 implementation
 
 uses
-  v8.builtins, v8.contexts, v8.dictionary, v8.execution, v8.install, v8.isolate, v8.iterator, v8.js_objects, v8.map,
-  v8.message_template, v8.messages, v8.object_, v8.roots, v8.runtime_literals, v8.string_;
+  v8.builtins, v8.contexts, v8.dictionary, v8.execution, v8.ic, v8.install, v8.isolate, v8.iterator, v8.js_objects,
+  v8.map, v8.message_template, v8.messages, v8.object_, v8.roots, v8.runtime_literals, v8.string_;
 
 function ObjectConstructor(const A: TArguments): TTagged;
 begin
@@ -406,12 +406,8 @@ end;
 { --- Object.prototype --- }
 
 function ProtoHasOwnProperty(const A: TArguments): TTagged;
-var
-  K: TPropertyKey;
 begin
-  { in this order }
-  K := ToPropertyKey(A[0]);
-  Result := ToBoolean_(HasOwnProperty(ToObject(A.Receiver), K));
+  Result := ToBoolean_(HasOwnAny(A.Receiver, A[0]));
 end;
 
 { looks along the chain }

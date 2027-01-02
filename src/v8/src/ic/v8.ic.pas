@@ -38,11 +38,14 @@ function LoadPrivate(V, Symbol: TTagged): TTagged;
 procedure StorePrivate(V, Symbol, Value: TTagged);
 procedure DefinePrivate(V, Symbol, Value: TTagged);
 
-{ The same as LoadNamed, StoreNamed and DefineNamedOwn for places that see all kinds of objects and names and have no slot. What was
-  learned about a map and a name is in a table for all of them. Name is internalized, or a symbol, and no number. }
+{ The same as LoadNamed, StoreNamed and DefineNamedOwn for places that see all kinds of objects and names and have no
+  slot. What was learned about a map and a name is in a table for all of them. Name is internalized, or a symbol, and no
+  number. }
 function LoadAnyNamed(V, Name: TTagged): TTagged;
 procedure StoreAnyNamed(V, Name, Value: TTagged; IsStrict: Boolean);
 procedure DefineAnyNamed(V, Name, Value: TTagged);
+{ hasOwnProperty. Name may be any value here }
+function HasOwnAny(V, Name: TTagged): Boolean;
 
 { --- what the machine code of v8.baseline_compiler has to know --- }
 
@@ -77,9 +80,10 @@ type
     { so that the size is a power of 2 }
     Unused: TTagged;
   end;
-  { Which is for reading, for writing, and for making a property. The last two are not the same: writing asks the prototypes
-    whether they have a setter, and making does not care, but what it makes can be enumerated and deleted. }
-  TAccessMode = (kRead, kWrite, kDefine);
+  { Which is for reading, for writing, and for making a property. The last two are not the same: writing asks the
+    prototypes whether they have a setter, and making does not care, but what it makes can be enumerated and
+    deleted. kHas is for the question whether the object itself has such a property: 1 for yes and 2 for no. }
+  TAccessMode = (kRead, kWrite, kDefine, kHas);
 
 var
   { Some places see many kinds of objects, such as a function that is called for all of them, or o[k]. They have a table
@@ -341,8 +345,8 @@ begin
         IsNative(P, TNativeProperty.kFunctionPrototype) then
         Place := kFunctionPrototype;
   end;
-  { Most members of the objects of a page are such: a function of their prototype. This is noted before it is called, as it
-    may change anything, and then the note is out of date by itself. }
+  { Most members of the objects of a page are such: a function of their prototype. This is noted before it is called,
+    as it may change anything, and then the note is out of date by itself. }
   if (P.Kind = TPropertyKind.kAccessor) and (Map <> 0) and (Holder <> V) and
     (PAccessorPair(At(P.Value)).Getter <> UndefinedValue) then
     Remember(Slot, Map, NewHandler(Holder, Place shl kKindShift or kAccessor), Name,
@@ -695,9 +699,9 @@ begin
   SetProperty(V, ToPropertyKey(Key), Value, V, kThrows[IsStrict]);
 end;
 
-{ For the names in an object literal. Unlike an assignment this never asks the prototypes. Most often the property is there
-  already: a literal is copied from a model that has all of its names, and only the values that have to be calculated
-  come in here one by one. }
+{ For the names in an object literal. Unlike an assignment this never asks the prototypes. Most often the property is
+  there already: a literal is copied from a model that has all of its names, and only the values that have to be
+  calculated come in here one by one. }
 procedure DefineNamedOwn(V, Name, Value: TTagged; Slot: PTagged);
 var
   Map, Handler: TTagged;
@@ -755,6 +759,39 @@ procedure DefineAnyNamed(V, Name, Value: TTagged);
 begin
   NoSlot[0] := TheHoleValue;
   DefineNamedOwn(V, Name, Value, @NoSlot);
+end;
+
+function HasOwnAny(V, Name: TTagged): Boolean;
+const
+  kYes = 1;
+  kNo = 2;
+  kAnswers: array[Boolean] of LongInt = (kNo, kYes);
+var
+  Map, Known: TTagged;
+  M: PMap;
+  Key: TPropertyKey;
+begin
+  { While an object has no dictionary, its map alone says which names it has, and maps do not change, except for those
+    of prototypes. Libraries ask this for the same few kinds of objects again and again. }
+  if (V and 1 <> 0) and (Name and 1 <> 0) and IsInternalized(TypeOf(Name)) and
+    (PName(At(Name)).Hash and (kHashIsKnown or kHashIsIndex) = kHashIsKnown) then
+  begin
+    Map := PTagged(At(V))^;
+    Known := FindInMany(TAccessMode.kHas, Map, Name);
+    if Known <> 0 then
+      Exit(Known = Smi(kYes));
+    M := PMap(At(Map));
+    if ((M.InstanceType = TInstanceType.JS_OBJECT) or (M.InstanceType = TInstanceType.JS_ARRAY)) and IsOrdinary(M) and
+      (M.Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap, TMapFlag.kHasNamedInterceptor] = []) then
+    begin
+      Result := HasOwnProperty(V, KeyOfName(Name));
+      RememberMany(TAccessMode.kHas, Map, Name, Smi(kAnswers[Result]));
+      Exit;
+    end;
+  end;
+  { the key comes first, as its toString may throw }
+  Key := ToPropertyKey(Name);
+  Result := HasOwnProperty(ToObject(V), Key);
 end;
 
 procedure DefineKeyedOwn(V, Key, Value: TTagged);

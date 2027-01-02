@@ -1694,7 +1694,16 @@ const
       'xtends Array {} ; var my=My.from([1,2,3]); eq(my.map(x=>x) instanceof My); eq([1].map(x=>x) instanceof My' +
       '); var pl=[1,2]; pl.constructor={[Symbol.species]:My}; eq(pl.slice() instanceof My);'#10'eq({a:[{b:1}],c:' +
       '''d''}); Object.prototype.toJSON=function(){return ''J''}; eq({a:1}); delete Object.prototype.toJSON; eq(' +
-      '{a:1}); eq({get a(){return 5}, 3:4, z:undefined});'#10;
+      '{a:1}); eq({get a(){return 5}, 3:4, z:undefined});'#10'// whether an object itself has it: the answer hol' +
+      'ds for all of its kind, until one of them gets or loses a name'#10'function has(o, k){ return Object.prot' +
+      'otype.hasOwnProperty.call(o, k) }'#10'function kind(i){ var o={a:1}; if(i&1) o.b=2; return o; } for(i=0;i' +
+      '<4;i++) eq([has(kind(i),''a''), has(kind(i),''b''), has(kind(i),''toString'')]);'#10'var h=kind(1); eq(ha' +
+      's(h,''b'')); delete h.b; eq([has(h,''b''),has(kind(1),''b'')]); h.b=1; eq(has(h,''b'')); class Pr {} ; fo' +
+      'r(i=0;i<2;i++) eq(has(Pr.prototype,''m'')); Pr.prototype.m=1; eq(has(Pr.prototype,''m''));'#10'eq([has([1' +
+      '],''length''), has([1],''0''), has([1],''1''), has(''abc'',''length''), has(''abc'',1), has(function(a){}' +
+      ',''name''), has(5,''x'')]); var la=[1]; eq([has(la,''x'')]); la.x=1; eq([has(la,''x'')]);'#10'try { has(n' +
+      'ull,''x'') } catch(e) { print(e.message) } try { has(null,{toString(){ throw ''first'' }}) } catch(e) { p' +
+      'rint(e) }'#10;
       Printed: '40'#10'5'#10'5'#10'5'#10'5'#10'5'#10'10'#10'[]'#10'[null,9,null]'#10'["z","S"]'#10'true'#10'true'#10'3'#10 +
       '1'#10'3'#10'1'#10'3'#10'1'#10'[250,253,1,5]'#10'[3.5,7,null]'#10'"5"'#10'true'#10'3675'#10'100'#10'undefi' +
       'ned'#10'"e"'#10'3'#10'"b"'#10'2'#10'2'#10'[1,2,3]'#10'[1]'#10'{"a":7,"b":0,"c":{"d":7,"e":2},"k0":7,"b2":' +
@@ -1703,7 +1712,9 @@ const
       '0'#10'undefined'#10'[null,null,null,null,null]'#10'"z"'#10'"seven"'#10'["p",null,"p"]'#10'undefined'#10'[' +
       '"o",null]'#10'undefined'#10'[1,null,true]'#10'[1,null,true]'#10'[1,null,true]'#10'2'#10'[1,{"0":"a","leng' +
       'th":1},2]'#10'[1,"a"]'#10'[[1],[2]]'#10'[1,2]'#10'true'#10'false'#10'true'#10'{"a":[{"b":1}],"c":"d"}'#10 +
-      '"J"'#10'{"a":1}'#10'{"3":4,"a":5}'#10),
+      '"J"'#10'{"a":1}'#10'{"3":4,"a":5}'#10'[true,false,false]'#10'[true,true,false]'#10'[true,false,false]'#10 +
+      '[true,true,false]'#10'true'#10'[false,true]'#10'true'#10'false'#10'false'#10'true'#10'[true,true,false,tr' +
+      'ue,true,true,false]'#10'[false]'#10'[true]'#10'Cannot convert undefined or null to object'#10'first'#10),
     (Name: 'promises';
       Source: '// what setTimeout of a shell does: later than all that waits now'#10'function later(f,n=20){n?Promise.re' +
       'solve().then(()=>later(f,n-1)):f()}'#10'let log=[];const p=(...a)=>print(...a.map(x=>typeof x==''object''' +

@@ -40,3 +40,9 @@ var sy=Symbol('sy'); Array.prototype[sy]=1; for(i=0;i<3;i++) eq([li[sy], (5)[sy]
 eq([1].concat({length:1,0:'a'},[2])); var sp={length:1,0:'a',[Symbol.isConcatSpreadable]:true}; eq([1].concat(sp)); Array.prototype[Symbol.isConcatSpreadable]=false; eq([1].concat([2])); delete Array.prototype[Symbol.isConcatSpreadable]; eq([1].concat([2]));
 class My extends Array {} ; var my=My.from([1,2,3]); eq(my.map(x=>x) instanceof My); eq([1].map(x=>x) instanceof My); var pl=[1,2]; pl.constructor={[Symbol.species]:My}; eq(pl.slice() instanceof My);
 eq({a:[{b:1}],c:'d'}); Object.prototype.toJSON=function(){return 'J'}; eq({a:1}); delete Object.prototype.toJSON; eq({a:1}); eq({get a(){return 5}, 3:4, z:undefined});
+// whether an object itself has it: the answer holds for all of its kind, until one of them gets or loses a name
+function has(o, k){ return Object.prototype.hasOwnProperty.call(o, k) }
+function kind(i){ var o={a:1}; if(i&1) o.b=2; return o; } for(i=0;i<4;i++) eq([has(kind(i),'a'), has(kind(i),'b'), has(kind(i),'toString')]);
+var h=kind(1); eq(has(h,'b')); delete h.b; eq([has(h,'b'),has(kind(1),'b')]); h.b=1; eq(has(h,'b')); class Pr {} ; for(i=0;i<2;i++) eq(has(Pr.prototype,'m')); Pr.prototype.m=1; eq(has(Pr.prototype,'m'));
+eq([has([1],'length'), has([1],'0'), has([1],'1'), has('abc','length'), has('abc',1), has(function(a){},'name'), has(5,'x')]); var la=[1]; eq([has(la,'x')]); la.x=1; eq([has(la,'x')]);
+try { has(null,'x') } catch(e) { print(e.message) } try { has(null,{toString(){ throw 'first' }}) } catch(e) { print(e) }

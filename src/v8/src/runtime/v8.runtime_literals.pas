@@ -49,8 +49,8 @@ procedure StoreToSuper(Receiver, HomeObject, Key, Value: TTagged);
 implementation
 
 uses
-  v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.globals, v8.ic, v8.isolate, v8.iterator, v8.js_objects,
-  v8.map, v8.message_template, v8.messages, v8.object_, v8.roots, v8.string_;
+  v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.globals, v8.ic, v8.isolate, v8.iterator,
+  v8.js_objects, v8.map, v8.message_template, v8.messages, v8.object_, v8.roots, v8.string_;
 
 { --- objects and arrays --- }
 
