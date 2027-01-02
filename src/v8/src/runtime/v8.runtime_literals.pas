@@ -49,7 +49,7 @@ procedure StoreToSuper(Receiver, HomeObject, Key, Value: TTagged);
 implementation
 
 uses
-  v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.globals, v8.isolate, v8.iterator, v8.js_objects,
+  v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.globals, v8.ic, v8.isolate, v8.iterator, v8.js_objects,
   v8.map, v8.message_template, v8.messages, v8.object_, v8.roots, v8.string_;
 
 { --- objects and arrays --- }
@@ -188,13 +188,14 @@ begin
   Result := DeepCopy(FixedArray(Slot^).Items[0]);
 end;
 
-{ nothing but values in fields that can all be enumerated }
-function IsSimpleObject(V: TTagged): Boolean;
+{ Nothing but values in fields that can all be enumerated. HasSymbols: not all of their names are texts }
+function IsSimpleObject(V: TTagged; out HasSymbols: Boolean): Boolean;
 var
   Map: PMap;
   D: PFixedArray;
   I: LongInt;
 begin
+  HasSymbols := False;
   Map := MapOf(V);
   { no dictionary, nothing of the browser that would have to be asked, and no elements }
   Result := (Map.InstanceType = TInstanceType.JS_OBJECT) and (Map.Flags * [TMapFlag.kIsDictionaryMap,
@@ -204,23 +205,30 @@ begin
     Exit;
   D := FixedArray(Map.Descriptors);
   for I := 0 to Map.OwnDescriptorCount - 1 do
+  begin
     { a getter would run a script, which might change the object }
     if (DescriptorDetails(D, I) and (kAccessorBit or kDontEnum shl kAttributesShift) <> 0) or
-      { private names are never copied }
-      (DescriptorValue(D, I) <> 0) or ((TypeOf(DescriptorKey(D, I)) = TInstanceType.SYMBOL) and
-      (PSymbol(At(DescriptorKey(D, I))).Flags and kSymbolIsPrivate <> 0)) then
+      (DescriptorValue(D, I) <> 0) then
       Exit(False);
+    if TypeOf(DescriptorKey(D, I)) = TInstanceType.SYMBOL then
+    begin
+      { private names are never copied }
+      if PSymbol(At(DescriptorKey(D, I))).Flags and kSymbolIsPrivate <> 0 then
+        Exit(False);
+      HasSymbols := True;
+    end;
+  end;
 end;
 
 procedure CopyDataProperties(Target, Source: TTagged; Excluded: PTagged; ExcludedCount: LongInt; UsesSet: Boolean);
 var
   Keys, Key, Value: TTagged;
-  I, J: LongInt;
+  I, J, Done: LongInt;
   K: TPropertyKey;
   D: TPropertyDescriptor;
   Map: PMap;
   List: PFixedArray;
-  IsExcluded: Boolean;
+  IsExcluded, HasSymbols: Boolean;
 begin
   { the standard allows both, and nothing is copied }
   if IsNullOrUndefined(Source) then
@@ -228,18 +236,31 @@ begin
   { a string has characters and a number has nothing, but both are objects now }
   Source := ToObject(Source);
   { the short way: read all fields in order }
-  if (ExcludedCount = 0) and not UsesSet and IsSimpleObject(Source) then
+  Done := 0;
+  if (ExcludedCount = 0) and IsSimpleObject(Source, HasSymbols) and not (UsesSet and HasSymbols) then
   begin
     Map := MapOf(Source);
     List := FixedArray(Map.Descriptors);
+    while (Done < Map.OwnDescriptorCount) and (MapOf(Source) = Map) do
+    begin
+      Value := FieldSlot(Source, Map, DescriptorDetails(List, Done) shr kDetailsShift)^;
+      if UsesSet then
+        StoreAnyNamed(Target, DescriptorKey(List, Done), Value, True)
+      else
+        DefineAnyNamed(Target, DescriptorKey(List, Done), Value);
+      Inc(Done);
+    end;
+    if Done = Map.OwnDescriptorCount then
+      Exit;
+    { A setter of Target has changed Source. The rest of the names that there were goes the long way. }
+    Keys := NewFixedArray(Map.OwnDescriptorCount);
     for I := 0 to Map.OwnDescriptorCount - 1 do
-      CreateDataProperty(Target, KeyOfName(DescriptorKey(List, I)), FieldSlot(Source, Map, DescriptorDetails(List, I)
-        shr kDetailsShift)^, TShouldThrow.kThrowOnError);
-    Exit;
-  end;
+      FixedArray(Keys).Items[I] := DescriptorKey(List, I);
+  end
+  else
+    Keys := OwnPropertyKeys(Source, [TKeyFilter.kStrings, TKeyFilter.kSymbols]);
   { the long way does what the standard says. All of it can call scripts }
-  Keys := OwnPropertyKeys(Source, [TKeyFilter.kStrings, TKeyFilter.kSymbols]);
-  for I := 0 to FixedArray(Keys).Length - 1 do
+  for I := Done to FixedArray(Keys).Length - 1 do
   begin
     Key := FixedArray(Keys).Items[I];
     IsExcluded := False;

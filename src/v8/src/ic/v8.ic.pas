@@ -38,6 +38,11 @@ function LoadPrivate(V, Symbol: TTagged): TTagged;
 procedure StorePrivate(V, Symbol, Value: TTagged);
 procedure DefinePrivate(V, Symbol, Value: TTagged);
 
+{ The same as StoreNamed and DefineNamedOwn for places that see all kinds of objects and names and have no slot. What was
+  learned about a map and a name is in a table for all of them. Name is internalized, or a symbol, and no number. }
+procedure StoreAnyNamed(V, Name, Value: TTagged; IsStrict: Boolean);
+procedure DefineAnyNamed(V, Name, Value: TTagged);
+
 { --- what the machine code of v8.baseline_compiler has to know --- }
 
 const
@@ -63,7 +68,7 @@ const
   kHandlerPlace = 2;
 
 const
-  kManyCount = 1024;
+  kManyCount = 4096;
 
 type
   TManyEntry = record
@@ -71,8 +76,9 @@ type
     { so that the size is a power of 2 }
     Unused: TTagged;
   end;
-  { which is for reading and which for writing }
-  TAccessMode = (kRead, kWrite);
+  { Which is for reading, for writing, and for making a property. The last two are not the same: writing asks the prototypes
+    whether they have a setter, and making does not care, but what it makes can be enumerated and deleted. }
+  TAccessMode = (kRead, kWrite, kDefine);
 
 var
   { Some places see many kinds of objects, such as a function that is called for all of them, or o[k]. They have a table
@@ -415,6 +421,7 @@ var
   Map: PMap;
   Index: LongInt;
   C: TChars;
+  Known: TPropertyKey;
 begin
   { The quick way for a[i], with an array, a typed array or a string. }
   if (Key and 1 = 0) and (V and 1 <> 0) and (LongInt(Key) >= 0) then
@@ -446,6 +453,17 @@ begin
     NoSlot[0] := TheHoleValue;
     Exit(LoadNamed(V, Key, @NoSlot));
   end;
+  { A text that is no name yet, as scripts put them together from others. As soon as it is one, it goes the same way. }
+  if (Key and 1 <> 0) and (V and 1 <> 0) and (TypeOf(Key) < FIRST_NONSTRING) then
+  begin
+    Known := ToPropertyKey(Key);
+    if Known.Name <> 0 then
+    begin
+      NoSlot[0] := TheHoleValue;
+      Exit(LoadNamed(V, Known.Name, @NoSlot));
+    end;
+    { it has the form of a number: see below }
+  end;
   if IsNullOrUndefined(V) then
     { its toString is not called then }
     if IsReceiver(Key) then
@@ -470,7 +488,7 @@ begin
 end;
 
 { As in "this.x = 1" of a constructor: the next object takes the same way from one map to the next. }
-procedure AddAndRemember(V, Name, Value: TTagged; Slot: PTagged);
+procedure AddAndRemember(V, Name, Value: TTagged; Slot: PTagged; Mode: TAccessMode);
 var
   Map, New: TTagged;
 begin
@@ -480,8 +498,7 @@ begin
   if (Slot = nil) or (PMap(At(Map)).Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] <> []) or
     (TMapFlag.kIsDictionaryMap in PMap(At(New)).Flags) then
     Exit;
-  Remember(Slot, Map, NewHandler(New, PlaceOfField(At(New), PMap(At(New)).FieldCount - 1)), Name,
-    TAccessMode.kWrite);
+  Remember(Slot, Map, NewHandler(New, PlaceOfField(At(New), PMap(At(New)).FieldCount - 1)), Name, Mode);
 end;
 
 {  }
@@ -556,7 +573,7 @@ begin
   if (Holder <> NullValue) or not (TMapFlag.kIsExtensible in M.Flags) then
     SetProperty(V, Key, Value, V, kThrows[IsStrict])
   else
-    AddAndRemember(V, Name, Value, Slot);
+    AddAndRemember(V, Name, Value, Slot, TAccessMode.kWrite);
 end;
 
 {  }
@@ -616,6 +633,13 @@ begin
     Index := SmiValue(Key);
     if Map.InstanceType >= TInstanceType.JS_GLOBAL_OBJECT then
     begin
+      { its numbers lie elsewhere, and its elements are the empty array }
+      if (Map.InstanceType = TInstanceType.JS_TYPED_ARRAY) and (LongWord(Index) < TypedArrayLength(V)) and
+        not IsImmutable(V) then
+      begin
+        TypedArraySet(V, Index, Value);
+        Exit;
+      end;
       Elements := FixedArray(JSObject(V).Elements);
       if Elements.Map = Maps[TInstanceType.FIXED_ARRAY] then
       begin
@@ -638,8 +662,7 @@ begin
   if (Key and 1 <> 0) and (V and 1 <> 0) and IsInternalized(TypeOf(Key)) and
     (PName(At(Key)).Hash and (kHashIsKnown or kHashIsIndex) = kHashIsKnown) then
   begin
-    NoSlot[0] := TheHoleValue;
-    StoreNamed(V, Key, Value, @NoSlot, IsStrict);
+    StoreAnyNamed(V, Key, Value, IsStrict);
     Exit;
   end;
   if IsPrivateName(Key) and not IsNullOrUndefined(V) then
@@ -669,7 +692,10 @@ begin
   Map := PTagged(At(V))^;
   if Slot <> nil then
   begin
-    Handler := FindHandler(Slot, Map);
+    if Slot^ = TheHoleValue then
+      Handler := FindInMany(TAccessMode.kDefine, Map, Name)
+    else
+      Handler := FindHandler(Slot, Map);
     { its place is known from the last time }
     if (Handler <> 0) and (Handler and 1 = 0) then
     begin
@@ -693,15 +719,27 @@ begin
       P.Slot^ := Value;
       if (Slot <> nil) and (M.Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] = []) then
         Remember(Slot, Map, Smi(PlaceOfField(M, DescriptorDetails(FixedArray(M.Descriptors), P.Entry) shr
-          kDetailsShift)), Name, TAccessMode.kWrite);
+          kDetailsShift)), Name, TAccessMode.kDefine);
     end
     else
       CreateDataProperty(V, KeyOfName(Name), Value, TShouldThrow.kThrowOnError);
   end
   else if TMapFlag.kIsExtensible in M.Flags then
-    AddAndRemember(V, Name, Value, Slot)
+    AddAndRemember(V, Name, Value, Slot, TAccessMode.kDefine)
   else
     CreateDataProperty(V, KeyOfName(Name), Value, TShouldThrow.kThrowOnError);
+end;
+
+procedure StoreAnyNamed(V, Name, Value: TTagged; IsStrict: Boolean);
+begin
+  NoSlot[0] := TheHoleValue;
+  StoreNamed(V, Name, Value, @NoSlot, IsStrict);
+end;
+
+procedure DefineAnyNamed(V, Name, Value: TTagged);
+begin
+  NoSlot[0] := TheHoleValue;
+  DefineNamedOwn(V, Name, Value, @NoSlot);
 end;
 
 procedure DefineKeyedOwn(V, Key, Value: TTagged);

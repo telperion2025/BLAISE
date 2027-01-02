@@ -1377,7 +1377,14 @@ end;
 function IsLengthWritable(V: TTagged): Boolean;
 var
   P: TOwnProperty;
+  Map: PMap;
 begin
+  Map := MapOf(V);
+  { This is asked before each element that is added. The length is the first property of every array, and while there is no
+    dictionary its map says all about it. }
+  if (Map.InstanceType = TInstanceType.JS_ARRAY) and not (TMapFlag.kIsDictionaryMap in Map.Flags) and
+    (Map.OwnDescriptorCount > 0) and (DescriptorKey(FixedArray(Map.Descriptors), 0) = Str[sLength]) then
+    Exit(DescriptorDetails(FixedArray(Map.Descriptors), 0) and (kReadOnly shl kAttributesShift) = 0);
   Result := GetOwn(V, KeyOfName(Str[sLength]), P) and (P.Attributes and kReadOnly = 0);
 end;
 
