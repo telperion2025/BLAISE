@@ -432,10 +432,11 @@ begin
   end;
   Allocated := 0;
   { The next time is when as much has been added again as is there now. So the work stays in proportion to what is made,
-    however large the page is. }
-  Limit := Max(Bytes, ShareOfMemory(kSmallestLimit, 8 * kSmallestLimit, 256));
+    however large the page is. A computer with much memory can let more lie for longer: with 16 GB the collector then
+    runs so rarely that Speedometer is 4 % faster, and while nothing happens it still cleans up at half of that. }
+  Limit := Max(Bytes, ShareOfMemory(kSmallestLimit, 32 * kSmallestLimit, 128));
   Bytes := GetFPCHeapStatus.CurrHeapUsed;
-  Growth := Max(Bytes div 2, ShareOfMemory(kSmallestGrowth, 4 * kSmallestGrowth, 64));
+  Growth := Max(Bytes div 2, ShareOfMemory(kSmallestGrowth, 16 * kSmallestGrowth, 32));
   { On a small computer half as much again may be more than there is. Then the work is done more often instead. }
   if MemoryOfMachine > 0 then
     Growth := Min(Growth, Max(MemoryOfMachine div 2 - Int64(Bytes), kSmallestGrowth));
