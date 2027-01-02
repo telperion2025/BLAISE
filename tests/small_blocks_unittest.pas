@@ -974,6 +974,11 @@ begin
   Result := 0;
 end;
 
+function DoNothing(Parameter: Pointer): PtrInt;
+begin
+  Result := 0;
+end;
+
 procedure SmallBlocksTest_UsedAfterThreadEnds;
 var
   T: PUsedThread;
@@ -982,6 +987,14 @@ var
   I: LongInt;
   Before, AfterEnd: PtrUInt;
 begin
+  { What the system keeps from the first thread of a program for all later ones must not count. So one comes and goes
+    first. }
+  Handle := BeginThread(nil, 4 * 1024 * 1024, DoNothing, nil, 0, ID);
+  if Handle <> TThreadHandle(0) then
+  begin
+    WaitForThreadTerminate(Handle, 0);
+    CloseThread(Handle);
+  end;
   New(T);
   T^ := Default(TUsedThread);
   { Before is taken in the main thread before the thread is started, so that the stack of the
