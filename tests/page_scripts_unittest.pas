@@ -704,11 +704,18 @@ begin
 end;
 
 { A script has a page of five hundred paragraphs laid out again and again. Each layout takes some 5 MB, and they must not
-  all wait until the script ends. If another test has used more before, this one sees nothing. }
+  all wait until the script ends. How much may come together depends on the memory of the computer (blink.heap), so for
+  this test every computer is one with 1 GB, and a collection makes the new limits count. If another test has used more
+  before, this one sees nothing. }
 procedure PageScriptTest_LayoutInLoop;
 var
   Before: PtrUInt;
+  Machine: Int64;
 begin
+  PrepareCore;
+  Machine := MemoryOfMachine;
+  MemoryOfMachine := 1024 * 1024 * 1024;
+  CollectAllGarbage;
   Before := GetFPCHeapStatus.MaxHeapUsed;
   ExpectScript('true 500',
     'const body = document.body || document.documentElement.appendChild(document.createElement("body"));'#10 +
@@ -720,9 +727,33 @@ begin
     'const said = (sum > 0) + " " + e.childNodes.length;'#10 +
     'e.remove();'#10 +
     'return said;');
-  { A computer with much memory lets 128 MB come together before it tidies up (blink.heap), and all forty layouts
-    would be 200 MB }
-  EXPECT_TRUE(GetFPCHeapStatus.MaxHeapUsed - Before < 160 * 1024 * 1024);
+  { With 1 GB it tidies up after 32 MB or a little more, and all forty layouts would be 200 MB }
+  EXPECT_TRUE(GetFPCHeapStatus.MaxHeapUsed - Before < 100 * 1024 * 1024);
+  MemoryOfMachine := Machine;
+  CollectAllGarbage;
+end;
+
+{ Input elements of one type share a style, but never with those of another type: one for dates is always written from
+  left to right, and a check box has no padding whatever the page says. Each stands beside others that have the same
+  rules, and one changes its type afterwards. }
+procedure PageScriptTest_StylesOfInputs;
+begin
+  ExpectScript('rtl ltr rtl ltr rtl | 7px 7px 0px 7px 0px | ltr 0px',
+    'const body = document.body || document.documentElement.appendChild(document.createElement("body"));'#10 +
+    'const make = html => { const e = body.appendChild(document.createElement("div")); e.innerHTML = html;'#10 +
+    '  return [...e.querySelectorAll("input")]; };'#10 +
+    'const style = document.createElement("style");'#10 +
+    'style.textContent = ".s { direction: inherit } .p { padding: 7px }"; document.head.append(style);'#10 +
+    'const all = (list, name) => list.map(e => getComputedStyle(e)[name]).join(" ");'#10 +
+    'const a = make("<p dir=rtl>" + ["text", "date", "text", "date", "url"].map('#10 +
+    '  t => `<input class=s type=${t}>`).join("") + "</p>");'#10 +
+    'const b = make(["text", "tel", "checkbox", "text", "radio"].map('#10 +
+    '  t => `<input class=p type=${t}>`).join(""));'#10 +
+    'let said = all(a, "direction") + " | " + all(b, "paddingLeft");'#10 +
+    'a[0].type = "date"; b[0].type = "checkbox";'#10 +
+    'said += " | " + getComputedStyle(a[0]).direction + " " + getComputedStyle(b[0]).paddingLeft;'#10 +
+    'style.remove(); body.replaceChildren();'#10 +
+    'return said;');
 end;
 
 { After a change only those boxes are made anew that something has changed in. Here 150 changes, one after the other, are
@@ -1201,6 +1232,7 @@ begin
   TEST('PageScriptTest', 'SelectionColors', PageScriptTest_SelectionColors);
   TEST('PageScriptTest', 'StylesAfterChanges', PageScriptTest_StylesAfterChanges);
   TEST('PageScriptTest', 'LayoutInLoop', PageScriptTest_LayoutInLoop);
+  TEST('PageScriptTest', 'StylesOfInputs', PageScriptTest_StylesOfInputs);
   TEST('PageScriptTest', 'KeptBoxes', PageScriptTest_KeptBoxes);
   TEST('PageScriptTest', 'ModuleScripts', PageScriptTest_ModuleScripts);
   TEST('PageScriptTest', 'Zero', PageScriptTest_Zero);

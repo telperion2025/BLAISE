@@ -55,6 +55,8 @@ type
       ParentStyle, LayoutParentStyle, RootStyle, Style: TComputedStyle;
       PseudoId: TPseudoId;
       IsLink, IsHidden: Boolean;
+      { of an input element: its type, from 1 on. 0 for all others }
+      InputType: Byte;
       PseudoElementStyles: TPseudoIdFlags;
       Matched: array of TMatchedProperties;
     end;
@@ -127,7 +129,7 @@ uses
   blink.css_property_value, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
   blink.css_default_style_sheets, blink.element_language, blink.presentation_attributes,
   blink.style_adjuster, blink.shadow_elements, blink.shadow_part_styles, blink.html_srcset_parser,
-  blink.embedded_content;
+  blink.embedded_content, blink.form_state;
 
 { a declaration of only one property }
 function SingleDeclaration(ID: TCSSPropertyID; Value: TCSSValue): TCSSPropertyValueSet;
@@ -426,16 +428,29 @@ begin
 end;
 
 { Most elements look as their rules say. Controls also look at their type or their value, the first element is an
-  exception in some ways, and the parts that controls consist of ask what they belong to. }
+  exception in some ways, and the parts that controls consist of ask what they belong to.
+
+  Of an input element, blink.style_adjuster and blink.shadow_part_styles ask for nothing but its type, so those of one
+  type share, such as the check boxes of a long list. An exception is the one that shows a picture, as it may have to
+  show a text instead. }
 function TStyleResolver.KeyOf(Element: TElement; PseudoId: TPseudoId; const Surroundings: TStyleSurroundings;
   out Key: TStyleCache.TEntry): Boolean;
 const
-  kOwnWays = [kInputTag, kSelectTag, kOptionTag, kOptgroupTag, kTextareaTag, kImgTag, kVideoTag, kAudioTag, kMeterTag,
+  kOwnWays = [kSelectTag, kOptionTag, kOptgroupTag, kTextareaTag, kImgTag, kVideoTag, kAudioTag, kMeterTag,
     kProgressTag, kHtmlTag, kBodyTag, kObjectTag, kEmbedTag, kIframeTag, kFrameTag];
+var
+  InputType: TInputType;
 begin
   Result := (FCache <> nil) and (FAnimated = nil) and (FTransitioned = nil) and (Surroundings.ParentStyle <> nil) and
     not (Element.HTMLTag in kOwnWays) and not Element.IsMathMLElement and not (Element is TShadowPartElement);
   if not Result then Exit;
+  Key.InputType := 0;
+  if Element.HTMLTag = kInputTag then
+  begin
+    InputType := GetInputType(Element);
+    if InputType = TInputType.kImage then Exit(False);
+    Key.InputType := Ord(InputType) + 1;
+  end;
   Key.Name := Element.TagQName.Impl;
   Key.ParentStyle := Surroundings.ParentStyle;
   Key.LayoutParentStyle := Surroundings.LayoutParentStyle;
@@ -468,11 +483,13 @@ begin
   Mix(PtrUInt(Pointer(Key.ParentStyle)));
   Mix(PtrUInt(Key.Name));
   Mix(Ord(Key.PseudoId) shl 4);
+  Mix(Key.InputType shl 4);
   for I := 0 to Count - 1 do Mix(PtrUInt(Pointer(Matched[I].Properties)));
   Key.Hash := Key.Hash xor Key.Hash shr 15;
   Entry := @FCache.FEntries[Key.Hash mod TStyleCache.kPlaces];
   if (Entry.Style = nil) or (Entry.Hash <> Key.Hash) or (Entry.ParentStyle <> Key.ParentStyle) or
     (Entry.LayoutParentStyle <> Key.LayoutParentStyle) or (Entry.RootStyle <> Key.RootStyle) or
+    (Entry.InputType <> Key.InputType) or
     (Entry.Name <> Key.Name) or (Entry.PseudoId <> Key.PseudoId) or (Entry.IsLink <> Key.IsLink) or
     (Entry.IsHidden <> Key.IsHidden) or (Length(Entry.Matched) <> Count) or
     (Entry.PseudoElementStyles <> Key.PseudoElementStyles) then Exit;

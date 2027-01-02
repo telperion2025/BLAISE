@@ -3409,10 +3409,35 @@ end;
 
 { A dictionary in which nobody has said anything, with its defaults. Fields that a script must give may be missing in
   it. }
+type
+  { a dictionary in which nobody has put anything }
+  TKeptDictionary = record
+    { 0: not asked for yet. 1: Value can be handed out again. 2: it has to be made anew each time }
+    State: Byte;
+    Value: TIdlValue;
+  end;
+
+var
+  { those of DefaultDictionary, by their number in kIdlDictionaries }
+  KeptDictionaries: array of TKeptDictionary;
+
+{ Every event has the dictionary of its interface, so this is asked for very often, and the answer is always the same.
+  It is made once and kept. The collector does not know of what is kept here. Therefore a dictionary is only kept if all
+  its values are ones that live for ever (undefined, null, true, false) or are no objects at all (small integers). }
 function DefaultDictionary(Dictionary: LongInt): TIdlValue;
 var
   I: LongInt;
+  CanKeep: Boolean;
 begin
+  if KeptDictionaries = nil then
+    SetLength(KeptDictionaries, Length(kIdlDictionaries));
+  if KeptDictionaries[Dictionary].State = 1 then
+  begin
+    Result := KeptDictionaries[Dictionary].Value;
+    { the one who asks may change the fields, so it gets an array of its own }
+    Result.Items := Copy(Result.Items);
+    Exit;
+  end;
   Result := Default(TIdlValue);
   for I := 0 to High(kIdlTypes) do
     if (TIdlKind(kIdlTypes[I].Kind) = TIdlKind.kDictionary) and (kIdlTypes[I].Ref = Dictionary) and
@@ -3427,6 +3452,24 @@ begin
   IgnoresRequired := True;
   ConvertDictionary(kIdlTypes[Result.IdlType], UndefinedValue, @Result, nil, -1);
   IgnoresRequired := False;
+  if KeptDictionaries[Dictionary].State = 0 then
+  begin
+    CanKeep := True;
+    for I := 0 to High(Result.Items) do
+      with Result.Items[I] do
+        { a field that is not there has nothing in Value but zeros, which is the small integer 0 }
+        if (Obj <> nil) or (Items <> nil) or (Extras <> nil) or not (IsSmi(Value) or (Value = UndefinedValue) or
+          (Value = NullValue) or (Value = TrueValue) or (Value = FalseValue)) then
+          CanKeep := False;
+    if CanKeep then
+    begin
+      KeptDictionaries[Dictionary].Value := Result;
+      KeptDictionaries[Dictionary].Value.Items := Copy(Result.Items);
+      KeptDictionaries[Dictionary].State := 1;
+    end
+    else
+      KeptDictionaries[Dictionary].State := 2;
+  end;
 end;
 
 { --- from Pascal into scripts --- }

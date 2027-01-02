@@ -1441,6 +1441,7 @@ var
   F: TFrame;
   L: TLiveList;
   N: TNode;
+  Wanted: TAtomicString;
 begin
   W := TDOMWindow(C.This);
   Name := C.Text(0);
@@ -1457,11 +1458,12 @@ begin
   { nearly always there is nothing }
   N := NextElement(W.Document, W.Document);
   { So the page is first searched quickly for anything of that name, before a live list is made, which would have to be
-    kept up to date from then on. }
+    kept up to date from then on. Every text of an attribute is there only once, so comparing addresses is enough. }
+  Wanted := TAtomicString.Create(Name);
   while N <> nil do
   begin
     if TElement(N).Attributes.Size > 0 then
-      if (TElement(N).GetIdAttribute.Text = Name) or (TElement(N).GetAttribute(kNameAttr).Text = Name) then
+      if (TElement(N).GetIdAttribute = Wanted) or (TElement(N).GetAttribute(kNameAttr) = Wanted) then
         Break;
     N := NextElement(N, W.Document);
   end;
