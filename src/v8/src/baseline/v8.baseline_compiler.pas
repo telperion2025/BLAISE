@@ -1602,13 +1602,14 @@ begin
         CallHelper(TBaselineHelper.hStoreElement);
       end;
 
-    { in a literal. The next object takes the same way from map to map }
+    { In a literal. Its model has the property already, so this only writes the value. Otherwise the next object takes the
+      same way from map to map }
     TBytecode.kDefineNamedOwnProperty:
       begin
         Back := M.NewLabel;
         L := SlowWay(TBaselineHelper.hDefineNamed, Back);
         FindField(L, L, SlowWay(TBaselineHelper.hDefineHandler, Back));
-        M.Jump(L);
+        M.StoreIndexed(rAcc, rT1, rT3, -1);
         M.Bind(Back);
       end;
     TBytecode.kStaGlobal: CallHelper(TBaselineHelper.hStoreGlobal);

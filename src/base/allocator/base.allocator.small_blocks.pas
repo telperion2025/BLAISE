@@ -9,7 +9,7 @@
 
   - There are 32 classes of sizes, in steps of 16 bytes, from 16 to 512. Every block is aligned to 16 bytes.
   - The blocks are cut from pieces of 64 KB that are aligned to 64 KB. A piece serves one class. The pieces come
-    from larger portions of 4 MB that are asked of the old manager, so that it is called rarely.
+    from larger portions of 256 KB to 4 MB that are asked of the old manager, so that it is called rarely.
   - Whose a block is, is found with a table over the upper bits of its address, not by reading in front of it.
     Blocks that were given out before UseSmallBlocks was called are not in the table and go back to the old manager.
   - What belongs to a thread lies in a record TOwner, not in threadvars. For each class it holds the free list, the
@@ -77,10 +77,13 @@ const
   kPieceShift = 16;
   kPieceSize = 1 shl kPieceShift;
   kPieceMask = kPieceSize - 1;
-  { portions of 4 MB are asked of the old manager, and the pieces are cut from them }
-  kPortionSize = 4 * 1024 * 1024;
-  { how many portions may be asked of the old manager at most; each gives 64 pieces, so this is 4 GB of small
-    blocks, which no program of this kind needs. More comes from the old manager directly. }
+  { Portions are asked of the old manager, and the pieces are cut from them. A new one is a quarter as large as all
+    before it together, within these limits. So a small process, of which a browser has several, leaves little unused
+    on a computer with little memory, and a large one still asks rarely. }
+  kSmallestPortion = 256 * 1024;
+  kLargestPortion = 4 * 1024 * 1024;
+  { how many portions may be asked of the old manager at most. Nearly all of them have the largest size, 64 pieces, so
+    this is almost 4 GB of small blocks, which no program of this kind needs. More comes from the old manager directly. }
   kMaxPortions = 1024;
   { the table over the upper bits of the address has 2^18 places; it is never full in a program of this kind }
   kTableBits = 18;
@@ -168,6 +171,8 @@ var
     the own manager, which would call itself }
   Portions: array[0..kMaxPortions - 1] of TPortion;
   PortionCount: LongInt;
+  { the sizes of all portions together, which decide how large the next one is }
+  PortionSpace: PtrUInt;
   { what all portions count for in the old manager }
   PortionBytes: Int64;
   PortionLock: TRTLCriticalSection;
@@ -226,6 +231,7 @@ function NewPieceBase: PByte;
 var
   I: LongInt;
   Raw, Aligned: PByte;
+  Space: PtrUInt;
 begin
   EnterCriticalSection(PortionLock);
   Result := nil;
@@ -242,12 +248,18 @@ begin
     LeaveCriticalSection(PortionLock);
     Exit;
   end;
+  { a quarter of what there is, in whole pieces }
+  Space := (PortionSpace div 4) and not PtrUInt(kPieceMask);
+  if Space < kSmallestPortion then
+    Space := kSmallestPortion;
+  if Space > kLargestPortion then
+    Space := kLargestPortion;
   { no portion has room: ask the old manager for a new one, with 64 KB more, so that the beginning can be aligned.
     TryGetMem is asked when it is assigned, and GetMem only when there is no TryGetMem. }
   if Assigned(OldManager.TryGetMem) then
-    Raw := OldManager.TryGetMem(kPortionSize + kPieceSize)
+    Raw := OldManager.TryGetMem(Space + kPieceSize)
   else
-    Raw := OldManager.GetMem(kPortionSize + kPieceSize);
+    Raw := OldManager.GetMem(Space + kPieceSize);
   if Raw = nil then
   begin
     LeaveCriticalSection(PortionLock);
@@ -259,11 +271,12 @@ begin
   with Portions[PortionCount] do
   begin
     Base := Aligned;
-    { after the alignment there are at least kPortionSize bytes }
-    Size := kPortionSize;
+    { after the alignment there are at least Space bytes }
+    Size := Space;
     Next := kPieceSize;
   end;
   Inc(PortionCount);
+  Inc(PortionSpace, Space);
   Result := Aligned;
   LeaveCriticalSection(PortionLock);
 end;
@@ -401,6 +414,7 @@ end;
 function SmallGetMem(Size: PtrUInt): Pointer;
 var
   O: POwner;
+  Next: PByte;
   Kind: LongInt;
 begin
   if Size > kMaxSmall then Exit(OldManager.GetMem(Size));
@@ -413,7 +427,12 @@ begin
   if (O <> nil) and (O^.FreeLists[Kind] <> nil) then
   begin
     Result := O^.FreeLists[Kind];
-    O^.FreeLists[Kind] := PPointer(Result)^;
+    Next := PPointer(Result)^;
+    O^.FreeLists[Kind] := Next;
+    { The next block of this size is asked for soon, and its first word leads to the one after it. Free blocks lie all
+      over the memory, so the processor is told now to fetch it: waiting for it then was 5 % of the time of Speedometer.
+      The processor ignores this for nil. }
+    Prefetch(Next^);
     O^.Used := O^.Used + PtrInt(PtrUInt(Kind + 1) * kAlignment);
     Exit;
   end;

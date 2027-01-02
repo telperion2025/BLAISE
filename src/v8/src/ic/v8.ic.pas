@@ -634,6 +634,14 @@ begin
       end;
     end;
   end;
+  { a name that is no number, as in o["x"] = 1: what was learned about such a map and name holds for all places }
+  if (Key and 1 <> 0) and (V and 1 <> 0) and IsInternalized(TypeOf(Key)) and
+    (PName(At(Key)).Hash and (kHashIsKnown or kHashIsIndex) = kHashIsKnown) then
+  begin
+    NoSlot[0] := TheHoleValue;
+    StoreNamed(V, Key, Value, @NoSlot, IsStrict);
+    Exit;
+  end;
   if IsPrivateName(Key) and not IsNullOrUndefined(V) then
   begin
     StorePrivate(V, Key, Value);
@@ -649,25 +657,48 @@ begin
   SetProperty(V, ToPropertyKey(Key), Value, V, kThrows[IsStrict]);
 end;
 
-{ For the names in an object literal. Unlike an assignment this never asks the prototypes. }
+{ For the names in an object literal. Unlike an assignment this never asks the prototypes. Most often the property is there
+  already: a literal is copied from a model that has all of its names, and only the values that have to be calculated
+  come in here one by one. }
 procedure DefineNamedOwn(V, Name, Value: TTagged; Slot: PTagged);
 var
   Map, Handler: TTagged;
+  M: PMap;
   P: TOwnProperty;
 begin
   Map := PTagged(At(V))^;
   if Slot <> nil then
   begin
     Handler := FindHandler(Slot, Map);
-    if (Handler <> 0) and (Handler and 1 <> 0) and (PStruct(At(Handler)).Fields[kHandlerEpoch] = Smi(PrototypeEpoch))
-      then
+    { its place is known from the last time }
+    if (Handler <> 0) and (Handler and 1 = 0) then
+    begin
+      PlaceSlot(V, SmiValue(Handler))^ := Value;
+      Exit;
+    end;
+    if (Handler <> 0) and (PStruct(At(Handler)).Fields[kHandlerEpoch] = Smi(PrototypeEpoch)) then
     begin
       RunTransition(V, At(Handler), Value);
       Exit;
     end;
   end;
-  if IsOrdinary(PMap(At(Map))) and (TMapFlag.kIsExtensible in PMap(At(Map)).Flags) and
-    not GetOwn(V, KeyOfName(Name), P) then
+  M := PMap(At(Map));
+  if not IsOrdinary(M) then
+    CreateDataProperty(V, KeyOfName(Name), Value, TShouldThrow.kThrowOnError)
+  else if GetOwn(V, KeyOfName(Name), P) then
+  begin
+    { a value that anybody may change: that is what a literal makes, so nothing but the value is new }
+    if (P.Kind = TPropertyKind.kData) and (P.Attributes = kNoAttributes) and (P.Slot <> nil) then
+    begin
+      P.Slot^ := Value;
+      if (Slot <> nil) and (M.Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] = []) then
+        Remember(Slot, Map, Smi(PlaceOfField(M, DescriptorDetails(FixedArray(M.Descriptors), P.Entry) shr
+          kDetailsShift)), Name, TAccessMode.kWrite);
+    end
+    else
+      CreateDataProperty(V, KeyOfName(Name), Value, TShouldThrow.kThrowOnError);
+  end
+  else if TMapFlag.kIsExtensible in M.Flags then
     AddAndRemember(V, Name, Value, Slot)
   else
     CreateDataProperty(V, KeyOfName(Name), Value, TShouldThrow.kThrowOnError);
